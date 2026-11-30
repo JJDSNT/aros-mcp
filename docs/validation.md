@@ -3,3 +3,6 @@ Record exact source revisions, compiler, hardware, RAM, protocol version and tes
 
 ## Model-independent and offline validation
 Test a local LLM host on an isolated LAN against an AROS MCP server, with no Internet or cloud credentials. Test an AROS client against local and remote MCP servers independently of any LLM. Evaluate OpenPets upstream tool contracts and event/lease teardown using a native adapter only after auditing the AROS port. On-device inference is optional and not a prerequisite. Record exact host/model/runtime and distinguish MCP conformance from model tool-calling quality.
+
+## System provider validation
+Test read-only OS inventory, bounded enumeration, concurrent application and system providers, stale object handling, authorization and denial of privileged actions, shutdown and absence of boot dependencies. Validate Intuition/GadTools versus custom UI limitations, ARexx descriptors and explicit consent for mutations. Compare native MCP with optional AmiMCP bridge on measured resource use; do not infer AROS compatibility from AmigaOS tests.
