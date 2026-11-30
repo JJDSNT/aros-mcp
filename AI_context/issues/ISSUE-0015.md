@@ -1,7 +1,7 @@
 ---
 id: ISSUE-0015
 title: "Architectural exercises for the provider contracts"
-status: review
+status: done
 priority: high
 type: research
 owner: jaime
@@ -94,3 +94,5 @@ none knowing the others. It connects with the musical references in
 - 2026-11-30: second version: E2 for A, C and D; R17; R4, R7, R10, R11, R15 deepened; E4 on
   cooperation by native APIs. Corrects an error of the first: a change signal does not
   make a positive `ttlMs` safe. Final text of ADR 011 in docs/adr-011.md awaits adoption.
+- 2026-11-30: ADR 011 adopted by the maintainer. The contract is worked on in ISSUE-0017; E1 and E4
+  still want review by the owners of CAMD, MIDI-CI and NetMIDI.

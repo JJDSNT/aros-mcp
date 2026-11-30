@@ -6,7 +6,8 @@ Updated: 2026-11-30
 
 M0 to M3 have working prototypes on hosted AROS x86_64: server, client and DNS-SD
 publication and discovery. No gate is fully closed; what is missing is listed
-below. No MCP conformance is claimed. m68k compiles but has not run.
+below. No MCP conformance is claimed. m68k ran for the first time in the emulator: server, client and a
+provider in another process.
 
 ## Gates
 
@@ -19,8 +20,8 @@ below. No MCP conformance is claimed. m68k compiles but has not run.
 
 ## Architecture
 
-ADR 011 has its **final text, not adopted yet**: [adr-011.md](../docs/adr-011.md).
-The library is generic; how AROS components provide capabilities is open.
+ADR 011 is **adopted**: [adr-011.md](../docs/adr-011.md). No ABI; models A, C and D open.
+First stage of the refactor done: [function and cost](research/2026-11-30-provider-cost.md).
 
 ## Issues
 
@@ -40,8 +41,9 @@ The library is generic; how AROS components provide capabilities is open.
 | [0012](issues/ISSUE-0012.md) | Shared mcp.library and expunge | M2 | backlog | high |
 | [0013](issues/ISSUE-0013.md) | TLS for advertised endpoints | M3 | doing | critical |
 | [0014](issues/ISSUE-0014.md) | DNS-SD gaps | M3 | ready | medium |
-| [0015](issues/ISSUE-0015.md) | Architectural exercises for the provider contracts | none | review | high |
+| [0015](issues/ISSUE-0015.md) | Architectural exercises for the provider contracts | none | done | high |
 | [0016](issues/ISSUE-0016.md) | Evaluate application.library before any new registry | none | doing | high |
+| [0017](issues/ISSUE-0017.md) | Refactor for the provider contract (R1 to R5, R7) | none | doing | critical |
 
 ## Pinned revisions
 
@@ -61,9 +63,9 @@ The library is generic; how AROS components provide capabilities is open.
 
 ## Next
 
-1. Adoption of ADR 011 by the maintainer, then the rest of 0016. No ABI is stabilised.
-2. Refactor for requirements R1 to R5 and R7 once ADR 011 is adopted, model tests first.
+1. ISSUE-0017: D with deferred answers, no static state (A), trim what plain programs pay.
+2. ISSUE-0016: the other native mechanisms.
 3. Beside it: TLS in the client (0013), DNS-SD gaps (0014), MRTR (0011).
 
-AROS-wide findings live in aros-matter (ISSUE-0010 application.library, ISSUE-0011
-entropy.resource) and do not gate this project.
+AROS-wide findings live in aros-matter (ISSUE-0010 application.library, 0011
+entropy.resource, 0012 TCP keys) and do not gate this project.

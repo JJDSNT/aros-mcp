@@ -72,3 +72,6 @@ exchange, death of the owner. **Out:** choosing or implementing.
   but is left suspended still exists, so it is not covered.
 - 2026-11-30: correction: `dnssd_server.c` uses the end-of-task hook of task.resource first and
   the search by id as recovery. The cleanup design is in aros-matter ISSUE-0010.
+- 2026-11-30: presence by task id tried in `provtest` (hosted): a provider that ended was found
+  and its session closed within 100 ms. `task.resource`, which has the end-of-task hook, is
+  in the m68k boot lists (upstream 83004d5cc9, read). The other mechanisms are still to do.

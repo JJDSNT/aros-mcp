@@ -51,7 +51,9 @@ DNS-SD announces endpoints, never single tools or providers. ARexx can be looked
 at both ways: a source of capabilities, only with explicit descriptors since its
 commands are untyped strings; and a consumer, scripts calling MCP tools.
 
-## What today's code would prevent
+## What the code of 2026-11-30 (`d3fba0c`) would prevent
+
+Items 2 and 3 were worked on since; see AI_context/issues/ISSUE-0017.md.
 
 | # | Limit | Where |
 |---|---|---|
