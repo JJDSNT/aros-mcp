@@ -19,14 +19,13 @@ in review. Nothing has run on AROS yet. No MCP conformance is claimed.
 | [0006](issues/ISSUE-0006.md) | Choose a project license | none | blocked | high |
 | [0007](issues/ISSUE-0007.md) | Compare with cMCP modules | M0 | backlog | medium |
 | [0008](issues/ISSUE-0008.md) | m68k run-time cost | M1 | backlog | medium |
-| [0009](issues/ISSUE-0009.md) | Early read-only MidiHub tool | M1 | backlog | medium |
+| [0009](issues/ISSUE-0009.md) | Standalone read-only CAMD adapter | none | backlog | low |
 | [0010](issues/ISSUE-0010.md) | Tool security MUSTs | M1 | backlog | high |
 
 ## Decisions waiting for the maintainer
 
 1. License (ISSUE-0006).
 2. Permission to install and run the official npm tools (ISSUE-0004).
-3. Accept or reject moving a MidiHub tool from M5 to right after M1 (ISSUE-0009).
 
 ## Pinned revisions
 

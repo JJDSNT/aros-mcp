@@ -50,5 +50,7 @@ Issues are numbered sequentially and numbers are never reused.
 - No conformance claim while a normative MUST is open (see the issues).
 - A test that passes proves little until something shows it can fail: extend
   `tests/host/mutants.py` with new checks.
+- mcp.library and MidiHub never depend on each other, in code, build, tests or
+  gates (ADR 010). Integration lives in a separate optional adapter.
 - mdnsd/dnssd and CAMD are owned elsewhere; record requirements, do not implement.
 - Changes intended for AROS upstream carry no AI attribution lines.

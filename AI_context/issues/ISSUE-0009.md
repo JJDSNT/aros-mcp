@@ -1,11 +1,11 @@
 ---
 id: ISSUE-0009
-title: "Early read-only MidiHub tool"
+title: "Standalone read-only CAMD adapter"
 status: backlog
-priority: medium
+priority: low
 type: feature
 owner: jaime
-milestone: M1
+milestone: none
 created_at: 2026-11-30
 updated_at: 2026-11-30
 blockers: []
@@ -14,22 +14,33 @@ depends_on: [ISSUE-0003]
 
 # Why
 
-A real consumer tests the tool interface before the ABI freezes; the roadmap has it at M5.
+A provider outside the library tests the tool interface before the ABI freezes.
+It gates no milestone of either project (ADR 010).
 
 # What
 
-One read-only tool listing CAMD endpoints. Proposal: needs a roadmap change. No real-time path.
+A separate optional program that lists CAMD endpoints through the public
+`camd.library` API and exposes them as a read-only tool. It needs CAMD, not
+MidiHub. Where it lives (own repository or an examples directory) is open.
+**Out:** MidiHub code or headers here, MCP code or headers in MidiHub, real-time paths.
 
 # Validation steps
 
-- [ ] maintainer accepts the roadmap change
-- [ ] tool built outside the core
+- [ ] no MidiHub reference in this repository's sources or build
+- [ ] no mcp.library reference in MidiHub's sources or build
+- [ ] mcp.library tests pass without the adapter and without MidiHub installed
+- [ ] MidiHub runs without mcp.library installed
+- [ ] adapter starts and fails cleanly when either library is missing
 
 # Success / failure criterion
 
-- Success: tool needs no core change, or the needed change is recorded.
-- Failure: protocol work enters the MIDI path.
+- Success: all steps hold and the tool needs no core change, or the needed
+  change is recorded as a generic one.
+- Failure: either project needs the other to build, run, test or close a gate.
 
 # Log
 
-- 2026-11-30: created.
+- 2026-11-30: created as an early MidiHub tool after M1.
+- 2026-11-30: rewritten; maintainer ruled out dependency in both directions (ADR 010).
+- 2026-11-30: text search found no reference from `src`, `tests` or `Makefile`
+  here to MIDI, nor to MCP in the tracked MidiHub sources.

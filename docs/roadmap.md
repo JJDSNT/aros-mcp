@@ -9,6 +9,6 @@ The first goal is a small native, testable protocol implementation, not a comple
 | M2 | Native client using shared core against reference server | Discovery and calls, remote failures, timeout/cancel races, normal task shutdown and expunge safety |
 | M3 | DNS-SD publication and browsing using dnssd.library | Draft compatibility, add/remove/change, reconfiguration, cancellation and teardown |
 | M4 | m68k validation plus modern architectures | Early footprint sampling in M0/M1; full stack/heap/binary/latency measurements, endian/alignment and low-memory tests, repeated lifecycle tests |
-| M5 | System MCP and MidiHub integration; application SDK | Scoped OS tools, native CAMD ownership, real-time separation, authorization and integration tests |
+| M5 | System MCP and application SDK; optional adapters (for example CAMD or MidiHub) outside the library, see ADR 010 | Scoped OS tools, authorization; for adapters, native CAMD ownership, real-time separation and tests with each side absent |
 
 Each gate records reproducible commands, versions, outcomes and known limitations. Test lifecycle properties as soon as the relevant mechanism exists; do not defer them to M4. Abnormal local task death is not a leak-free acceptance promise. Review public ABI only after prototype evidence. No implementation or conformance claimed yet.
