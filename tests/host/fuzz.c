@@ -40,7 +40,7 @@ int main(int argc, char **argv)
     long i, iters = argc > 1 ? atol(argv[1]) : 200000, ok = 0, head_ok = 0;
     static mcp_node N[4096];
     rs = argc > 2 ? (uint32_t)strtoul(argv[2], NULL, 0) | 1u : 0x9e3779b9u;
-    if (fx_init(5)) return 2;
+    if (fx_init(8)) return 2;
     for (i = 0; i < iters; i++) {
         char b[2048], hb[2048], *body, *head, *out;
         const char *s = seeds[rnd() % 4];
@@ -58,9 +58,9 @@ int main(int argc, char **argv)
         memset(&q, 0, sizeof q);
         if (e > 0 && mcp_http_parse(&cfg, head, (size_t)e, &q) == 0) {
             head_ok++;
-            mcp_server_handle(&fx, &q.meta, body, n, out, cap, &ol);
+            mcp_server_handle(&fx, &q.meta, NULL, body, n, out, cap, &ol);
         }
-        st = mcp_server_handle(&fx, NULL, body, n, out, cap, &ol);
+        st = mcp_server_handle(&fx, NULL, NULL, body, n, out, cap, &ol);
         if (st == 200) ok++;
         /* Whatever came in, anything that goes out is strict JSON. */
         if (ol > cap || (ol && mcp_json_parse(out, ol, N, 4096, &d) != MCP_JSON_OK)) {

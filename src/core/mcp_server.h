@@ -14,10 +14,14 @@ enum {
     MCP_E_HEADER = -32020, MCP_E_VERSION = -32022
 };
 
+/* Cooperative cancellation: long handlers poll it and may stop early. */
+typedef struct { int (*cancelled)(void *ctx); void *ctx; } mcp_token;
+
 /* Writes exactly one JSON value to out and returns 0, or returns nonzero and
- * sets *error to static text. args is an object already checked against the
+ * sets *error to static UTF-8 text. A lone JSON string becomes text content;
+ * any other value becomes structuredContent plus its text copy. args is an object already checked against the
  * schema; a schema integer may still exceed 64 bits if it is not bounded. */
-typedef int (*mcp_tool_fn)(void *user, const mcp_doc *args, int node,
+typedef int (*mcp_tool_fn)(void *user, const mcp_token *tok, const mcp_doc *args, int node,
                            mcp_writer *out, const char **error);
 
 typedef struct {
@@ -26,6 +30,7 @@ typedef struct {
     mcp_node *schema_nodes;                     /* caller-owned storage */
     int schema_cap;
     int read_only;
+    int exposed;                                /* 0: neither listed nor callable */
     mcp_tool_fn fn;
     void *user;
     mcp_doc schema;                             /* set on registration */
@@ -48,7 +53,7 @@ typedef struct { mcp_span version, method, name; } mcp_meta;
 /* Handles one message and returns the HTTP status. *out_len is 0 when there is
  * no body. meta is NULL for transports without mirrored headers.
  * cap must be at least MCP_MIN_OUT. */
-int mcp_server_handle(mcp_server *s, const mcp_meta *meta, const char *body, size_t len,
-                      char *out, size_t cap, size_t *out_len);
+int mcp_server_handle(mcp_server *s, const mcp_meta *meta, const mcp_token *tok,
+                      const char *body, size_t len, char *out, size_t cap, size_t *out_len);
 
 #endif

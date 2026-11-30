@@ -165,13 +165,13 @@ static void send_h(const char *body, const char *ver, const char *meth, const ch
 {
     mcp_meta m;
     m.version = sp(ver); m.method = sp(meth); m.name = sp(name);
-    st = mcp_server_handle(&fx, &m, body, strlen(body), out, sizeof out, &out_len);
+    st = mcp_server_handle(&fx, &m, NULL, body, strlen(body), out, sizeof out, &out_len);
     decode();
 }
 
 static void sendn(const char *body)       /* no mirrored headers */
 {
-    st = mcp_server_handle(&fx, NULL, body, strlen(body), out, sizeof out, &out_len);
+    st = mcp_server_handle(&fx, NULL, NULL, body, strlen(body), out, sizeof out, &out_len);
     decode();
 }
 
@@ -229,6 +229,10 @@ static void t_methods(void)
     sendn(CALL("nope", "{}")); EXPECT(200, -32602);
     sendn(REQ("tools/call", ",\"name\":1")); EXPECT(400, -32602);
     sendn(CALL("fail", "{}")); CHECK(st == 200 && isErr == 1 && has("device not mounted") && !has("structuredContent"));
+    sendn(CALL("hidden", "{}")); EXPECT(200, -32602);
+    sendn(REQ("tools/list", "")); CHECK(!has("hidden"));
+    sendn(CALL("test_simple_text", "{}")); EXPECT(200, 0);
+    CHECK(isErr == 0 && !has("structuredContent") && has("\"content\":[{\"type\":\"text\",\"text\":\"This is a simple text response for testing.\"}]"));
     sendn(CALL("bad", "{}")); EXPECT(500, -32603);
     sendn(CALL("huge", "{}")); CHECK(st == 200 && isErr == 1 && has("exceeds"));
     {
@@ -325,6 +329,9 @@ static void t_http(void)
     CHECK(http(H0 "Host: evil.example\r\n" HC HL E_) == 403);
     CHECK(http(OK_ "Origin: http://localhost:6274\r\n" E_) == 0);
     CHECK(http(OK_ "Origin: http://evil.example\r\n" E_) == 403);
+    CHECK(http(OK_ "Origin: http://127.0.0.1:8080\r\n" E_) == 0);
+    CHECK(http(OK_ "Origin: https://127.0.0.1:8080\r\n" E_) == 403);
+    CHECK(http(OK_ "Origin: http://\r\n" E_) == 403);
     CHECK(http(OK_ "Origin: null\r\n" E_) == 403);
     CHECK(http(OK_ "Origin:\r\n" E_) == 403);
     CHECK(http(H0 HH HL E_) == 415);
@@ -364,13 +371,13 @@ static void t_http(void)
 /* Every output and node budget must give either a whole answer or none. */
 static void t_budgets(void)
 {
-    static const char *b[] = { REQ("server/discover", ""), REQ("tools/list", ""), CALL("list_volumes", "{}"), CALL("huge", "{}") };
+    static const char *b[] = { REQ("server/discover", ""), REQ("tools/list", ""), CALL("list_volumes", "{}"), CALL("huge", "{}"), CALL("test_simple_text", "{}") };
     size_t i, cap;
     int full = fx.node_cap;
-    for (i = 0; i < 4; i++) {
+    for (i = 0; i < 5; i++) {
         for (cap = 0; cap < 3000; cap += cap < 1000 ? 97 : 1) {
             char *h = malloc(cap ? cap : 1);
-            st = mcp_server_handle(&fx, NULL, b[i], strlen(b[i]), h, cap, &out_len);
+            st = mcp_server_handle(&fx, NULL, NULL, b[i], strlen(b[i]), h, cap, &out_len);
             CHECK(out_len <= cap && (cap >= MCP_MIN_OUT ? out_len > 0 : st == 500));
             memcpy(out, h, out_len);
             decode();
@@ -383,7 +390,7 @@ static void t_budgets(void)
 
 int main(void)
 {
-    CHECK(fx_init(5) == NULL);
+    CHECK(fx_init(8) == NULL);
     t_json(); t_int(); t_writer(); t_schema(); t_envelope(); t_methods(); t_headers(); t_http(); t_budgets();
     printf("%d checks, %d failures\n", checks, failures);
     return failures != 0;

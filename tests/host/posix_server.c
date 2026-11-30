@@ -44,7 +44,7 @@ static void serve(int fd, const mcp_http_config *cfg)
         if (k <= 0) return;
         len += (size_t)k;
     }
-    st = mcp_server_handle(&fx, &q.meta, in + e, q.content_length, out, sizeof out, &ol);
+    st = mcp_server_handle(&fx, &q.meta, NULL, in + e, q.content_length, out, sizeof out, &ol);
 reply:
     send_all(fd, h, mcp_http_head(h, st, ol));
     send_all(fd, out, ol);
@@ -59,7 +59,7 @@ int main(int argc, char **argv)
     const char *hosts[] = { h1, h2, NULL }, *origins[] = { o1, NULL };
     mcp_http_config cfg = { "/mcp", origins, hosts, 16384 };
     struct sockaddr_in a;
-    const char *err = fx_init(5);
+    const char *err = fx_init(8);
     if (err) { fprintf(stderr, "%s\n", err); return 1; }
     sprintf(h1, "127.0.0.1:%d", port);
     sprintf(h2, "localhost:%d", port);

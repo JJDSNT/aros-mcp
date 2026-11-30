@@ -20,6 +20,7 @@ const char *mcp_server_add_tool(mcp_server *s, mcp_tool *t)
               c == '_' || c == '-' || c == '.'))
             return "tool name character";
     }
+    if (!t->description || !*t->description) return "tool needs a description";
     if (!t->fn || !t->input_schema) return "tool needs a handler and a schema";
     if (s->tool_count >= s->tool_cap) return "tool table full";
     for (j = 0; j < s->tool_count; j++)
@@ -35,6 +36,7 @@ const char *mcp_server_add_tool(mcp_server *s, mcp_tool *t)
 /* One request being answered. */
 typedef struct {
     mcp_server *s;
+    const mcp_token *tok;
     mcp_doc d;
     mcp_span id;                /* raw lexeme, n == 0 when unknown */
     char *out;
@@ -178,6 +180,7 @@ static int do_list(call *c, int params)
     mcp_w_arr(&w);
     for (i = 0; i < c->s->tool_count; i++) {
         const mcp_tool *t = c->s->tools[i];
+        if (!t->exposed) continue;
         mcp_w_obj(&w);
         mcp_w_key(&w, "name");
         mcp_w_cstr(&w, t->name);
@@ -185,10 +188,8 @@ static int do_list(call *c, int params)
             mcp_w_key(&w, "title");
             mcp_w_cstr(&w, t->title);
         }
-        if (t->description) {
-            mcp_w_key(&w, "description");
-            mcp_w_cstr(&w, t->description);
-        }
+        mcp_w_key(&w, "description");
+        mcp_w_cstr(&w, t->description);
         mcp_w_key(&w, "inputSchema");
         mcp_w_raw(&w, cs(t->input_schema));
         mcp_w_key(&w, "annotations");
@@ -284,7 +285,7 @@ static int do_call(call *c, const mcp_meta *meta, int params)
     mcp_doc empty;
     const mcp_doc *ad = &c->d;
     const mcp_tool *t = NULL;
-    mcp_writer w, inner;
+    mcp_writer w, plain, inner;
     const char *why;
     size_t start;
     int name = mcp_json_get(&c->d, params, "name");
@@ -303,7 +304,7 @@ static int do_call(call *c, const mcp_meta *meta, int params)
     for (i = 0; i < c->s->tool_count && !t; i++)
         if (mcp_json_str_eq(&c->d, name, c->s->tools[i]->name, strlen(c->s->tools[i]->name)))
             t = c->s->tools[i];
-    if (!t) return fail(c, 200, MCP_E_PARAMS, "Unknown tool");
+    if (!t || !t->exposed) return fail(c, 200, MCP_E_PARAMS, "Unknown tool");
 
     if (args < 0) {
         empty.text = "{}";
@@ -330,12 +331,13 @@ static int do_call(call *c, const mcp_meta *meta, int params)
     }
 
     result_begin(c, &w);
+    plain = w;
     mcp_w_key(&w, "structuredContent");
     start = w.len;
     /* The handler gets its own root, so it cannot touch the envelope. */
     mcp_w_init(&inner, w.buf + w.len, w.err ? 0 : w.cap - w.len);
     why = NULL;
-    if (t->fn(t->user, ad, args, &inner, &why) != 0) {
+    if (t->fn(t->user, c->tok, ad, args, &inner, &why) != 0) {
         if (!why) why = "Tool failed";
         return tool_error(c, why, strlen(why));
     }
@@ -343,10 +345,27 @@ static int do_call(call *c, const mcp_meta *meta, int params)
         return tool_error(c, "Tool output exceeds the configured limit", 40);
     if (inner.err || inner.depth || !inner.done)
         return fail(c, 500, MCP_E_INTERNAL, "Tool produced invalid output");
-    w.len += inner.len;
-    w.after_key = 0;
-    /* Serialized copy for clients that only read text content. */
-    text_content(&w, w.buf + start, inner.len);
+    if (w.buf[start] == '"') {
+        /* Plain text: slide the encoded string to its place under content. */
+        static const char pre[] = ",\"content\":[{\"type\":\"text\",\"text\":";
+        size_t at = plain.len + sizeof pre - 1;
+        if (at + inner.len > plain.cap)
+            return tool_error(c, "Tool output exceeds the configured limit", 40);
+        memmove(plain.buf + at, plain.buf + start, inner.len);
+        memcpy(plain.buf + plain.len, pre, sizeof pre - 1);
+        w = plain;
+        w.len = at + inner.len;
+        if (w.cap - w.len < 2) w.err = MCP_W_FULL;
+        else {
+            memcpy(w.buf + w.len, "}]", 2);
+            w.len += 2;
+        }
+    } else {
+        w.len += inner.len;
+        w.after_key = 0;
+        /* Serialized copy for clients that only read text content. */
+        text_content(&w, w.buf + start, inner.len);
+    }
     if (w.err == MCP_W_FULL)
         return tool_error(c, "Tool output exceeds the configured limit", 40);
     mcp_w_key(&w, "isError");
@@ -362,8 +381,8 @@ static int starts(const call *c, int node, const char *pfx)
     return r.n >= n + 2 && !memcmp(r.p + 1, pfx, n);
 }
 
-int mcp_server_handle(mcp_server *s, const mcp_meta *meta, const char *body, size_t len,
-                      char *out, size_t cap, size_t *out_len)
+int mcp_server_handle(mcp_server *s, const mcp_meta *meta, const mcp_token *tok,
+                      const char *body, size_t len, char *out, size_t cap, size_t *out_len)
 {
     call c;
     int r, v, id, method, params, m, ver, caps, info, init;
@@ -371,6 +390,7 @@ int mcp_server_handle(mcp_server *s, const mcp_meta *meta, const char *body, siz
 
     memset(&c, 0, sizeof c);
     c.s = s;
+    c.tok = tok;
     c.out = out;
     c.cap = cap;
     c.out_len = out_len;

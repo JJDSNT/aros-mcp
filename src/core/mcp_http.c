@@ -71,6 +71,18 @@ static int in_list(mcp_span v, const char *const *list)
     return 0;
 }
 
+/* "http://" followed by an allowed Host is this endpoint's own origin. */
+static int own_origin(mcp_span o, const char *const *hosts)
+{
+    mcp_span scheme;
+    scheme.p = o.p;
+    scheme.n = 7;
+    if (o.n <= 7 || !ieq(scheme, "http://")) return 0;
+    o.p += 7;
+    o.n -= 7;
+    return in_list(o, hosts);
+}
+
 int mcp_http_parse(const mcp_http_config *cfg, const char *buf, size_t head_len, mcp_http_req *q)
 {
     const char *p = buf, *e = buf + head_len - 2;       /* before the blank line */
@@ -134,7 +146,8 @@ int mcp_http_parse(const mcp_http_config *cfg, const char *buf, size_t head_len,
     if (te.p) return clen.p ? 400 : 501;
     if (!q->host.p) return 400;
     if (!in_list(q->host, cfg->hosts)) return 403;
-    if (q->origin.p && !in_list(q->origin, cfg->origins)) return 403;
+    if (q->origin.p && !own_origin(q->origin, cfg->hosts) && !in_list(q->origin, cfg->origins))
+        return 403;
     if (!eq(q->target, cfg->path)) return 404;
     if (!eq(q->method, "POST")) return 405;
     ct = q->ctype;
@@ -173,8 +186,10 @@ static const char *reason(int s)
     case 413: return "Content Too Large";
     case 415: return "Unsupported Media Type";
     case 417: return "Expectation Failed";
+    case 429: return "Too Many Requests";
     case 431: return "Request Header Fields Too Large";
     case 501: return "Not Implemented";
+    case 503: return "Service Unavailable";
     case 505: return "HTTP Version Not Supported";
     }
     return "Internal Server Error";

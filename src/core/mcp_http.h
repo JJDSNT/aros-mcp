@@ -9,7 +9,7 @@
 
 typedef struct {
     const char *path;               /* exact endpoint, e.g. "/mcp" */
-    const char *const *origins;     /* NULL-terminated allowlist; NULL rejects all */
+    const char *const *origins;     /* NULL-terminated allowlist; the endpoint's own origin is implied */
     const char *const *hosts;       /* NULL-terminated Host allowlist; required */
     size_t max_body;
 } mcp_http_config;
