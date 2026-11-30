@@ -13,7 +13,6 @@ typedef struct {
     /* Bytes a tool may take in a list; 0: not checked. Below the loop's out less MCP_LIST_HEAD,
      * so that any tool fits a page of its own and no provider can break the list for others. */
     size_t page;
-    uint32_t run_ms;                /* the loop's run_ms, told to providers; 0: they are not told */
     /* The endpoint's policy: the account for a session about to open, from evidence the
      * endpoint gathered itself (how the provider came, its task, a user's choice...). NULL:
      * account 0, the unrecognised. Out of range: 0 too. s->account is not consulted. */

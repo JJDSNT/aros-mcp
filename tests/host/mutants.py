@@ -176,7 +176,7 @@ M = [
  ("client", "    if (cursor.p) {", "    if (0) {"),
  ("client", "if (n < 0 || last->nodes[n].type != MCP_J_STR) return 0;", "if (n < 0) return 0;"),
  ("client", "if (n < 0 || last->nodes[n].type != MCP_J_STR) return 0;", ""),
- ("host", "    c->limit_ms = ((mcp_host *)ctx)->run_ms;", ""),
+ ("host", "    c->left_ms = tok->left_ms;", ""),
  ("client", "if (mcp_json_str_eq(d, k, \"x-mcp-header\", 12)) c++;", ";"),
  ("client", "if (b->bad || n > b->cap - b->len)", "if (b->bad)"),
  ("client", "if (plain && n >= 11 &&", "if (0 && n >= 11 &&"),
@@ -193,6 +193,13 @@ M = [
  ("client", "        if (rx->len >= rx->cap) { rx->st = S_LIMIT; return; }\n        ", "        "),
  ("client", "&& v == rx->id;", ";"),
  ("client", "else if (n == 0 && rx->st < S_DONE) rx->st = S_BAD;", ""),
+ ("loop", "long left = (long)(int32_t)(j->deadline - plat_ms(l->p));", "long left = l->cfg.run_ms;"),
+ ("loop", "tok.left_ms = left > 0 ? (uint32_t)left : 1;", "tok.left_ms = 0;"),
+ ("loop", "j->deadline = c->deadline = plat_ms(l->p) + (uint32_t)l->cfg.run_ms;", "c->deadline = plat_ms(l->p) + (uint32_t)l->cfg.run_ms;"),
+ ("loop", "(int32_t)(now - c->deadline) >= 0", "now >= c->deadline"),
+ ("loop", "left = (long)(int32_t)(c->deadline - now);", "left = (long)(c->deadline - now);"),
+ ("loop", "        plat_workers_join(p);\n        plat_close(p, ls);\n        return -1;", "        plat_workers_join(p);\n        return -1;"),
+ ("loop", "        mcp_pool_stop(&l->pool);\n        plat_workers_join(p);\n        plat_close(p, ls);", "        mcp_pool_stop(&l->pool);\n        plat_close(p, ls);"),
  ("http", "scheme.n = 7;", "scheme.n = 7; return in_list(o, hosts) || o.n > 0;"),
  ("server", "if (!t->exposed) return;", ""),
  ("server", "if (!t || !t->exposed)", "if (!t)"),
@@ -203,21 +210,31 @@ M = [
  ("http", "if (q->content_length > cfg->max_body) return 413;", ""),
  ("http", "if (i == 0 || b[i - 1] != '\\r') return -1;", ""),
 ]
+import threading
+NET = threading.Lock()         # these tests share a port
+
 def run(item):
+    if item[1][0] == "loop":
+        with NET: return run1(item)
+    return run1(item)
+
+def run1(item):
     n, (f, a, b) = item
     t = tempfile.mkdtemp()
     try:
         shutil.copytree(os.path.join(ROOT, "src"), t + "/src")
         shutil.copytree(os.path.join(ROOT, "tests"), t + "/tests")
-        p = f"{t}/src/core/mcp_{f}.c"
+        p = f"{t}/src/net/mcp_loop.c" if f == "loop" else f"{t}/src/core/mcp_{f}.c"
         s = open(p).read()
         if a not in s: return "STALE", f, a, b
         open(p, "w").write(s.replace(a, b, 1))
         src = [f"{t}/src/core/mcp_{x}.c" for x in ("json", "schema", "server", "http", "pool", "prov", "host", "client")]
-        for test in (["pool", "prov", "ledger", "park"] if f in ("pool", "prov") else ["parity"] if f == "host" else ["client"] if f == "client" else ["core", "parity"]):
+        for test in (["pool", "prov", "ledger", "park"] if f in ("pool", "prov") else ["parity"] if f == "host" else ["client"] if f == "client" else ["clock", "start"] if f == "loop" else ["core", "parity"]):
             # the models find by invariant; sanitizers only slow them down
             san = [] if f in ("pool", "prov") else ["-g", "-fsanitize=address,undefined", "-fno-sanitize-recover=all"]
-            subprocess.run(["cc", "-std=gnu99", "-w", "-O2", *san,
+            more = [f"{t}/src/net/mcp_loop.c", f"{t}/src/net/plat_posix.c", "-Wl,--wrap=plat_ms" if test == "clock" else
+                    "-Wl,--wrap=socket,--wrap=bind,--wrap=listen,--wrap=pipe,--wrap=pthread_create"] if f == "loop" else []
+            subprocess.run(["cc", "-std=gnu99", "-w", "-O2", *san, *more,
                             "-o", t + "/t", f"{t}/tests/host/test_{test}.c", *src, "-lpthread"], check=True)
             try: rc = subprocess.run([t + "/t"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=150).returncode
             except subprocess.TimeoutExpired: rc = "timeout"

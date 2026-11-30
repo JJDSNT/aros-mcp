@@ -409,7 +409,7 @@ static int do_call(call *c, const mcp_meta *meta, int params)
     }
 
     if (!t->fn) {
-        int d = c->s->dir->defer(c->s->dir->ctx, hold, t, args_raw, c->tok->req);
+        int d = c->s->dir->defer(c->s->dir->ctx, hold, t, args_raw, c->tok);
         c->s->dir->drop(c->s->dir->ctx, hold);
         if (d) return MCP_DEFERRED;
         return tool_error(c, "The provider is not accepting calls now", 39);

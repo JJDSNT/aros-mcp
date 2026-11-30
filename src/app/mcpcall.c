@@ -33,7 +33,7 @@ int main(int argc, char **argv)
     int node, snode = -1, rc, kind, tool_ok = 1;
     const char *tool, *args;
     size_t n;
-    uint32_t ip;
+    uint32_t ip, started;
     long timeout = 35000;
 
     if (argc < 5 || !parse_ip(argv[1], &ip)) {
@@ -72,7 +72,9 @@ int main(int argc, char **argv)
     n = mcp_client_request(&peer, 2, argv[4], tool, args, schema, snode, req, sizeof req);
     if (!n) { printf("bad arguments\n"); plat_done(&net); return 20; }
     mcp_rx_init(&rx, 2, buf, sizeof buf, nodes, 2048);
+    started = plat_ms(&net);
     rc = mcp_call(&net, ip, (uint16_t)atoi(argv[2]), req, n, &rx, timeout);
+    if (getenv("MCP_ELAPSED")) printf("ELAPSED %lu\n", (unsigned long)(plat_ms(&net) - started));
     plat_done(&net);
     if (rc != MCP_CALL_OK) { printf("FAILED: %s (HTTP %d)\n", why[rc], rx.status); return 10; }
     kind = mcp_rx_answer(&rx, &d, &node);

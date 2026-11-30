@@ -33,6 +33,7 @@ typedef struct {
     char head[MCP_HTTP_HEAD_MAX];
     size_t in_len, head_len, out_len, rhead_len, sent;
     int status;
+    uint32_t deadline;              /* as the connection's while it runs */
     mcp_span id;                    /* under the pool's lock; p NULL until known */
     mcp_http_req q;
 } mcp_job;

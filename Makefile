@@ -7,13 +7,17 @@ CORE = $(wildcard src/core/*.c)
 DEPS = $(CORE) $(wildcard src/core/*.h) tests/host/fixture.h
 B = build
 
-.PHONY: check-plain all test fuzz size-m68k clean
+.PHONY: check-noalloc check-plain all test fuzz size-m68k clean
 NET = src/net/mcp_loop.c src/net/plat_posix.c
-all: $(B)/mcpcall $(B)/test_client $(B)/test_core $(B)/test_pool $(B)/test_prov $(B)/test_ledger $(B)/test_park $(B)/test_parity $(B)/test_start $(B)/two_loops $(B)/two_loops_tsan $(B)/fuzz $(B)/json_cli $(B)/posix_server $(B)/posix_server_tsan
+all: $(B)/mcpcall $(B)/test_client $(B)/test_core $(B)/test_pool $(B)/test_prov $(B)/test_ledger $(B)/test_park $(B)/test_parity $(B)/test_start $(B)/test_clock $(B)/two_loops $(B)/two_loops_tsan $(B)/fuzz $(B)/json_cli $(B)/posix_server $(B)/posix_server_tsan
 
 $(B)/mcpcall: src/app/mcpcall.c $(DEPS) src/net/mcp_call.c $(NET)
 	@mkdir -p $(B)
 	$(CC) $(WARN) $(SAN) -o $@ $< $(CORE) src/net/mcp_call.c src/net/plat_posix.c -lpthread
+
+$(B)/test_clock: tests/host/test_clock.c $(DEPS) $(NET) $(wildcard src/net/*.h)
+	@mkdir -p $(B)
+	$(CC) $(WARN) $(SAN) -Wl,--wrap=plat_ms -o $@ $< $(CORE) $(NET) -lpthread
 
 $(B)/test_start: tests/host/test_start.c $(DEPS) $(NET) $(wildcard src/net/*.h)
 	@mkdir -p $(B)
@@ -41,7 +45,7 @@ $(B)/%: tests/host/%.c $(DEPS)
 	@mkdir -p $(B)
 	$(CC) $(WARN) $(SAN) -o $@ $< $(CORE) -lpthread
 
-test: $(B)/test_core $(B)/test_client $(B)/test_pool $(B)/test_prov $(B)/test_ledger $(B)/test_park $(B)/test_parity $(B)/test_start $(B)/two_loops
+test: $(B)/test_core $(B)/test_client $(B)/test_pool $(B)/test_prov $(B)/test_ledger $(B)/test_park $(B)/test_parity $(B)/test_start $(B)/test_clock $(B)/two_loops
 	$(B)/test_client
 	$(B)/test_core
 	$(B)/test_pool
@@ -50,7 +54,13 @@ test: $(B)/test_core $(B)/test_client $(B)/test_pool $(B)/test_prov $(B)/test_le
 	$(B)/test_park
 	$(B)/test_parity
 	$(B)/test_start
+	$(B)/test_clock
 	$(B)/two_loops
+
+# The server allocates nothing: not while it runs, so nothing can fail for it there.
+check-noalloc:
+	@mkdir -p $(B)
+	for f in src/core/*.c src/net/mcp_loop.c src/net/mcp_call.c; do $(CC) -std=gnu99 -O2 -c -o $(B)/na.o $$f || exit 1; nm -u $(B)/na.o | grep -E " (malloc|calloc|realloc|free|AllocMem|AllocVec|strdup)$$" && exit 1; done; true
 
 # A program of plain callbacks must not link sessions, accounts or quarantine.
 check-plain:

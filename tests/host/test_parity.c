@@ -10,6 +10,7 @@ static void nop(void *c) { (void)c; }
 static char out[2][4096];
 static size_t on[2];
 static int calls;
+static uint32_t told;
 
 enum { ECHO, TEXT, FAIL, BADJSON, TWO, HUGE, NOTEXT, MANY, N };
 static int answer(int k, const char *args, size_t n, char *b, size_t cap, size_t *len, int *err)
@@ -34,7 +35,7 @@ static int plain(void *u, const mcp_token *t, const mcp_doc *a, int n, mcp_write
     size_t len;
     int err;
     mcp_span raw = mcp_json_raw(a, n), s;
-    (void)t;
+    told = t->left_ms;
     calls++;
     answer(*(int *)u, raw.p, raw.n, b, sizeof b - 1, &len, &err);
     if (err) { b[len] = 0; *e = b; return 1; }
@@ -71,6 +72,7 @@ static void both(const char *body, int *st)
     mcp_token tok;
     memset(&tok, 0, sizeof tok);
     tok.id = got;
+    tok.left_ms = 4321;
     st[0] = mcp_server_handle(&sv[0], NULL, &tok, body, strlen(body), out[0], sizeof out[0], &on[0]);
     mcp_req_submit(r);
     t = mcp_pool_take(&pool);
@@ -81,7 +83,7 @@ static void both(const char *body, int *st)
         size_t len;
         int err;
         calls++;
-        CHECK(c->limit_ms == 4321);
+        CHECK(c->left_ms == 4321 && told == 4321);
         answer((int)(c->tool - ptools), c->buf, c->len, c->buf, c->cap, &len, &err);
         CHECK(mcp_prov_answer(c, c->serial, len, err) == 1);
         t = mcp_pool_take(&pool);
@@ -237,7 +239,6 @@ int main(void)
     sess.calls = pc; sess.ncalls = 1; sess.max_quarantine = 1; sess.max_failures = 1; sess.tools = ptools; sess.ntools = N + 1;
     sess.wake = nop; sess.ledger = &led; sess.block = 4000;
     mcp_host_init(&host, &sv[1], sessions, 1, &pool);
-    host.run_ms = 4321;
     CHECK(mcp_host_open(&host, &sess, NULL) == NULL);
 
     for (k = 0; k <= N; k++)

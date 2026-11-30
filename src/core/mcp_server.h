@@ -21,6 +21,7 @@ typedef struct {
     int (*enter)(void *ctx);                    /* optional: 0, no turn for a plain tool now */
     void *ctx;
     void *req;                                  /* for deferral, opaque here */
+    uint32_t left_ms;                           /* the caller still waits this long; 0: not known */
 } mcp_token;
 
 /* Writes exactly one JSON value to out and returns 0, or returns nonzero and
@@ -53,7 +54,7 @@ typedef struct {
     int (*list)(void *ctx, const mcp_doc *d, int cursor, mcp_writer *w, char more[16]);
     void (*drop)(void *ctx, void *hold);
     /* 1: deferred, the caller must not touch the request again */
-    int (*defer)(void *ctx, void *hold, const mcp_tool *t, mcp_span args, void *req);
+    int (*defer)(void *ctx, void *hold, const mcp_tool *t, mcp_span args, const mcp_token *tok);
     int (*complete)(struct mcp_server *s, void *req, mcp_span id, char *out, size_t cap, size_t *out_len);
     void *ctx;
 } mcp_dir;

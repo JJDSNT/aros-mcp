@@ -7,12 +7,13 @@ static struct Library *CamdBase;
 static struct Device *TimerBase;
 #include <proto/timer.h>
 
-static mcp_node sn[2][48];
-static mcp_tool tools[2] = {
+static mcp_node sn[3][48];
+static mcp_tool tools[3] = {
     { "midi_clusters", 0, "The CAMD clusters that exist now, from offset.", "{\"type\":\"object\",\"properties\":{\"offset\":{\"type\":\"integer\",\"minimum\":0,\"maximum\":100000}},\"additionalProperties\":false}", sn[0], 48, 1, 1, 0, 0, { 0, 0, 0 } },
     { "midi_wait", 0, "Waits for the next note of the cluster test.in.0; gives up after ms.",
       "{\"type\":\"object\",\"properties\":{\"ms\":{\"type\":\"integer\",\"minimum\":1,\"maximum\":600000}},\"required\":[\"ms\"],\"additionalProperties\":false}",
       sn[1], 48, 1, 1, 0, 0, { 0, 0, 0 } },
+    { "midi_waiting", 0, "How many calls of midi_wait are held now.", "{\"type\":\"object\",\"additionalProperties\":false}", sn[2], 48, 1, 1, 0, 0, { 0, 0, 0 } },
 };
 static uint32_t now(void) { struct timeval t; GetUpTime(&t); return (uint32_t)t.tv_secs * 1000 + (uint32_t)t.tv_micro / 1000; }
 
@@ -59,10 +60,16 @@ static void run(void)
         while ((c = api->take(session, gen)) != 0) {
             if (!node) say(c, c->serial, "error", "no camd.library", 1);
             else if (c->tool == &tools[0]) list(c);
+            else if (c->tool == &tools[2]) {
+                mcp_writer w;
+                mcp_w_init(&w, c->buf, c->cap);
+                mcp_w_obj(&w); mcp_w_key(&w, "waiting"); mcp_w_int(&w, n); mcp_w_obj_end(&w);
+                answer(c, c->serial, &w, 0);
+            }
             else {
                 int64_t ms = number(c, "ms", 1);
                 /* nothing yet, said in time, is better than no answer */
-                if (c->limit_ms && ms > c->limit_ms - c->limit_ms / 8) ms = c->limit_ms - c->limit_ms / 8;
+                if (c->left_ms && ms > c->left_ms - c->left_ms / 8) ms = c->left_ms - c->left_ms / 8;
                 for (i = 0; i < NCALLS && wt[i].c; i++) ;       /* as many as there are calls */
                 wt[i].c = c; wt[i].serial = c->serial; wt[i].until = now() + (uint32_t)ms;
                 n++;
@@ -93,12 +100,19 @@ static void run(void)
             }
         counts[2] = n;
         if (stopping && api->close(session, gen)) break;
-        if (n && !armed) {
-            tr->tr_node.io_Command = TR_ADDREQUEST; tr->tr_time.tv_secs = 0; tr->tr_time.tv_micro = 100000;
+        /* One timer, for the earliest deadline: that a call is not wanted any more comes as a
+         * signal and is not looked for. */
+        if (armed) { if (!CheckIO((struct IORequest *)tr)) AbortIO((struct IORequest *)tr); WaitIO((struct IORequest *)tr); armed = 0; }
+        if (n) {
+            long left = 0x7FFFFFFF, l;
+            for (i = 0; i < NCALLS; i++)
+                if (wt[i].c && (l = (long)(int32_t)(wt[i].until - now())) < left) left = l;
+            if (left < 1) left = 1;
+            tr->tr_node.io_Command = TR_ADDREQUEST; tr->tr_time.tv_secs = left / 1000; tr->tr_time.tv_micro = left % 1000 * 1000 + 1;
+            SetSignal(0, 1UL << tp->mp_SigBit);
             SendIO((struct IORequest *)tr); armed = 1;
         }
         Wait(1UL << sig | 1UL << msig | (armed ? 1UL << tp->mp_SigBit : 0));
-        if (armed && GetMsg(tp)) armed = 0;
     }
     if (armed) { AbortIO((struct IORequest *)tr); WaitIO((struct IORequest *)tr); }
     if (link) RemoveMidiLink(link);
@@ -111,4 +125,4 @@ static void run(void)
     end(sig);
 }
 
-PROVIDER(camd_provider, tools, 2)
+PROVIDER(camd_provider, tools, 3)

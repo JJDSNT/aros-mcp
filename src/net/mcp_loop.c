@@ -44,6 +44,10 @@ static void worker(void *arg, int index)
             tok.enter = turn;
             tok.ctx = &sv;
             tok.req = r;
+            {
+                long left = (long)(int32_t)(j->deadline - plat_ms(l->p));
+                tok.left_ms = left > 0 ? (uint32_t)left : 1;
+            }
             if (r->call) {
                 j->status = l->server->dir->complete(&l->wserver[index], r, j->id,
                                                      j->out, l->prof.out, &j->out_len);
@@ -157,9 +161,9 @@ static void reading(mcp_loop *l, mcp_conn *c)
     }
     if (j->in_len < j->head_len + j->q.content_length) return;
     if (!allowed(l)) { respond(l, c, 429, 0); return; }
+    j->deadline = c->deadline = plat_ms(l->p) + (uint32_t)l->cfg.run_ms;    /* a worker may look at once */
     if (!mcp_req_submit(c->req)) { respond(l, c, 503, 0); return; }
     c->state = C_RUN;
-    c->deadline = plat_ms(l->p) + (uint32_t)l->cfg.run_ms;
 }
 
 static void writing(mcp_loop *l, mcp_conn *c)

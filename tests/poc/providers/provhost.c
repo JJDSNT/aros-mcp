@@ -126,7 +126,6 @@ int main(int argc, char **argv)
     }
     mcp_host_init(&host, &srv, sessions, NPROV, &loop->pool);
     host.page = mcp_profile_default.out - MCP_LIST_HEAD;
-    host.run_ms = (uint32_t)cfg.run_ms;
     host.assign = assign;
     rc = mcp_loop_run(loop, &net, ready, NULL);
     printf("loop ended rc %d: done %lu cancelled %lu timeout %lu\n", rc, loop->n_done, loop->n_cancelled, loop->n_timeout);
