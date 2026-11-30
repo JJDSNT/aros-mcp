@@ -1,7 +1,7 @@
-# Provider model (proposed ADR 011)
+# Provider model (background of ADR 011)
 
-Status: **proposed**. It fixes vocabulary and what must stay possible. It chooses
-no mechanism and asks for no framework.
+The decision is in [adr-011.md](adr-011.md). This page fixes vocabulary and what must
+stay possible. It chooses no mechanism and asks for no framework.
 
 ## Vocabulary
 
@@ -16,7 +16,8 @@ naming, listing, dispatch, policy. **Composition** gives meaning to several
 capabilities used together. It belongs to the host or agent: in the MCP
 architecture the host coordinates clients, each client talks to one server, and
 servers cannot see into each other. An endpoint that aggregates must not compose,
-and providers do not call each other through it.
+and providers do not call each other through it. Subsystems go on cooperating by
+their native APIs; the rule is about MCP only.
 
 Common identifiers (the same cluster, port or session named alike by several
 providers) make composition possible without coupling providers.

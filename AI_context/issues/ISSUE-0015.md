@@ -71,12 +71,12 @@ none knowing the others. It connects with the musical references in
 # Validation steps
 
 - [x] E1 written for A, C and D
-- [ ] E2 written for A, C and D, with the ownership trace of the interrupted call
+- [x] E2 written for A, C and D, with the ownership trace of the interrupted call
 - [x] E3 written, with and without SSE
 - [x] E4 written, with a timeline that separates agent, endpoint, provider and
       real-time work
 - [x] API requirements extracted and compared with the limits in provider-model.md
-- [ ] review by the maintainer
+- [x] review by the maintainer (first version; refinements of R4, R7, R10, R11, R15, R17, E2 and E4 made)
 
 # Success / failure criterion
 
@@ -91,3 +91,6 @@ none knowing the others. It connects with the musical references in
 - 2026-11-30: first version in [docs/provider-exercises.md](../../docs/provider-exercises.md), 16
   requirements. E2 has the ownership trace of the interrupted call but no separate
   treatment of A and D, so its step stays open. Waits for review.
+- 2026-11-30: second version: E2 for A, C and D; R17; R4, R7, R10, R11, R15 deepened; E4 on
+  cooperation by native APIs. Corrects an error of the first: a change signal does not
+  make a positive `ttlMs` safe. Final text of ADR 011 in docs/adr-011.md awaits adoption.

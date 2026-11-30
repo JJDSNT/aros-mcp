@@ -10,7 +10,7 @@ Reuse AROS `dnssd.library` and `mdnsd` for network discovery. RFC 6762 and RFC 6
 
 ## Research documents
 - [Architecture](docs/architecture.md)
-- [Provider model, proposed](docs/provider-model.md)
+- [ADR 011, provider, endpoint and transport](docs/adr-011.md), awaiting adoption
 - [Native library](docs/mcp-library.md)
 - [Research repertoire](docs/research.md)
 - [Discovery](docs/discovery.md)

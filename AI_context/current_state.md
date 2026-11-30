@@ -19,7 +19,7 @@ below. No MCP conformance is claimed. m68k compiles but has not run.
 
 ## Architecture
 
-ADR 011 is **proposed**, not adopted: [provider-model.md](../docs/provider-model.md).
+ADR 011 has its **final text, not adopted yet**: [adr-011.md](../docs/adr-011.md).
 The library is generic; how AROS components provide capabilities is open.
 
 ## Issues
@@ -61,9 +61,8 @@ The library is generic; how AROS components provide capabilities is open.
 
 ## Next
 
-1. **Priority:** review of the provider exercises (0015, in review) and of ADR 011, then the
-   rest of 0016. They gate the public API and the shared library (0012).
-2. Refactor for requirements R1 to R5 and R7 once ADR 011 is decided.
+1. Adoption of ADR 011 by the maintainer, then the rest of 0016. No ABI is stabilised.
+2. Refactor for requirements R1 to R5 and R7 once ADR 011 is adopted, model tests first.
 3. Beside it: TLS in the client (0013), DNS-SD gaps (0014), MRTR (0011).
 
 AROS-wide findings live in aros-matter (ISSUE-0010 application.library, ISSUE-0011

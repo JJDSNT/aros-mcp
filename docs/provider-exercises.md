@@ -1,6 +1,7 @@
 # Provider exercises (ISSUE-0015)
 
-Paper exercises for proposed ADR 011. They ask what the contracts must express;
+Paper exercises behind ADR 011, second version after the maintainer's review of
+2026-11-30. They ask what the contracts must express;
 they choose no model. A, C and D are those of [provider-model.md](provider-model.md):
 A one server per provider, C endpoint with providers in other tasks, D endpoint
 that loads modules. "Must" below means "or the exercise fails". Facts are cited;
@@ -69,7 +70,7 @@ Ownership trace, call in flight, application quits:
 | b. client disconnects | application still | TERMINAL CANCELLED; **message cannot be freed** |
 | c. timeout | application still | TERMINAL TIMEOUT; message cannot be freed |
 | d. port removed properly, message replied with failure | bridge | TERMINAL DONE with tool error |
-| e. application gone without replying | nobody | TERMINAL PROVIDER_GONE; message leaks or stays quarantined |
+| e. application gone without replying | nobody | TERMINAL DONE with a tool error, "unknown whether it took effect"; message stays quarantined |
 
 Findings:
 
@@ -83,12 +84,41 @@ Findings:
    recovery, `FindTaskByPID()` on the task id. A port name says nothing: another
    program may have taken it. Put the task id of the port's owner with the call.
 4. A task that hangs, or crashed and was left suspended, still exists. Only the
-   timeout ends those calls; PROVIDER_GONE must not be promised for them.
+   timeout ends those calls, and the same holds for a provider that hangs: PROVIDER_GONE
+   must not be promised for it.
 5. Effects cannot be taken back. After b, c and e the answer is "unknown whether it
    happened". The contract should let a result say so instead of "failed".
 6. No arbitrary command reaches the port: descriptor only, arguments validated, then
    quoted by the bridge. Quoting rules differ per application and are part of the
    descriptor.
+
+### The three models
+
+The trace above is the bridge's, wherever it runs. What differs is who is left
+holding the stuck message, and what else it takes down.
+
+| | A: bridge is a server of its own | C: bridge is a provider in its own task | D: bridge is a module in the endpoint |
+|---|---|---|---|
+| Runs the call | its own worker | its own task, after the endpoint handed the call over | a worker of the endpoint |
+| While the application hangs | that server's workers fill; others unaffected | its session's slots fill; the endpoint's workers stay free | a worker of the **endpoint** per call, unless the call is deferred |
+| b, c: client gone or timeout | server ends the call, keeps the message | endpoint ends the call at once; the provider is told and keeps the message | endpoint ends the call; module keeps the message |
+| e: application gone, proven by task id | the bridge answers a tool error; nothing in MCP is gone | provider reports it as a failed call; its session is alive, so **not** PROVIDER_GONE | same, reported by the module |
+| The bridge itself ends with calls in flight | its connections drop; client sees a transport failure | **PROVIDER_GONE** from the endpoint, on the end-of-task notice or the search by id | cannot end alone: unload is refused while a message is out |
+| The bridge crashes, suspended | server mute, client times out | session looks alive; calls time out; health budget refuses it | a worker lost for good (ADR 006); endpoint goes on with fewer, or none |
+| Memory never returned | in that program, until it ends and beyond | in the provider's program, same | in the endpoint, until restart |
+| Unload or stop | refuse while messages are out, or leak and say so | same | same, and it blocks the endpoint's own stop |
+| Code and reply port that the late reply needs | must stay loaded: program cannot leave | same | module cannot be unloaded |
+
+Two kinds of disappearance must not be mixed: the **application behind** a provider
+(an ordinary failed or unknown result, the provider's to report) and the **provider
+session** itself (PROVIDER_GONE, the endpoint's to report). In A only the first exists
+in MCP terms.
+
+The last row is the strictest: a reply port lives in the bridge's memory, so a message
+out with an application that may still answer **pins the bridge**, in all three. Only
+proof that the application's task ended, and that the message was not passed on, would
+release it, and ARexx cannot give the second. So the leak is bounded and declared, not
+solved.
 
 Reverse: an ARexx script calls MCP tools. A port (say `MCP`) takes typed requests and
 replies when the call ends. The script waits in its own reply; interrupting it
@@ -118,8 +148,10 @@ Findings:
    from provider to endpoint, callable from the provider's task, never waiting for
    the endpoint and **coalescing**: many changes become one, or a full queue loses
    the detail but never the fact.
-4. Without SSE the same signal still has use: it lets `ttlMs` be above zero safely.
-   So the signal does not depend on ISSUE-0005; its delivery does.
+4. **Corrected.** The first version said the signal lets `ttlMs` be above zero safely
+   without SSE. It does not: a client may treat what it holds as fresh for the whole
+   `ttlMs`, and nothing that happens inside reaches it unless a notification is
+   delivered. The signal invalidates what the **endpoint** holds; see R7.
 5. `tools/list` changes too when providers come and go, so it is the same mechanism.
 6. An open question of policy: volume names are private; `cacheScope` stays private.
 
@@ -144,7 +176,12 @@ Findings:
 
 1. **Aggregation** is columns 3: naming, dispatch, policy, signals. **Composition** is
    column 2 and needs knowledge the endpoint must not have (step 1 joins references of
-   three providers; step 6 weighs a loss). No provider calls another.
+   three providers; step 6 weighs a loss). Providers do not call each other **through
+   MCP or the endpoint**. That is a rule about MCP, not about the subsystems: they go
+   on cooperating by the native APIs they have. NetMIDI reaches CAMD as a driver, the
+   MIDI-CI coordinator opens CAMD sessions, a sequencer sends through CAMD links and
+   may follow a `realtime.library` conductor (present upstream, not studied here). Two
+   providers may be two faces of cooperating, even of the same, subsystems.
 2. **Time.** The unit is a score or section submitted ahead. Tempo and transport have
    one owner, the sequencer. Several destinations stay together because one scheduler
    sends to all with their latencies; an agent cannot align two providers. A network
@@ -164,10 +201,9 @@ Findings:
 6. **Partial failure.** Playing to X and not Y is a legitimate result. The result
    carries per-destination status; compensation (stop X too?) is the agent's. The
    library offers no transaction.
-7. **Consent.** Reading, sounding an instrument, and writing a device's properties by
-   MIDI-CI (may overwrite the user's sounds) are three levels. So exposure per
-   endpoint is not enough: policy needs the tool's **effect class**, declared by the
-   provider and not trusted as protection, and the caller's identity.
+7. **Consent.** Here reading, sounding an instrument, and writing a device's
+   properties by MIDI-CI (may overwrite the user's sounds) differ. They are **examples**
+   from one domain, not classes of the library; see R11.
 8. **Safety.** The provider session ending must silence what it started. The duty is the
    sequencer's; its death is why the owner of an output must be able to silence it
    (a MIDI provider matter, not MCP's).
@@ -186,31 +222,175 @@ a person in the loop) without adding a domain to the library.
 | R1 | let a provider arrive and leave while calls run | E1 E2 | no (2) |
 | R2 | let a call be answered later, from another task | E2 E4 | no (3) |
 | R3 | have the outcome PROVIDER_GONE, and say what it does not cover | E2 | no (3) |
-| R4 | bound and show calls that never become quiescent | E2 | no |
+| R4 | own, bound, recover and contain what a faulty provider consumes | E2 | no |
 | R5 | express "unknown whether it took effect" | E2 E4 | no |
 | R6 | carry tools **and** resources | E3 | no (5) |
-| R7 | accept change signals that never block and coalesce | E3 E4 | no (7) |
+| R7 | accept change signals that never block and coalesce, and keep endpoint invalidation apart from what a client holds | E3 E4 | no (7) |
 | R8 | page lists and bound answers with a clear excess error | E1 | answer bound only (6) |
 | R9 | arbitrate names, with a visible rule | E1 | no (9) |
-| R10 | let results carry references whose type the domain defines | E1 E3 E4 | as plain JSON only |
-| R11 | give policy the caller, the provider and an effect class | E4 | exposure per tool only (4) |
+| R10 | let results carry references with declared type, scope, stability and life | E1 E3 E4 | as plain JSON only |
+| R11 | give a generic effect policy the caller, the provider and declared effects | E4 | exposure per tool only (4) |
 | R12 | pass bulk by reference | E4 | no (10) |
 | R13 | allow several endpoints and loops per program | A, library | no (1) |
 | R14 | offer an asynchronous client with cancel by handle | E2 reverse | blocking only |
-| R15 | say which schema subset providers may use | all | closed, undocumented as contract (8) |
+| R15 | state schema limits openly, so that none silently weakens conformance | all | closed, refused at registration (8) |
 | R16 | keep domains, composition and transactions **out** | E4 | yes |
+| R17 | negotiate capabilities and let providers and endpoints evolve apart | all | no |
 
-R1 to R5 and R7 touch the state machine of M0b; the others do not.
+### R4. Faulty providers
+
+**Ownership.** Every item of a call has one owner at each moment, and the hand-over is
+an event: request buffer (endpoint), arguments given to the provider (endpoint, lent
+until quiescence), answer (provider until it is given, endpoint after), anything the
+provider sent on (provider for ever). The endpoint never frees what is lent; it
+**detaches**: the call ends for the client, and the lent item goes to quarantine.
+
+**Budgets, per provider session:** calls running, calls queued, bytes lent, bytes of
+answer, items in quarantine, change signals pending. A budget is fixed when the session
+opens; exceeding one refuses that provider's calls, visibly, and nobody else's. Workers
+are shared under a rule that one provider cannot hold them all; with two workers as
+today that means deferred calls or at most one synchronous provider at a time.
+
+**Health.** ACTIVE, then REFUSING when a budget is full or timeouts repeat, then back
+to ACTIVE only when quarantined items really return. There is no automatic reset that
+forgets them. A new session of the same provider starts clean but the old session's
+quarantine stays counted at the endpoint, or a crashing provider could drain it by
+reconnecting.
+
+**Recovery.** Items return on a late answer, accepted and dropped; or when the
+provider's task is proven ended (hook or id) **and** the lent memory was only lent to
+that task. Otherwise they stay until the endpoint ends, as declared loss.
+
+**Containment is accounting.** AROS shares memory: a provider can still corrupt, loop
+at high priority or exhaust memory on its own. Nothing here isolates (ADR 008).
+
+### R7. Two different things called stale
+
+| | Endpoint's own copies | What the client holds |
+|---|---|---|
+| Examples | merged `tools/list`, a cached resource | a listing it received |
+| Invalidated by | the provider's signal, at once | `ttlMs` running out, or a delivered notification |
+| Who decides | endpoint | client; the server only hints |
+| Without SSE | works | cannot be reached |
+
+Rules: the signal only marks the endpoint's copy. `ttlMs` is a promise about the
+client and stays 0 unless the provider can state for how long the answer will hold, or
+a notification path exists and is declared. A client may act on an old listing, so a
+call on something that is gone must fail clearly (R10), whatever the caches say.
+A lost signal must leave the copy marked: losing detail is allowed, losing the fact is
+not.
+
+### R10. References
+
+| Attribute | Values | Meaning |
+|---|---|---|
+| type | domain's name, as `midi.endpoint` | defined by the domain, opaque to the library |
+| scope | provider session, endpoint, machine, domain-global | where it is unique |
+| stability | transient, until restart, persistent | whether it survives |
+| life | until event, until time, unbounded | when it ends, and the error after |
+| authority | who resolves it | a provider, or a domain agreement |
+
+Examples: a performance id is session, transient, until event. A CAMD stable endpoint
+id would be machine, persistent. A MUID is transient and must never be persisted. A
+volume reference is machine, until removal, and may return.
+
+**Between machines** nothing may be assumed unique. One agent may talk to two AROS
+machines, both with `test.in.0`, and a NetMIDI session is seen from both ends under two
+names. So a reference is meaningful only together with the endpoint it came from, and
+that the two ends are one session is domain knowledge (an id the network protocol
+itself carries), joined by the agent.
+
+There is no good machine identity to lean on: `serverInfo` is reported by the sender and
+not verified, the DNS-SD instance name may be renamed on conflict, as we saw ("(2)"),
+and addresses change. **Open**: what names an endpoint durably; TLS identity is a
+candidate (ISSUE-0013). Until then scope is at most "machine", through the endpoint it
+was obtained from. A reference is a name, never an authorization.
+
+### R11. Effects, generically
+
+The library carries **declared effects**, not levels. Attributes that any domain can use:
+
+| Attribute | Question it answers |
+|---|---|
+| observes | does it only read, and is what it reads sensitive |
+| changes | what kind of state: transient, persistent, outside the machine |
+| reversible | can the effect be undone, by what |
+| repeatable | is calling twice the same as once |
+| perceptible | can a person notice it at once (sound, screen, motion) |
+| reaches | this machine, a peripheral, the network |
+
+A policy, owned by the endpoint, maps caller, provider, tool and effects to allow, ask
+or deny. The three musical cases become rows of one policy. Others: formatting a disk
+(persistent, not reversible), moving a window (perceptible, reversible). Declarations
+come from the provider and are **claims**: policy may be stricter than the claim, never
+looser because of it; unknown or missing means ask or deny. MCP tool annotations
+(`readOnlyHint` and the like) are derived from them and are hints to the client.
+
+### R15. Schemas without silent loss
+
+The specification requires support of JSON Schema 2020-12 and validation by the declared
+dialect. Our validator is a closed subset. Being closed is safe against silent
+acceptance, but conformance is lost if it is hidden. So:
+
+1. A schema outside the subset is refused at registration, with the keyword named, and
+   the refusal is visible to whoever runs the endpoint. Never stripped or ignored.
+2. A provider may take validation upon itself for a tool: the full schema is published
+   as it is, the endpoint says it did not validate, and the provider must. That is a
+   declared mode, not a fallback.
+3. What is published is byte for byte the provider's schema.
+4. The subset is versioned (R17), and the documentation says: no claim of full
+   2020-12 support while it is a subset.
+5. `x-mcp-header` is refused by the server today; on the client it is honoured. A
+   provider that needs it must see that refusal, not find its header missing.
+6. Output: `outputSchema` obliges the server to conform; without a check the endpoint
+   must not publish one it did not validate, unless in the mode of rule 2.
+7. External `$ref` is never fetched.
+
+Open: whether rule 2 satisfies "servers MUST validate" when the provider is the part
+that does; we read it as yes, the server being both, but it is a reading.
+
+### R17. Negotiation and independent evolution
+
+Three versions move apart and must not be tied: the **MCP protocol** (client and
+endpoint), the **provider interface** (provider and endpoint), and the **capabilities**
+of one provider (its tools and resources).
+
+1. A provider session opens with the range of interface versions it speaks and the
+   features it can use (deferred answers, resources, signals, bulk references, own
+   validation). The endpoint answers with one version and the features granted. No
+   overlap: refused, with both ranges reported.
+2. Structures carry their size and version; unknown tags, fields and features are
+   ignored by default, and "must understand" is explicit. This is the practice of
+   dnssd.library events and of TagItem interfaces.
+3. Nothing is inferred from a library version number.
+4. An old provider works with a new endpoint and the reverse, with less: without
+   deferred answers it gets fewer calls at once, without signals its listings are never
+   kept. The degraded form is stated, not guessed.
+5. MCP revisions are the endpoint's matter. A provider never sees them; what it cannot
+   express in an older revision is withheld from that client, visibly in the listing.
+6. Features map to what the endpoint advertises in MCP, and it advertises only what it
+   can do for **all** it lists: `listChanged` needs signals from every provider listed,
+   or its own polling.
+7. A provider may change its tools during a session. A call names the listing it was
+   made from only if the provider asks for it; otherwise arguments are checked against
+   the current schema and a mismatch is an error, not a guess.
+8. Handles and references do not cross a provider's restart unless declared persistent.
+9. Removing a feature needs a period in which both exist.
+
+Today there is nothing of this, and there is no ABI to protect yet, which is why it can
+still be put in.
+
+R1 to R5 and R7 touch the state machine of M0b; the others do not, as far as seen.
 
 ## What the models need
 
 | | A | C | D |
 |---|---|---|---|
-| R1 to R4 | only inside one program | yes, the core of it | R1 for unload; R2 so that a slow call frees a worker |
+| R1 to R4 | only inside one program | yes, the core of it | R1 for unload; R2 so that a slow call frees a worker; R4 hardest, the endpoint shares the fate |
 | R9 | host | yes | yes |
 | R13 | yes, or one program per provider | once | once |
 
-All three use R2, R5 to R8, R10 to R12 and R15 alike. So one provider interface can
+All three use R2, R5 to R8, R10 to R12, R15 and R17 alike. So one provider interface can
 serve the three **if** it is asynchronous and carries a provider session; a synchronous
 interface fits A and D only. This supports, and does not prove, keeping them open.
 
