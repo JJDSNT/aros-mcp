@@ -11,11 +11,13 @@ void mcp_pool_init(mcp_pool *p, const mcp_pool_ops *ops, mcp_req *reqs, int coun
     p->count = count;
     p->head = p->tail = -1;
     p->live = p->stopping = 0;
+    p->detach = NULL;
     for (i = 0; i < count; i++) {
         reqs[i].pool = p;
         reqs[i].state = MCP_R_FREE;
         reqs[i].outcome = MCP_O_NONE;
-        reqs[i].refs = reqs[i].cancel = 0;
+        reqs[i].refs = reqs[i].cancel = reqs[i].effect = 0;
+        reqs[i].call = NULL;
         reqs[i].next = -1;
     }
 }
@@ -31,7 +33,8 @@ mcp_req *mcp_pool_create(mcp_pool *p)
             r->state = MCP_R_CREATED;
             r->outcome = MCP_O_NONE;
             r->refs = 1;
-            r->cancel = 0;
+            r->cancel = r->effect = 0;
+            r->call = NULL;
             r->next = -1;
             p->live++;
             break;
@@ -49,6 +52,34 @@ static void unref(mcp_req *r)
     }
 }
 
+static int live(const mcp_req *r)
+{
+    return r->state != MCP_R_FREE && r->state != MCP_R_TERMINAL;
+}
+
+void mcp_pool_enqueue(mcp_req *r)
+{
+    mcp_pool *p = r->pool;
+    r->state = MCP_R_QUEUED;
+    r->next = -1;
+    if (p->tail >= 0) p->reqs[p->tail].next = (int)(r - p->reqs);
+    else p->head = (int)(r - p->reqs);
+    p->tail = (int)(r - p->reqs);
+}
+
+void mcp_req_end(mcp_req *r, int outcome)
+{
+    int was = r->state;
+    r->cancel = 1;
+    r->state = MCP_R_TERMINAL;
+    r->outcome = (uint8_t)outcome;
+    /* A running handler may have done anything; one that has its answer did. */
+    if (was != MCP_R_RUNNING) r->effect = MCP_E_NONE;
+    else if (r->effect != MCP_E_DONE) r->effect = r->call ? MCP_E_DONE : MCP_E_UNKNOWN;
+    if (r->call && was != MCP_R_RUNNING) r->pool->detach(r);
+    if (was == MCP_R_WAITING) unref(r);         /* the call's */
+}
+
 int mcp_req_submit(mcp_req *r)
 {
     mcp_pool *p = r->pool;
@@ -56,11 +87,8 @@ int mcp_req_submit(mcp_req *r)
     LOCK(p);
     ok = r->state == MCP_R_CREATED;     /* stop leaves nothing CREATED */
     if (ok) {
-        r->state = MCP_R_QUEUED;
         r->refs++;                  /* the queue's, handed to the worker */
-        if (p->tail >= 0) p->reqs[p->tail].next = (int)(r - p->reqs);
-        else p->head = (int)(r - p->reqs);
-        p->tail = (int)(r - p->reqs);
+        mcp_pool_enqueue(r);
     }
     UNLOCK(p);
     if (ok) p->ops.wake_workers(p->ops.ctx);
@@ -72,13 +100,8 @@ int mcp_req_cancel(mcp_req *r, int outcome)
     mcp_pool *p = r->pool;
     int won;
     LOCK(p);
-    won = r->state == MCP_R_CREATED || r->state == MCP_R_QUEUED || r->state == MCP_R_RUNNING;
-    if (won) {
-        /* A queued request stays linked; take() drops it. */
-        r->cancel = 1;
-        r->state = MCP_R_TERMINAL;
-        r->outcome = (uint8_t)outcome;
-    }
+    won = live(r);
+    if (won) mcp_req_end(r, outcome);   /* if queued it stays linked; take() drops it */
     UNLOCK(p);
     return won;
 }
@@ -90,6 +113,15 @@ int mcp_req_outcome(mcp_req *r)
     o = r->outcome;
     UNLOCK(r->pool);
     return o;
+}
+
+int mcp_req_effect(mcp_req *r)
+{
+    int e;
+    LOCK(r->pool);
+    e = r->effect;
+    UNLOCK(r->pool);
+    return e;
 }
 
 void mcp_req_release(mcp_req *r)
@@ -143,6 +175,7 @@ int mcp_req_finish(mcp_req *r)
     if (won) {
         r->state = MCP_R_TERMINAL;
         r->outcome = MCP_O_DONE;
+        r->effect = MCP_E_DONE;
     }
     UNLOCK(p);
     return won;
@@ -154,12 +187,7 @@ void mcp_pool_stop(mcp_pool *p)
     LOCK(p);
     p->stopping = 1;
     for (i = 0; i < p->count; i++) {
-        mcp_req *r = &p->reqs[i];
-        if (r->state == MCP_R_CREATED || r->state == MCP_R_QUEUED || r->state == MCP_R_RUNNING) {
-            r->state = MCP_R_TERMINAL;
-            r->outcome = MCP_O_SHUTDOWN;
-            r->cancel = 1;
-        }
+        if (live(&p->reqs[i])) mcp_req_end(&p->reqs[i], MCP_O_SHUTDOWN);
     }
     UNLOCK(p);
     p->ops.wake_workers(p->ops.ctx);

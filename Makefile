@@ -9,7 +9,7 @@ B = build
 
 .PHONY: all test fuzz size-m68k clean
 NET = src/net/mcp_loop.c src/net/plat_posix.c
-all: $(B)/mcpcall $(B)/test_client $(B)/test_core $(B)/test_pool $(B)/fuzz $(B)/json_cli $(B)/posix_server $(B)/posix_server_tsan
+all: $(B)/mcpcall $(B)/test_client $(B)/test_core $(B)/test_pool $(B)/test_prov $(B)/fuzz $(B)/json_cli $(B)/posix_server $(B)/posix_server_tsan
 
 $(B)/mcpcall: src/app/mcpcall.c $(DEPS) src/net/mcp_call.c $(NET)
 	@mkdir -p $(B)
@@ -26,10 +26,11 @@ $(B)/%: tests/host/%.c $(DEPS)
 	@mkdir -p $(B)
 	$(CC) $(WARN) $(SAN) -o $@ $< $(CORE) -lpthread
 
-test: $(B)/test_core $(B)/test_client $(B)/test_pool
+test: $(B)/test_core $(B)/test_client $(B)/test_pool $(B)/test_prov
 	$(B)/test_client
 	$(B)/test_core
 	$(B)/test_pool
+	$(B)/test_prov
 
 fuzz: $(B)/fuzz
 	$(B)/fuzz 300000

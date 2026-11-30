@@ -54,6 +54,6 @@ Issues are numbered sequentially and numbers are never reused.
   `tests/host/mutants.py` with new checks.
 - mcp.library and MidiHub never depend on each other, in code, build, tests or
   gates (ADR 010). Integration is separate and optional; its form is
-  open (proposed ADR 011) and `tests/poc/camd` is no precedent.
+  open (ADR 011) and `tests/poc/camd` is no precedent.
 - mdnsd/dnssd and CAMD are owned elsewhere; record requirements, do not implement.
 - Changes intended for AROS upstream carry no AI attribution lines.
