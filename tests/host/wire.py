@@ -1,11 +1,11 @@
 #!/usr/bin/env python3
 """Real-socket checks; responses validated against the official MCP schema.
 usage: wire.py POSIX_SERVER_BINARY SCHEMA_JSON   (needs python3-jsonschema)"""
-import sys, json, socket, subprocess, time, jsonschema
+import sys, json, signal, socket, subprocess, time, threading, jsonschema
 
 PORT = 18765
 schema = json.load(open(sys.argv[2]))
-srv = subprocess.Popen([sys.argv[1], str(PORT)], stderr=subprocess.PIPE)
+srv = subprocess.Popen([sys.argv[1], str(PORT), "1500"], stderr=subprocess.PIPE)
 fails = checks = 0
 
 def check(name, ok, info=""):
@@ -84,11 +84,38 @@ try:
     s = conn(); s.sendall(b"POST /mcp HT"); s.close()                 # disconnect in the head
     s = conn(); s.sendall(f"POST /mcp HTTP/1.1\r\nHost: 127.0.0.1:{PORT}\r\nContent-Type: application/json\r\nContent-Length: 50\r\n\r\n{{".encode()); s.close()
     check("alive after disconnects", post(msg("tools/list"), *hdr("tools/list"))[0] == 200)
+    # lifecycle
+    def call(ms):
+        b = msg("tools/call", name="sleep", arguments={"ms": ms})
+        return post(b, *hdr("tools/call", "sleep"))
+    t0 = time.time(); ts = [threading.Thread(target=call, args=(400,)) for _ in range(2)]
+    [t.start() for t in ts]; [t.join() for t in ts]
+    check("two workers run together", time.time() - t0 < .75, time.time() - t0)
+    t0 = time.time(); st = call(5000)[0]
+    check("run timeout", st == 504 and 1.3 < time.time() - t0 < 2.5, (st, time.time() - t0))
+    for _ in range(3):
+        b = msg("tools/call", name="sleep", arguments={"ms": 60000})
+        s = conn(); s.sendall("\r\n".join(["POST /mcp HTTP/1.1", f"Host: 127.0.0.1:{PORT}", "Content-Type: application/json",
+            f"Content-Length: {len(b)}", *hdr("tools/call", "sleep")]).encode() + b"\r\n\r\n" + b)
+        time.sleep(.15); s.close()
+    time.sleep(.2); t0 = time.time()
+    check("workers free after disconnects", call(10)[0] == 200 and time.time() - t0 < .5)
+    idle = [conn() for _ in range(8)]; time.sleep(.2)
+    f = conn(); check("full", f.recv(100).startswith(b"HTTP/1.1 503")); f.close()
+    st = idle[0].recv(100); check("read timeout", st.startswith(b"HTTP/1.1 408"), st)
+    [s.close() for s in idle]; time.sleep(.2)
+    check("alive after full", post(msg("tools/list"), *hdr("tools/list"))[0] == 200)
     for _ in range(200): post(msg("tools/list"), *hdr("tools/list"))
     check("alive after 200", srv.poll() is None)
+    b = msg("tools/call", name="sleep", arguments={"ms": 60000})
+    hang = conn(); hang.sendall("\r\n".join(["POST /mcp HTTP/1.1", f"Host: 127.0.0.1:{PORT}", "Content-Type: application/json",
+            f"Content-Length: {len(b)}", *hdr("tools/call", "sleep")]).encode() + b"\r\n\r\n" + b)
+    time.sleep(.2)
 finally:
-    srv.terminate()
+    srv.send_signal(signal.SIGTERM)
     err = srv.stderr.read().decode()
-    check("no sanitizer report", "ERROR" not in err and "runtime error" not in err, err[:500])
+    check("clean stop with running work", srv.wait(5) == 0 and "loop rc=0" in err, err[-300:])
+    check("cancel reached the tool", err.count("sleep cancelled") == 5, err.count("sleep cancelled"))
+    check("no sanitizer report", "ERROR" not in err and "WARNING" not in err and "runtime error" not in err, err[:500])
 print(checks, "checks,", fails, "failures")
 sys.exit(fails != 0)

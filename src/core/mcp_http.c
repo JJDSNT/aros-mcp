@@ -190,6 +190,7 @@ static const char *reason(int s)
     case 431: return "Request Header Fields Too Large";
     case 501: return "Not Implemented";
     case 503: return "Service Unavailable";
+    case 504: return "Gateway Timeout";
     case 505: return "HTTP Version Not Supported";
     }
     return "Internal Server Error";

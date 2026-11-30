@@ -8,14 +8,23 @@ DEPS = $(CORE) $(wildcard src/core/*.h) tests/host/fixture.h
 B = build
 
 .PHONY: all test fuzz size-m68k clean
-all: $(B)/test_core $(B)/fuzz $(B)/json_cli $(B)/posix_server
+NET = src/net/mcp_loop.c src/net/plat_posix.c
+all: $(B)/test_core $(B)/test_pool $(B)/fuzz $(B)/json_cli $(B)/posix_server $(B)/posix_server_tsan
+
+$(B)/posix_server: tests/host/posix_server.c $(DEPS) $(NET) $(wildcard src/net/*.h)
+	@mkdir -p $(B)
+	$(CC) $(WARN) $(SAN) -o $@ $< $(CORE) $(NET) -lpthread
+
+$(B)/posix_server_tsan: tests/host/posix_server.c $(DEPS) $(NET) $(wildcard src/net/*.h)
+	$(CC) $(WARN) -g -O1 -fsanitize=thread -o $@ $< $(CORE) $(NET) -lpthread
 
 $(B)/%: tests/host/%.c $(DEPS)
 	@mkdir -p $(B)
-	$(CC) $(WARN) $(SAN) -o $@ $< $(CORE)
+	$(CC) $(WARN) $(SAN) -o $@ $< $(CORE) -lpthread
 
-test: $(B)/test_core
+test: $(B)/test_core $(B)/test_pool
 	$(B)/test_core
+	$(B)/test_pool
 
 fuzz: $(B)/fuzz
 	$(B)/fuzz 300000

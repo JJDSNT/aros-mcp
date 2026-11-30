@@ -24,28 +24,47 @@ M = [
  ("server", "if (inner.err || inner.depth || !inner.done)", "if (0)"),
  ("server", "if (q[k] < 0 || pad) return 0;", ""),
  ("server", "cache_hints(&w);\n    return result_end(c, &w);\n}\n\nstatic int do_list", "return result_end(c, &w);\n}\n\nstatic int do_list"),
+ ("pool", "r->refs++;                  /* the queue's, handed to the worker */", ""),
+ ("pool", "won = r->state == MCP_R_RUNNING;", "won = 1;"),
+ ("pool", "won = r->state == MCP_R_CREATED || r->state == MCP_R_QUEUED || r->state == MCP_R_RUNNING;", "won = r->state != MCP_R_FREE;"),
+ ("pool", "unref(q);\n        dropped = 1;", "dropped = 1;"),
+ ("pool", "if (p->head < 0) p->tail = -1;", ""),
+ ("pool", "ok = r->state == MCP_R_CREATED;", "ok = 1;"),
+ ("pool", "i < p->count && !p->stopping", "i < p->count"),
+ ("pool", "if (q->state == MCP_R_QUEUED) {", "if (1) {"),
+ ("pool", "r->outcome = MCP_O_SHUTDOWN;\n            r->cancel = 1;", "r->outcome = MCP_O_SHUTDOWN;\n            r->cancel = 0;"),
+ ("http", "scheme.n = 7;", "scheme.n = 7; return in_list(o, hosts) || o.n > 0;"),
+ ("server", "if (!t->exposed) continue;", ""),
+ ("server", "if (!t || !t->exposed)", "if (!t)"),
  ("http", "if (slot->p) return 400;", ""),
  ("http", "if (!in_list(q->host, cfg->hosts)) return 403;", ""),
- ("http", "if (q->origin.p && !in_list(q->origin, cfg->origins)) return 403;", ""),
+ ("http", "if (q->origin.p && !own_origin", "if (0 && !own_origin"),
  ("http", "if (te.p) return clen.p ? 400 : 501;", ""),
  ("http", "if (q->content_length > cfg->max_body) return 413;", ""),
  ("http", "if (i == 0 || b[i - 1] != '\\r') return -1;", ""),
 ]
-alive = 0
-for n, (f, a, b) in enumerate(M):
+def run(item):
+    n, (f, a, b) = item
     t = tempfile.mkdtemp()
-    shutil.copytree(os.path.join(ROOT, "src"), t + "/src")
-    shutil.copytree(os.path.join(ROOT, "tests"), t + "/tests")
-    p = f"{t}/src/core/mcp_{f}.c"
-    s = open(p).read()
-    if s.count(a) < 1: sys.exit(f"stale mutant {n}: {a}")
-    open(p, "w").write(s.replace(a, b, 1))
-    src = [f"{t}/src/core/mcp_{x}.c" for x in ("json", "schema", "server", "http")]
-    subprocess.run(["cc", "-std=c99", "-w", "-g", "-fsanitize=address,undefined", "-fno-sanitize-recover=all",
-                    "-o", t + "/t", t + "/tests/host/test_core.c", *src], check=True)
-    try: rc = subprocess.run([t + "/t"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=60).returncode
-    except subprocess.TimeoutExpired: rc = "timeout"
-    if rc == 0: alive += 1; print("SURVIVED", f, a)
-    shutil.rmtree(t)
-print(len(M), "mutants,", alive, "survived")
-sys.exit(alive != 0)
+    try:
+        shutil.copytree(os.path.join(ROOT, "src"), t + "/src")
+        shutil.copytree(os.path.join(ROOT, "tests"), t + "/tests")
+        p = f"{t}/src/core/mcp_{f}.c"
+        s = open(p).read()
+        if a not in s: return "STALE", f, a
+        open(p, "w").write(s.replace(a, b, 1))
+        src = [f"{t}/src/core/mcp_{x}.c" for x in ("json", "schema", "server", "http", "pool")]
+        test = "pool" if f == "pool" else "core"
+        subprocess.run(["cc", "-std=gnu99", "-w", "-g", "-fsanitize=address,undefined", "-fno-sanitize-recover=all",
+                        "-o", t + "/t", f"{t}/tests/host/test_{test}.c", *src, "-lpthread"], check=True)
+        try: rc = subprocess.run([t + "/t"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=40).returncode
+        except subprocess.TimeoutExpired: rc = "timeout"
+        return ("SURVIVED" if rc == 0 else "killed"), f, a
+    finally: shutil.rmtree(t)
+
+from concurrent.futures import ThreadPoolExecutor
+res = list(ThreadPoolExecutor(os.cpu_count()).map(run, enumerate(M)))
+bad = [r for r in res if r[0] != "killed"]
+for r in bad: print(*r)
+print(len(M), "mutants,", len(bad), "survived or stale")
+sys.exit(bool(bad))
