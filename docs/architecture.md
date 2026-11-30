@@ -1,11 +1,15 @@
-# Candidate architecture
-Preferred direction: native mcp.library with client and server roles, optional daemon and independent adapters. Compare library-only, daemon-only and hybrid deployments; measure memory, fault containment, activation and lifecycle. Library owns protocol mechanics and per-server tool registry; daemon may own global registry, activation, gateway and policy mediation. Applications own tool semantics. Exec message ports, signals, DOS, timer.device, bsdsocket.library and dnssd.library are candidate platform mechanisms. Reuse mdnsd rather than implement multicast DNS. See discovery.md for IETF draft. Direct library operation must be evaluated independently of daemon. A2A is adjacent research, not initial implementation scope. No architecture or ABI is frozen.
+# Architecture
 
-## Model and host independence
-Keep inference, agent orchestration and MCP interoperability separate. Support local-only deployments without cloud services, including external local inference on an isolated LAN. An optional future native agent host is a consumer of mcp.library, not part of its core. OpenPets is a candidate desktop adapter, not a mandatory dependency.
+The native mcp.library provides reusable client and server protocol infrastructure for AROS applications and OS services. The adopted initial direction is the stateless MCP 2026-07-28 revision over Streamable HTTP on bsdsocket.library. See decisions.md for authoritative scope and open choices.
 
-## System versus application providers
-Both OS services and applications may use the same native client/server infrastructure. Keep domain operations outside mcp.library. An optional System MCP Server can aggregate scoped adapters for Exec, DOS, Intuition, Workbench, networking, DNS-SD, USB and ARexx using public interfaces; investigate CAMD and AHI where appropriate. Do not introduce mandatory boot or kernel dependencies. Compare aggregated versus independently registered providers. See system-mcp.md.
+| Layer | Scope |
+|---|---|
+| Core | Protocol, JSON/RPC/schema, transport abstraction, tool/resource registry, bounded request lifecycle |
+| Complementary infrastructure | DNS-SD via dnssd.library/mdnsd; optional daemon, registry, activation and gateway |
+| Project deliverables | Native library, application SDK, optional System MCP Server using public OS APIs |
+| Validation/integration | MidiHub, ARexx adapters, OpenPets |
+| Future/outside core | VideoBridge, OpenAL, A2A, independent agent.library/agentd, inference and agent orchestration |
 
-## Future agent orchestration
-An independent agent.library and/or agentd are exploratory names for shared orchestration and persistent agent execution, not committed deliverables or ABI. Responsibilities could include model-provider adapters, context, tool selection, execution loops, consent and scheduled work. Compare application-owned hosts, external hosts and shared native services. MCP must work without any agent host or LLM; a future host may consume mcp.library without embedding inference in it.
+Applications own tool semantics; the library owns protocol mechanics. Compare direct library operation with optional daemon mediation; no mandatory daemon, kernel change or boot dependency. Exec ports, signals, DOS and timer.device are native mechanisms to evaluate. A local Exec IPC transport would be a nonstandard extension; stdio compatibility remains open. External TLS gateway is an option, not a security boundary for local tasks.
+
+Local and remote models are equally valid; offline deployments must not require cloud services. External hosts can access MCP servers directly. A future native agent host can consume the client API without putting model inference into the library. See use-cases.md and system-mcp.md for domain details.

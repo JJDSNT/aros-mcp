@@ -1,0 +1,26 @@
+# Initial architecture decisions
+
+These ADRs govern M0/M1, not a frozen ABI. Supersede them explicitly when experiments justify a change.
+
+| ADR | Decision | Status / closure evidence |
+|---|---|---|
+| 001 | Target MCP 2026-07-28, stateless; no initialize or protocol sessions | Adopted target; pin normative spec and Inspector version, verify mandatory methods, metadata, headers and errors against reference fixtures |
+| 002 | Native mcp.library supports client and server | Adopted; M1 server and M2 client demonstrate shared core |
+| 003 | First transport Streamable HTTP over bsdsocket.library | Adopted direction; hosted interoperability and bounded parser tests |
+| 004 | Start with application/json responses, no SSE | Adopted M1 scope, subject to normative transport requirements; streaming and legacy compatibility deferred |
+| 005 | Explicit ownership and one local terminal outcome per accepted operation | Adopted invariant; race and allocation-failure tests before ABI |
+| 006 | No guaranteed recovery of resources owned by an abnormally terminated local task | Adopted limitation; verify normal cleanup and document orphan cases; never reclaim live references speculatively |
+| 007 | Inference and agent orchestration outside core | Adopted; no model or host dependency |
+| 008 | Authorization is exposure policy, consent and audit, not memory isolation | Adopted; threat model and denial tests |
+| 009 | Internal prototype before public ABI | Adopted; M0/M1 evidence and review before publishing vectors |
+
+## Open decisions
+- Core reuse versus new code: compare pinned cMCP modern modules, license, dependencies, correctness and measured footprint.
+- Concurrency and ownership mechanism: M0 state/ownership traces, cancellation races, worker shutdown and expunge experiments.
+- Exec message ports: optional nonstandard local transport; assess framing, ownership and discovery after M1. stdio remains a compatibility investigation.
+- TLS: compare native support and external gateway; gateway must not imply protected backend unless the backend channel is actually protected. M1 restricted test environment only.
+- Regex: verify libc availability, JSON Schema regex semantics and m68k cost; never silently accept unsupported constraints. Determine required behavior from normative spec.
+- DNS-SD draft and daemon/registry: M3 evidence; no mandatory daemon or boot dependency.
+- NP_ExitCode: inspect native semantics for library-created processes; not a general crash recovery mechanism.
+
+References: https://modelcontextprotocol.io/specification/2026-07-28/ ; https://github.com/modelcontextprotocol/inspector ; https://github.com/Simon-oid/cMCP .

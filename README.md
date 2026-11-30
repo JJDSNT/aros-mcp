@@ -26,3 +26,6 @@ Support local and remote LLM hosts without requiring cloud access. Fully offline
 
 ## System and application interoperability
 The native MCP infrastructure is intended for both operating-system services and applications. A candidate explicit deliverable is an optional System MCP Server exposing authorized OS capabilities through public AROS APIs. The application SDK supports both providers and consumers. Neither kernel modifications nor MCP at boot are prerequisites. See [system integration](docs/system-mcp.md). Future agent orchestration remains independent of the MCP core.
+
+## Implementation starting point
+See [initial ADRs](docs/decisions.md) and [M0–M5 gates](docs/roadmap.md). The initial target is stateless MCP 2026-07-28, native Streamable HTTP with JSON responses, and an internal prototype before public ABI stabilization.
