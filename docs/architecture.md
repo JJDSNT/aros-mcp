@@ -1,2 +1,5 @@
 # Candidate architecture
 Preferred direction: native mcp.library with client and server roles, optional daemon and independent adapters. Compare library-only, daemon-only and hybrid deployments; measure memory, fault containment, activation and lifecycle. Library owns protocol mechanics and per-server tool registry; daemon may own global registry, activation, gateway and policy mediation. Applications own tool semantics. Exec message ports, signals, DOS, timer.device, bsdsocket.library and dnssd.library are candidate platform mechanisms. Reuse mdnsd rather than implement multicast DNS. See discovery.md for IETF draft. Direct library operation must be evaluated independently of daemon. A2A is adjacent research, not initial implementation scope. No architecture or ABI is frozen.
+
+## Model and host independence
+Keep inference, agent orchestration and MCP interoperability separate. Support local-only deployments without cloud services, including external local inference on an isolated LAN. An optional future native agent host is a consumer of mcp.library, not part of its core. OpenPets is a candidate desktop adapter, not a mandatory dependency.
