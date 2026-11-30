@@ -1,32 +1,109 @@
 # AROS MCP
 
-Native Model Context Protocol infrastructure for AROS, enabling bidirectional interoperability between applications, system services and AI agents.
+**Native infrastructure for agentic computing on AROS.**
 
-## Status
-Incubation; prototypes of the server, client and DNS-SD discovery run on hosted AROS x86_64. No stable ABI, no TLS or authentication, no conformance claim. MIT license. Work is tracked in [AI_context](AI_context/current_state.md). The preferred direction is a native `mcp.library` supporting clients and servers, with an optional service daemon and independent domain adapters. MidiHub is a possible use case: neither project depends on the other.
+AROS MCP brings the [Model Context Protocol](https://modelcontextprotocol.io/) to AROS as
+part of the system rather than as a bridge running elsewhere. Applications, system
+services, scripts and AI agents meet through one shared mechanism, in both directions:
+AROS **provides** capabilities to agents, AROS **consumes** capabilities of other systems,
+and the two **discover** each other on the network.
 
-## Discovery
-Reuse AROS `dnssd.library` and `mdnsd` for network discovery. RFC 6762 and RFC 6763 define mDNS and DNS-SD. The IETF [Zero-Configuration Agent Discovery Internet-Draft](https://datatracker.ietf.org/doc/draft-jakab-dawn-agent-discovery-mdns/) proposes discovery of MCP and A2A services; it is not an approved RFC. Track its revisions and validate interoperability before freezing service identifiers. Discovery does not imply trust or authorization.
+An application should not need its own MCP stack to take part. It describes what it can
+do; the protocol, the limits, the network and the life of each request are the
+infrastructure's business.
 
-## Research documents
-- [Architecture](docs/architecture.md)
-- [ADR 011, provider, endpoint and transport](docs/adr-011.md)
-- [Native library](docs/mcp-library.md)
-- [Research repertoire](docs/research.md)
-- [Discovery](docs/discovery.md)
-- [Security](docs/security.md)
-- [Portability](docs/portability.md)
-- [Validation](docs/validation.md)
-- [Use cases](docs/use-cases.md)
-- [Roadmap](docs/roadmap.md)
+> Experimental. There is working code, and no stable API or ABI. Connections are plain
+> HTTP without authentication: use it on a trusted test bench only. No claim of protocol
+> conformance is made.
 
-Target m68k, ARM, x86 and x86-64. Select implementation and dependencies through measured experiments, not premature commitments.
+## What it is for
 
-## Model independence
-Support local and remote LLM hosts without requiring cloud access. Fully offline operation (on-device or isolated LAN) is a validation goal. OpenPets is a candidate desktop integration; see [use cases](docs/use-cases.md). Inference and agent orchestration remain outside the MCP core.
+- **System administration.** Ask for the volumes of a machine, inspect services, carry
+  out maintenance with the consent each step deserves.
+- **MIDI and music.** An agent composes and arranges for the instruments that are really
+  there, while the sequencer keeps the time. No note travels through MCP.
+- **Audiovisual production.** Prepare, assemble and supervise work; media itself moves on
+  its own paths.
+- **Blender and other creative tools.** AROS applications call tools offered by programs
+  on other systems, and offer their own.
+- **ARexx.** Existing ports become capabilities through explicit descriptions, and scripts
+  gain access to tools anywhere.
+- **Desktop assistants.** A companion on the Workbench, or an agent across the room, using
+  the same capabilities, whatever model is behind it.
 
-## System and application interoperability
-The native MCP infrastructure is intended for both operating-system services and applications. A candidate explicit deliverable is an optional System MCP Server exposing authorized OS capabilities through public AROS APIs. The application SDK supports both providers and consumers. Neither kernel modifications nor MCP at boot are prerequisites. See [system integration](docs/system-mcp.md). Future agent orchestration remains independent of the MCP core.
+These are directions, not a list of finished integrations. See
+[use cases](docs/use-cases.md).
 
-## Implementation starting point
-See [initial ADRs](docs/decisions.md) and [M0–M5 gates](docs/roadmap.md). The initial target is stateless MCP 2026-07-28, native Streamable HTTP with JSON responses, and an internal prototype before public ABI stabilization.
+## How it fits together
+
+```mermaid
+flowchart LR
+    subgraph outside [Other systems]
+        agent["AI agent or host"]
+        remote["MCP servers<br/>e.g. Blender"]
+    end
+    subgraph aros [AROS]
+        subgraph endpoint [Endpoint]
+            policy["identity, exposure,<br/>limits, publication"]
+        end
+        subgraph providers [Providers]
+            plain["plain callback"]
+            task["another task"]
+            module["loaded module"]
+        end
+        client["Native client"]
+        app["Applications, scripts,<br/>services"]
+        native["CAMD, DOS, ARexx<br/>and other native APIs"]
+        dnssd["dnssd.library"]
+    end
+    agent -- "transport" --> policy
+    policy --> plain & task & module
+    plain & task & module --> native
+    app --> client -- "transport" --> remote
+    policy -. "announce" .-> dnssd
+    dnssd -. "discover" .- agent
+```
+
+Three things are kept apart ([ADR 011](docs/adr-011.md)):
+
+- A **provider** owns capabilities and the code that answers for them.
+- An **endpoint** is where MCP is spoken: identity, policy, limits, publication.
+- A **transport** carries bytes.
+
+Providers of different kinds live side by side. A small program registers a function and
+is done; it does not link what it does not use. A service may answer later from its own
+task, come and go, or be loaded and unloaded. Faulty ones are bounded in what they consume
+through the contract; that is accounting, not memory protection. Which model suits which
+component is deliberately left open.
+
+Subsystems keep their own APIs and go on cooperating through them. Joining capabilities
+into something meaningful is the agent's work, not the infrastructure's.
+
+AROS MCP is **independent of AI**: no model, inference engine or agent host is included or
+assumed, local or remote. Discovery uses the system's own DNS-SD, and finding a service is
+never a reason to trust it.
+
+## Where it stands
+
+| | Demonstrated on AROS | Planned or open |
+|---|---|---|
+| Provide | server over Streamable HTTP, several endpoints in one program, tools | resources, prompts, change notifications |
+| Consume | native client, checked against an official test tool | multi round-trip requests, TLS |
+| Discover | publish, browse and follow changes over DNS-SD | secure endpoints, several interfaces |
+| Providers | plain callbacks, another task, loaded module with deferred answers | one contract proven for all models, registration and activation |
+| Trust | per-tool exposure, bounded resources, strict input checking | TLS, authentication, policy by declared effects |
+| Form | programs and internal code | shared `mcp.library`, application SDK, system provider |
+
+Evidence, limits and open work are in [AI_context](AI_context/current_state.md).
+
+## Documentation
+
+- [Decisions](docs/decisions.md) and [ADR 011](docs/adr-011.md): provider, endpoint, transport
+- [Provider model](docs/provider-model.md) and [exercises](docs/provider-exercises.md)
+- [Architecture](docs/architecture.md), [native library](docs/mcp-library.md), [system integration](docs/system-mcp.md)
+- [Discovery](docs/discovery.md), [security](docs/security.md), [portability](docs/portability.md)
+- [Use cases](docs/use-cases.md), [validation](docs/validation.md), [research](docs/research.md), [roadmap](docs/roadmap.md)
+
+`make test` builds and runs the host tests. `tools/build-aros.sh` cross-builds the programs.
+
+[MIT license](LICENSE).

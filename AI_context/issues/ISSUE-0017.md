@@ -27,11 +27,15 @@ marks, in a module that plain programs do not link. Models A, C and D stay open;
 - [x] C end to end on host (ASan, TSan) and hosted AROS
 - [x] D, synchronous module
 - [x] incremental text, memory, stack and latency, hosted and m68k emulated
-- [ ] D with deferred answers
-- [ ] A with more than one endpoint (R13: no static state in loop and platform)
-- [ ] end-of-task hook beside the search by id
-- [ ] workers shared fairly with synchronous providers
-- [ ] trim what a plain program pays; buffers per endpoint configurable
+- [x] D with deferred answers
+- [x] A with more than one endpoint (R13: no static state in loop and platform)
+- [x] end-of-task hook beside the search by id
+- [x] workers shared fairly with synchronous providers
+- [x] buffers per endpoint configurable, with profiles and refusal to start when the lists do not fit
+- [x] cumulative limits by session, account and endpoint; reconnection, late answers, endpoint stop with memory lent, healthy providers served
+- [x] plain and deferred tools mean the same (parity test)
+- [ ] trim what a plain program pays (+3085 bytes of text on m68k since before ADR 011)
+- [ ] fairness where there is one worker
 - [ ] low-memory machine and real hardware
 
 # Success / failure criterion
@@ -45,3 +49,5 @@ marks, in a module that plain programs do not link. Models A, C and D stay open;
 - 2026-11-30: first stage; [evidence](../research/2026-11-30-provider-cost.md). The model found
   a defect of its author: the effect of a call consumed and then cancelled was reported
   unknown although it was known.
+- 2026-11-30: second stage; see the second half of the evidence. Limits are charged to accounts, not to
+  claimed names; all unrecognised providers share one.

@@ -71,18 +71,62 @@ A second hosted HTTP run of 200 calls had 62 failures at 100 ms each. The server
 limit (50 per second) would do that; the failures were not examined, and that run is not
 used.
 
+## Second stage (same day)
+
+Cumulative limits, generations, no static state, profiles, turns for plain tools,
+module unloading, hook. Host: 128 mutants, 0 survived; models of sessions (408356
+states), ledger (2928266 states, seven configurations) and turns (618856 schedules), parity
+of plain and deferred tools (447 checks), two endpoints in one program, ASan and TSan.
+
+| | Hosted | m68k emulated |
+|---|---|---|
+| module with a process and deferred answers: answer, hold, refuse unload while lent, unload | yes, 5 cycles, memory within 450 bytes | yes, 1 cycle |
+| two endpoints in one program, own plat, loop and profile | yes | yes |
+| provtest rounds in one program | -4096 once, then 0 (5 rounds) | about -4130 once, then -24 to 24 |
+| end of provider found, hook / search every 100 ms | 0, 0, 7.7 ms / 100 to 104 ms | not measured |
+| S, S+ | - | 6.52, 6.50 ms |
+| W, C | - | 10.6, 13.3 ms |
+| A, small profile | - | 69.3 ms |
+
+Blocks: default profile 312400 bytes (310992 on m68k), small 23760 (23216). m68k text now:
+pool 1786, server 7858, loop 3744, prov 2823, host 1489. For a plain program, pool, server
+and loop together: 10303 before ADR 011, 13388 now (**+3085**), of which the second stage
+1278: turns, profiles, the check of pasted output. Latency of a plain call still not
+distinguishable.
+
+### The two numbers left unexplained
+
+- **Memory balance of provtest:** explained. 4096 bytes once per program, 0 in every later
+  round: something allocated at the first use, not per round. The -139264 was the first
+  run after boot.
+- **HTTP failures:** two causes. Refusals by the rate limit (429), as supposed. And about
+  0.5% of calls that never connected, 20 s each, which is **not ours**: `connprobe` shows it
+  with bsdsocket alone. AROSTCP does not let a new SYN replace a recent TIME_WAIT on the
+  same ports unless it lies beyond the window; recorded as aros-matter ISSUE-0013. My first
+  guess there (connection phase sound) was wrong: the probe closed with a reset, which
+  leaves no TIME_WAIT. The hosted HTTP latencies above include such waits only where said.
+
+### Defects the tests found in this work
+
+| Test | Defect |
+|---|---|
+| provider model | known effect reported as unknown |
+| ledger model | a block never opened accepted generation 0 |
+| provider model | arriving and leaving did not mark the tool list changed |
+| parity | a plain tool could put invalid JSON on the wire |
+| turns | a request given a turn and then cancelled left the others waiting |
+| provtest on AROS | server kept a directory whose host was gone; `mcp_host_done()` added |
+
+One m68k run of the whole bench did not finish within 540 s, stopped in provtest; twelve
+rounds run apart finished, so it is put down to the time limit and was not reproduced.
+
 ## What was not tried
 
-- D with deferred answers: the module would need the session calls handed to it.
-- A with several endpoints in one program: the loop is still one per program (R13).
-- Fair use of workers by synchronous providers (R4), health by repeated timeouts in a
-  running system, and quarantine beyond one session block.
-- The end-of-task hook: `provtest` looks for the task id every 100 ms.
-- Memory balance of provtest: -71872 on the first run and -4112 on the second, with stdio
-  and network opened in between; not traced.
-- Low memory, real hardware, 68000.
-- 323 KB of buffers per endpoint, 8 connections of 37 KB each, is by far the largest cost
-  of any model on a small machine, and was there before. It should become a choice.
+- Fairness with one worker: the small profile has one, so a slow plain tool holds it.
+- Low memory, real hardware, 68000. A provider that corrupts memory (not contained).
+- Deferred answers across the hook with many providers; stale handles in real use.
+- The cost of the contract at a size larger than toy providers.
 
-The models stay open. One contract served S, D (synchronous) and C; that is not yet the
-trial ADR 011 asks for.
+The models stay open. The same session contract served a task (C) and a module (D), and the
+plain tool is the same in a program, a module and a separate server (A). Whether that is
+the trial ADR 011 asks for is for its review to say.

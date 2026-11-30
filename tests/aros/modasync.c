@@ -21,6 +21,10 @@ static uint32_t gen;
 static struct Task *volatile task;
 static volatile ULONG mask, stopping, finished;
 
+/* The compiler may call these; nothing is linked in. */
+void *memcpy(void *d, const void *s, __SIZE_TYPE__ n) { char *a = d; const char *b = s; while (n--) *a++ = *b++; return d; }
+void *memset(void *d, int c, __SIZE_TYPE__ n) { char *a = d; while (n--) *a++ = (char)c; return d; }
+
 static void put(char *b, const char *t) { while (*t) *b++ = *t++; }
 
 static void run(void)
