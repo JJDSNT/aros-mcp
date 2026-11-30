@@ -27,6 +27,7 @@ static const UBYTE *part(const struct DNSSDEvent *e, const struct DNSSDRef *r)
     return (const UBYTE *)e + r->dr_Offset;
 }
 
+/* Followed until cancelled: RESOLVED comes again when the service changes. */
 /* Names and TXT come from the network: show printable ASCII only. */
 static void show(const UBYTE *s, ULONG n)
 {
@@ -54,7 +55,7 @@ static const UBYTE *txt(const struct DNSSDEvent *e, const char *key, ULONG *len)
 static void resolve(const struct DNSSDEvent *e)
 {
     const UBYTE *in = part(e, &e->de_Instance);
-    struct TagItem tags[] = { { DNSSD_Interface, e->de_Interface }, { DNSSD_Timeout, 5 }, { TAG_DONE, 0 } };
+    struct TagItem tags[] = { { DNSSD_Interface, e->de_Interface }, { DNSSD_Timeout, 0 }, { TAG_DONE, 0 } };
     char name[64];
     int i, slot = -1;
 
