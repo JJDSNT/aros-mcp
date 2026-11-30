@@ -20,3 +20,6 @@ Reuse AROS `dnssd.library` and `mdnsd` for network discovery. RFC 6762 and RFC 6
 - [Roadmap](docs/roadmap.md)
 
 Target m68k, ARM, x86 and x86-64. Select implementation and dependencies through measured experiments, not premature commitments.
+
+## Model independence
+Support local and remote LLM hosts without requiring cloud access. Fully offline operation (on-device or isolated LAN) is a validation goal. OpenPets is a candidate desktop integration; see [use cases](docs/use-cases.md). Inference and agent orchestration remain outside the MCP core.
