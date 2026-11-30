@@ -315,6 +315,13 @@ static int emit(call *c, mcp_tool_fn fn, void *user, const mcp_doc *ad, int args
         return tool_error(c, "Tool output exceeds the configured limit", 40);
     if (inner.err || inner.depth || !inner.done)
         return fail(c, 500, MCP_E_INTERNAL, "Tool produced invalid output");
+    /* Built value by value it is valid by construction; pasted text is not. The
+     * request's nodes are free by now: only its id is still needed. */
+    if (inner.raw) {
+        int p = mcp_json_parse(w.buf + start, inner.len, c->s->nodes, c->s->node_cap, &c->d);
+        if (p == MCP_JSON_LIMIT) return tool_error(c, "Tool output exceeds the configured limit", 40);
+        if (p != MCP_JSON_OK) return fail(c, 500, MCP_E_INTERNAL, "Tool produced invalid output");
+    }
     if (w.buf[start] == '"') {
         /* Plain text: slide the encoded string to its place under content. */
         static const char pre[] = ",\"content\":[{\"type\":\"text\",\"text\":";
@@ -402,11 +409,12 @@ static int do_call(call *c, const mcp_meta *meta, int params)
     }
 
     if (!t->fn) {
-        int d = c->s->dir->defer(c->s->dir->ctx, hold, t, args_raw, c->tok->ctx);
+        int d = c->s->dir->defer(c->s->dir->ctx, hold, t, args_raw, c->tok->req);
         c->s->dir->drop(c->s->dir->ctx, hold);
         if (d) return MCP_DEFERRED;
         return tool_error(c, "The provider is not accepting calls now", 39);
     }
+    if (c->tok && c->tok->enter && !c->tok->enter(c->tok->ctx)) return MCP_DEFERRED;
     return emit(c, t->fn, t->user, ad, args);
 }
 
@@ -530,10 +538,9 @@ int mcp_server_complete(mcp_server *s, mcp_span id, mcp_span answer, int is_erro
     c.out_len = out_len;
     *out_len = 0;
     if (is_error) return tool_error(&c, answer.p, answer.n);
-    if (mcp_json_parse(answer.p, answer.n, s->nodes, s->node_cap, &c.d) != MCP_JSON_OK)
-        return fail(&c, 500, MCP_E_INTERNAL, "Tool produced invalid output");
-    /* the value alone, without surrounding blanks */
-    answer = mcp_json_raw(&c.d, 0);
+    /* the value alone, without surrounding blanks; emit() checks it */
+    while (answer.n && strchr(" \t\r\n", answer.p[0])) { answer.p++; answer.n--; }
+    while (answer.n && strchr(" \t\r\n", answer.p[answer.n - 1])) answer.n--;
     return emit(&c, copy_value, &answer, NULL, 0);
 }
 
@@ -562,4 +569,21 @@ int mcp_server_failure(mcp_span id, const char *msg, int effect, char *out, size
     mcp_w_obj_end(&w);
     mcp_w_obj_end(&w);
     return finish(&c, &w, 200);
+}
+
+int mcp_server_fits(mcp_server *s, char *out, size_t cap)
+{
+    char id[MCP_MAX_ID];
+    size_t n = 0;
+    call c;
+    memset(id, 'i', sizeof id);
+    id[0] = id[sizeof id - 1] = '"';
+    memset(&c, 0, sizeof c);
+    c.s = s;
+    c.id.p = id;
+    c.id.n = sizeof id;
+    c.out = out;
+    c.cap = cap;
+    c.out_len = &n;
+    return cap >= MCP_MIN_OUT && do_discover(&c) == 200 && do_list(&c, -1) == 200;
 }

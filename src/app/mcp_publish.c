@@ -86,9 +86,10 @@ static long tick(void *v)
     return p->session ? -1 : RETRY_MS;
 }
 
-void mcp_publish_start(mcp_publish *p)
+void mcp_publish_start(mcp_publish *p, struct plat *net)
 {
     size_t n = strlen(p->name), i;
+    p->net = net;
     for (i = 0; i < n; i++)
         if ((unsigned char)p->name[i] < 0x20 || p->name[i] == 0x7F) n = 0;
     if (n < 1 || n > 63) { printf("dnssd: bad instance name\n"); return; }
@@ -100,13 +101,13 @@ void mcp_publish_start(mcp_publish *p)
         return;
     }
     p->retry_at = plat_ms();
-    plat_set_tick(1UL << ((struct MsgPort *)p->msgport)->mp_SigBit, tick, p);
+    plat_set_tick(p->net, 1UL << ((struct MsgPort *)p->msgport)->mp_SigBit, tick, p);
 }
 
 void mcp_publish_stop(mcp_publish *p)
 {
     struct Message *m;
-    plat_set_tick(0, NULL, NULL);
+    if (p->net) plat_set_tick(p->net, 0, NULL, NULL);
     if (p->session) DNSSD_CloseSession(p->session);
     p->session = p->op = NULL;
     if (p->msgport) {

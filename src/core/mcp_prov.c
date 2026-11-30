@@ -24,6 +24,62 @@ static void unlink_call(mcp_session *s, mcp_pcall *c)
     if (s->tail == i) s->tail = prev;
 }
 
+static mcp_account *acct(const mcp_session *s) { return &s->ledger->accounts[s->account]; }
+
+static void quarantine(mcp_session *s, const mcp_pcall *c, int in)
+{
+    if (in) {
+        s->quarantined++;
+        acct(s)->quarantined += c->cap;
+        s->ledger->quarantined += c->cap;
+    } else {
+        s->quarantined--;
+        acct(s)->quarantined -= c->cap;
+        s->ledger->quarantined -= c->cap;
+    }
+}
+
+static int all_free(const mcp_session *s)
+{
+    int i;
+    for (i = 0; i < s->ncalls; i++)
+        if (s->calls[i].state != MCP_K_FREE) return 0;
+    return s->refs == 0;
+}
+
+/* Locked. The charge ends when nothing of the block is in use any more, not when
+ * the session does. */
+static void settle(mcp_session *s)
+{
+    if (!s->charged || s->state == MCP_P_OPEN || !all_free(s)) return;
+    s->charged = 0;
+    acct(s)->used -= s->block;
+    s->ledger->used -= s->block;
+}
+
+/* Locked. What the session leaves behind for the next of its account. */
+static void ending(mcp_session *s)
+{
+    if (s->state == MCP_P_OPEN && s->timeouts > acct(s)->strikes) acct(s)->strikes = s->timeouts;
+}
+
+static const char *admit(mcp_session *s)
+{
+    mcp_ledger *l = s->ledger;
+    mcp_account *a = acct(s);
+    size_t kept = 0;
+    int i;
+    if (a->quarantined >= a->max_quarantined) return "too much of this account is in quarantine";
+    if (l->quarantined >= l->max_quarantined && a->used + s->block > a->reserved)
+        return "too much of the endpoint is in quarantine";
+    if (s->block > a->max || a->used > a->max - s->block) return "account is full";
+    for (i = 0; i < l->count; i++)
+        if (&l->accounts[i] != a && l->accounts[i].reserved > l->accounts[i].used)
+            kept += l->accounts[i].reserved - l->accounts[i].used;
+    if (l->used + kept + s->block > l->total) return "endpoint is full";
+    return NULL;
+}
+
 static void health(mcp_session *s)
 {
     if (s->quarantined >= s->max_quarantine || s->timeouts >= s->max_timeouts) s->refusing = 1;
@@ -45,7 +101,7 @@ static void detach(mcp_req *r)
     case MCP_K_TAKEN:
         c->state = MCP_K_DETACHED;
         c->req = NULL;
-        s->quarantined++;
+        quarantine(s, c, 1);
         if (r->outcome == MCP_O_TIMEOUT) s->timeouts++;
         health(s);
         r->effect = MCP_E_UNKNOWN;
@@ -55,23 +111,36 @@ static void detach(mcp_req *r)
         r->effect = MCP_E_DONE;
         break;
     }
+    settle(s);
 }
 
-void mcp_prov_open(mcp_session *s, mcp_pool *pool)
+const char *mcp_prov_open(mcp_session *s, mcp_pool *pool)
 {
+    const char *why;
     int i;
     s->pool = pool;
-    s->refusing = s->dirty = 0;
-    s->refs = s->lent = s->quarantined = s->timeouts = 0;
-    s->head = s->tail = -1;
-    for (i = 0; i < s->ncalls; i++) {
-        s->calls[i].s = s;
-        clear(&s->calls[i]);
-    }
     LOCK(pool);
-    pool->detach = detach;
-    s->state = MCP_P_OPEN;
+    why = s->state == MCP_P_OPEN || s->charged ? "the block is in use" : admit(s);
+    if (!why) {
+        s->refusing = s->unproven = 0;
+        s->dirty = 1;                   /* its tools are new in the list */
+        s->refs = s->lent = s->quarantined = 0;
+        /* A bad past leaves one chance, not a clean record; an answer clears it. */
+        s->timeouts = acct(s)->strikes < s->max_timeouts ? acct(s)->strikes : s->max_timeouts - 1;
+        s->head = s->tail = -1;
+        for (i = 0; i < s->ncalls; i++) {
+            s->calls[i].s = s;
+            clear(&s->calls[i]);
+        }
+        s->charged = 1;
+        acct(s)->used += s->block;
+        s->ledger->used += s->block;
+        s->gen++;
+        pool->detach = detach;
+        s->state = MCP_P_OPEN;
+    }
     UNLOCK(pool);
+    return why;
 }
 
 int mcp_prov_ref(mcp_session *s)
@@ -88,6 +157,7 @@ void mcp_prov_unref(mcp_session *s)
 {
     LOCK(s->pool);
     s->refs--;
+    settle(s);
     UNLOCK(s->pool);
 }
 
@@ -108,16 +178,22 @@ mcp_pcall *mcp_prov_reserve(mcp_session *s)
 
 void mcp_prov_unreserve(mcp_pcall *c)
 {
-    LOCK(c->s->pool);
+    mcp_session *s = c->s;
+    mcp_pool *p = s->pool;
+    LOCK(p);
     clear(c);
-    UNLOCK(c->s->pool);
+    settle(s);
+    UNLOCK(p);
 }
 
 int mcp_prov_post(mcp_pcall *c, mcp_req *r)
 {
     mcp_session *s = c->s;
+    mcp_pool *p = s->pool;
+    void (*wake)(void *) = s->wake;
+    void *ctx = s->wake_ctx;
     int ok, i = (int)(c - s->calls);
-    LOCK(s->pool);
+    LOCK(p);
     ok = s->state == MCP_P_OPEN && r->state == MCP_R_RUNNING;
     if (ok) {
         c->state = MCP_K_POSTED;
@@ -128,18 +204,20 @@ int mcp_prov_post(mcp_pcall *c, mcp_req *r)
         s->tail = i;
         r->call = c;
         r->state = MCP_R_WAITING;       /* the worker's reference is the call's now */
-    } else
+    } else {
         clear(c);
-    UNLOCK(s->pool);
-    if (ok) s->wake(s->wake_ctx);
+        settle(s);
+    }
+    UNLOCK(p);
+    if (ok) wake(ctx);
     return ok;
 }
 
-mcp_pcall *mcp_prov_take(mcp_session *s)
+mcp_pcall *mcp_prov_take(mcp_session *s, uint32_t gen)
 {
     mcp_pcall *c = NULL;
     LOCK(s->pool);
-    if (s->head >= 0) {
+    if (s->state != MCP_P_UNUSED && s->gen == gen && s->head >= 0) {
         c = &s->calls[s->head];
         s->head = c->next;
         if (s->head < 0) s->tail = -1;
@@ -151,40 +229,56 @@ mcp_pcall *mcp_prov_take(mcp_session *s)
     return c;
 }
 
+int mcp_prov_over(mcp_session *s, uint32_t gen)
+{
+    int o;
+    LOCK(s->pool);
+    o = s->gen != gen || s->state != MCP_P_OPEN;
+    UNLOCK(s->pool);
+    return o;
+}
+
+/* A call that is out keeps its block, so c cannot have been given to anybody else. */
 int mcp_prov_answer(mcp_pcall *c, size_t len, int is_error)
 {
     mcp_session *s = c->s;
+    mcp_pool *p = s->pool;
     int delivered = 0;
-    LOCK(s->pool);
+    LOCK(p);
     if (c->state == MCP_K_TAKEN) {
         c->state = MCP_K_ANSWERED;
         c->len = len;
         c->is_error = (uint8_t)is_error;
         s->lent--;
         s->timeouts = 0;
+        acct(s)->strikes = 0;
         health(s);
         mcp_pool_enqueue(c->req);       /* with the call's reference */
         delivered = 1;
     } else if (c->state == MCP_K_DETACHED) {
         s->lent--;
-        s->quarantined--;
+        quarantine(s, c, 0);
         clear(c);
         if (s->quarantined == 0) s->timeouts = 0;
         health(s);
+        settle(s);
     }
-    UNLOCK(s->pool);
-    if (delivered) s->pool->ops.wake_workers(s->pool->ops.ctx);
+    UNLOCK(p);
+    if (delivered) p->ops.wake_workers(p->ops.ctx);
     return delivered;
 }
 
 void mcp_prov_consumed(mcp_pcall *c, mcp_req *r)
 {
-    LOCK(c->s->pool);
+    mcp_session *s = c->s;
+    mcp_pool *p = s->pool;
+    LOCK(p);
     r->call = NULL;
     /* the effect is known from here on, unless the request ended before */
     if (r->state == MCP_R_RUNNING) r->effect = MCP_E_DONE;
     clear(c);
-    UNLOCK(c->s->pool);
+    settle(s);
+    UNLOCK(p);
 }
 
 /* Locked. Ends every attached call the provider has not answered. */
@@ -198,51 +292,81 @@ static void drop_calls(mcp_session *s, int taken_too)
     }
 }
 
-int mcp_prov_close(mcp_session *s)
+int mcp_prov_close(mcp_session *s, uint32_t gen)
 {
+    mcp_pool *p = s->pool;
     int done;
-    LOCK(s->pool);
-    if (s->state == MCP_P_OPEN) s->state = MCP_P_CLOSING;
+    LOCK(p);
+    if (s->state == MCP_P_UNUSED || s->gen != gen) {
+        UNLOCK(p);
+        return 1;                       /* long over; nothing can be lent to it */
+    }
+    ending(s);
+    if (s->state == MCP_P_OPEN) {
+        s->state = MCP_P_CLOSING;
+        s->dirty = 1;                   /* and gone from it */
+    }
     drop_calls(s, 0);
     done = s->lent == 0;
-    UNLOCK(s->pool);
-    s->pool->ops.wake_owner(s->pool->ops.ctx);
+    if (done) s->unproven = 0;
+    settle(s);
+    UNLOCK(p);
+    p->ops.wake_owner(p->ops.ctx);
     return done;
 }
 
 void mcp_prov_gone(mcp_session *s, int ended)
 {
+    mcp_pool *p = s->pool;
     int i;
-    LOCK(s->pool);
+    LOCK(p);
+    if (s->state == MCP_P_UNUSED) {
+        UNLOCK(p);
+        return;
+    }
+    ending(s);
+    /* A session that closed in full has taken its leave already. */
+    if (s->state == MCP_P_OPEN) s->dirty = 1;
+    if (s->state == MCP_P_OPEN || s->lent) s->unproven = 1;
     s->state = MCP_P_GONE;
+    if (ended) s->unproven = 0;
     drop_calls(s, 1);
     for (i = 0; i < s->ncalls && ended; i++)
         if (s->calls[i].state == MCP_K_DETACHED) {
             s->lent--;
-            s->quarantined--;
+            quarantine(s, &s->calls[i], 0);
             clear(&s->calls[i]);
         }
-    UNLOCK(s->pool);
-    s->pool->ops.wake_owner(s->pool->ops.ctx);
+    settle(s);
+    UNLOCK(p);
+    p->ops.wake_owner(p->ops.ctx);
 }
 
 int mcp_prov_idle(mcp_session *s)
 {
-    int i, idle;
+    int idle;
     LOCK(s->pool);
-    idle = s->state != MCP_P_OPEN && s->refs == 0;
-    for (i = 0; i < s->ncalls; i++)
-        if (s->calls[i].state != MCP_K_FREE) idle = 0;
+    idle = !s->charged;             /* an open session is always charged */
     UNLOCK(s->pool);
     return idle;
 }
 
-void mcp_prov_signal(mcp_session *s)
+int mcp_prov_pinned(mcp_session *s)
 {
+    int pin;
     LOCK(s->pool);
-    s->dirty = 1;
+    pin = s->charged || s->unproven;
     UNLOCK(s->pool);
-    s->pool->ops.wake_owner(s->pool->ops.ctx);
+    return pin;
+}
+
+void mcp_prov_signal(mcp_session *s, uint32_t gen)
+{
+    mcp_pool *p = s->pool;
+    LOCK(p);
+    if (s->state != MCP_P_UNUSED && s->gen == gen) s->dirty = 1;
+    UNLOCK(p);
+    p->ops.wake_owner(p->ops.ctx);
 }
 
 int mcp_prov_changed(mcp_session *s)

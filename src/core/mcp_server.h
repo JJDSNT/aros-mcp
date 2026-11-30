@@ -18,7 +18,9 @@ enum {
 typedef struct {
     int (*cancelled)(void *ctx);
     void (*id)(void *ctx, mcp_span id);         /* optional: told the request's id */
+    int (*enter)(void *ctx);                    /* optional: 0, no turn for a plain tool now */
     void *ctx;
+    void *req;                                  /* for deferral, opaque here */
 } mcp_token;
 
 /* Writes exactly one JSON value to out and returns 0, or returns nonzero and
@@ -54,7 +56,7 @@ typedef struct {
     void *ctx;
 } mcp_dir;
 
-#define MCP_DEFERRED 0          /* instead of an HTTP status */
+#define MCP_DEFERRED 0          /* instead of an HTTP status: the request is not the caller's now */
 
 typedef struct mcp_server {
     const char *name, *version, *instructions;  /* instructions may be NULL */
@@ -80,6 +82,9 @@ int mcp_server_complete(mcp_server *s, mcp_span id, mcp_span answer, int is_erro
 /* A request that ended without its tool's result: JSON-RPC error whose data says
  * what is known of the effect (0 none, 1 unknown, 2 happened). cap >= MCP_MIN_OUT. */
 int mcp_server_failure(mcp_span id, const char *msg, int effect, char *out, size_t cap, size_t *out_len);
+
+/* Do discovery and the tool list fit cap bytes, with the longest id? */
+int mcp_server_fits(mcp_server *s, char *out, size_t cap);
 
 /* Handles one message and returns the HTTP status, or MCP_DEFERRED. *out_len is 0 when there is
  * no body. meta is NULL for transports without mirrored headers.

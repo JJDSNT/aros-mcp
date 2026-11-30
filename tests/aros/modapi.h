@@ -1,0 +1,22 @@
+/* Bench only: what a loaded provider module and its endpoint say to each other. Not an
+ * interface proposal; it exists to try model D with deferred answers and unloading. */
+#ifndef MODAPI_H
+#define MODAPI_H
+#include "../../src/core/mcp_prov.h"
+typedef struct {
+    void *sysbase, *dosbase;
+    mcp_pcall *(*take)(mcp_session *, uint32_t);
+    int (*answer)(mcp_pcall *, size_t, int);
+    int (*close)(mcp_session *, uint32_t);
+    int (*over)(mcp_session *, uint32_t);
+} mod_api;
+typedef struct {
+    mcp_tool *tools;
+    int ntools;
+    int (*start)(mcp_session *s, uint32_t gen);
+    void (*wake)(void *);
+    void (*stop)(void);             /* asks; the module then closes its session */
+    int (*ended)(void);             /* 1: no task runs module code any more */
+} mod_info;
+typedef const mod_info *(*mod_entry_fn)(const mod_api *);
+#endif

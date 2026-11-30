@@ -528,6 +528,7 @@ void mcp_w_int(mcp_writer *w, int64_t v)
 void mcp_w_raw(mcp_writer *w, mcp_span j)
 {
     before_value(w);
+    w->raw = 1;
     put(w, j.p, j.n);
 }
 

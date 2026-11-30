@@ -9,7 +9,8 @@ void mcp_pool_init(mcp_pool *p, const mcp_pool_ops *ops, mcp_req *reqs, int coun
     p->ops = *ops;
     p->reqs = reqs;
     p->count = count;
-    p->head = p->tail = -1;
+    p->head = p->tail = p->parked = p->parked_tail = -1;
+    p->sync = p->max_sync = 0;
     p->live = p->stopping = 0;
     p->detach = NULL;
     for (i = 0; i < count; i++) {
@@ -133,6 +134,48 @@ void mcp_req_release(mcp_req *r)
     p->ops.wake_owner(p->ops.ctx);
 }
 
+/* Locked. All parked requests go back to the queue, live or not; take() drops the dead.
+ * All, because the one given a turn may be cancelled before it uses it. */
+static void unpark(mcp_pool *p)
+{
+    while (p->parked >= 0) {
+        mcp_req *r = &p->reqs[p->parked];
+        int was = r->state;
+        p->parked = r->next;
+        mcp_pool_enqueue(r);
+        if (was == MCP_R_TERMINAL) r->state = MCP_R_TERMINAL;
+    }
+    p->parked_tail = -1;
+}
+
+int mcp_req_enter(mcp_req *r)
+{
+    mcp_pool *p = r->pool;
+    int ok;
+    LOCK(p);
+    ok = !p->max_sync || p->sync < p->max_sync || p->stopping;
+    if (ok) p->sync++;
+    else {
+        /* with the worker's reference; a request that ended meanwhile waits its turn too */
+        if (r->state == MCP_R_RUNNING) r->state = MCP_R_QUEUED;
+        r->next = -1;
+        if (p->parked_tail >= 0) p->reqs[p->parked_tail].next = (int)(r - p->reqs);
+        else p->parked = (int)(r - p->reqs);
+        p->parked_tail = (int)(r - p->reqs);
+    }
+    UNLOCK(p);
+    return ok;
+}
+
+void mcp_req_leave(mcp_pool *p)
+{
+    LOCK(p);
+    p->sync--;
+    unpark(p);
+    UNLOCK(p);
+    p->ops.wake_workers(p->ops.ctx);
+}
+
 mcp_req *mcp_pool_take(mcp_pool *p)
 {
     mcp_req *r = NULL;
@@ -189,6 +232,7 @@ void mcp_pool_stop(mcp_pool *p)
     for (i = 0; i < p->count; i++) {
         if (live(&p->reqs[i])) mcp_req_end(&p->reqs[i], MCP_O_SHUTDOWN);
     }
+    unpark(p);
     UNLOCK(p);
     p->ops.wake_workers(p->ops.ctx);
     p->ops.wake_owner(p->ops.ctx);

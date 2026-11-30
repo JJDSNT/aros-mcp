@@ -3,46 +3,66 @@
 
 enum { C_FREE, C_READ, C_RUN, C_WRITE, C_LINGER };
 
-static mcp_loop *L;                 /* one loop per program */
+const mcp_profile mcp_profile_default = { 8, 2, 0, 4096, 16384, 16384, 512, 32768 };
+/* About 24 KB in all. Enough for small tools; larger requests are refused, see above. */
+const mcp_profile mcp_profile_small = { 2, 1, 0, 2048, 4096, 4096, 128, 8192 };
+
+/* The token's context while a worker serves one request. */
+typedef struct { mcp_req *r; int in; } serving;
+
+static int is_cancelled(void *v) { return mcp_req_cancelled(((serving *)v)->r); }
+
+static int turn(void *v)
+{
+    serving *s = v;
+    s->in = mcp_req_enter(s->r);
+    return s->in;
+}
 
 static void got_id(void *ctx, mcp_span id)
 {
-    mcp_req *r = ctx;
+    mcp_req *r = ((serving *)ctx)->r;
     mcp_pool *p = r->pool;
     p->ops.lock(p->ops.ctx);
     ((mcp_job *)r->data)->id = id;
     p->ops.unlock(p->ops.ctx);
 }
 
-static void worker(int index)
+static void worker(void *arg, int index)
 {
-    mcp_loop *l = L;
+    mcp_loop *l = arg;
     for (;;) {
         mcp_req *r = mcp_pool_take(&l->pool);
         if (r) {
             mcp_job *j = r->data;
             mcp_token tok;
-            tok.cancelled = mcp_req_cancelled;
+            serving sv;
+            sv.r = r;
+            sv.in = 0;
+            tok.cancelled = is_cancelled;
             tok.id = got_id;
-            tok.ctx = r;
+            tok.enter = turn;
+            tok.ctx = &sv;
+            tok.req = r;
             if (r->call) {
                 j->status = l->server->dir->complete(&l->wserver[index], r, j->id,
-                                                     j->out, sizeof j->out, &j->out_len);
+                                                     j->out, l->prof.out, &j->out_len);
                 mcp_req_finish(r);
                 mcp_req_release(r);
                 continue;
             }
             int st = mcp_server_handle(&l->wserver[index], &j->q.meta, &tok,
                                           j->in + j->head_len, j->q.content_length,
-                                          j->out, sizeof j->out, &j->out_len);
-            if (st == MCP_DEFERRED) continue;   /* r may be anywhere by now */
+                                          j->out, l->prof.out, &j->out_len);
+            if (st == MCP_DEFERRED) continue;   /* parked or deferred: not ours now */
+            if (sv.in) mcp_req_leave(&l->pool);
             j->status = st;
             mcp_req_finish(r);
             mcp_req_release(r);     /* the job is not ours from here on */
         } else if (mcp_pool_stopping(&l->pool))
             return;
         else
-            plat_worker_wait(index);
+            plat_worker_wait(l->p, index);
     }
 }
 
@@ -52,7 +72,7 @@ static void drop(mcp_loop *l, mcp_conn *c)
         if (mcp_req_cancel(c->req, MCP_O_CANCELLED) && c->state == C_RUN) l->n_cancelled++;
         mcp_req_release(c->req);
     }
-    plat_close(c->fd);
+    plat_close(l->p, c->fd);
     c->req = NULL;
     c->state = C_FREE;
 }
@@ -93,9 +113,9 @@ static void failed(mcp_loop *l, mcp_conn *c, int status, const char *msg)
     id = ((mcp_job *)c->req->data)->id;
     p->ops.unlock(p->ops.ctx);
     if (id.p) mcp_server_failure(id, msg, mcp_req_effect(c->req), b, sizeof b, &n);
-    plat_send(c->fd, h, mcp_http_head(h, status, n));
-    if (n) plat_send(c->fd, b, n);
-    plat_shutdown_send(c->fd);
+    plat_send(l->p, c->fd, h, mcp_http_head(h, status, n));
+    if (n) plat_send(l->p, c->fd, b, n);
+    plat_shutdown_send(l->p, c->fd);
     mcp_req_release(c->req);
     c->req = NULL;
     c->state = C_LINGER;
@@ -109,28 +129,28 @@ static void reading(mcp_loop *l, mcp_conn *c)
     long k, e;
 
     if (!j->head_len) {
-        k = plat_recv(c->fd, j->in + j->in_len, MCP_LOOP_HEAD - j->in_len);
+        k = plat_recv(l->p, c->fd, j->in + j->in_len, l->prof.head - j->in_len);
         if (k == PLAT_AGAIN) return;
         if (k <= 0) { drop(l, c); return; }
         j->in_len += (size_t)k;
         e = mcp_http_head_end(j->in, j->in_len);
         if (e < 0) { respond(l, c, 400, 0); return; }
         if (e == 0) {
-            if (j->in_len >= MCP_LOOP_HEAD) respond(l, c, 431, 0);
+            if (j->in_len >= l->prof.head) respond(l, c, 431, 0);
             return;
         }
         j->head_len = (size_t)e;
         j->status = mcp_http_parse(&l->cfg.http, j->in, j->head_len, &j->q);
         if (j->status) { respond(l, c, j->status, 0); return; }
         if (j->q.expect_continue &&
-            plat_send(c->fd, "HTTP/1.1 100 Continue\r\n\r\n", 25) != 25) { drop(l, c); return; }
+            plat_send(l->p, c->fd, "HTTP/1.1 100 Continue\r\n\r\n", 25) != 25) { drop(l, c); return; }
         if (j->in_len > j->head_len + j->q.content_length) {
             respond(l, c, 400, 0);      /* pipelining is not offered */
             return;
         }
     } else {
         want = j->head_len + j->q.content_length - j->in_len;
-        k = plat_recv(c->fd, j->in + j->in_len, want);
+        k = plat_recv(l->p, c->fd, j->in + j->in_len, want);
         if (k == PLAT_AGAIN) return;
         if (k <= 0) { drop(l, c); return; }
         j->in_len += (size_t)k;
@@ -148,7 +168,7 @@ static void writing(mcp_loop *l, mcp_conn *c)
     while (j->sent < j->rhead_len + j->out_len) {
         const char *p = j->sent < j->rhead_len ? j->head + j->sent : j->out + (j->sent - j->rhead_len);
         size_t n = j->sent < j->rhead_len ? j->rhead_len - j->sent : j->rhead_len + j->out_len - j->sent;
-        long k = plat_send(c->fd, p, n);
+        long k = plat_send(l->p, c->fd, p, n);
         if (k == PLAT_AGAIN) return;
         if (k <= 0) { drop(l, c); return; }
         j->sent += (size_t)k;
@@ -157,7 +177,7 @@ static void writing(mcp_loop *l, mcp_conn *c)
     mcp_req_cancel(c->req, MCP_O_DONE);
     mcp_req_release(c->req);
     c->req = NULL;
-    plat_shutdown_send(c->fd);
+    plat_shutdown_send(l->p, c->fd);
     c->state = C_LINGER;
     c->deadline = plat_ms() + 1000;
 }
@@ -165,15 +185,15 @@ static void writing(mcp_loop *l, mcp_conn *c)
 static void discard(mcp_loop *l, mcp_conn *c)
 {
     char junk[512];
-    long k = plat_recv(c->fd, junk, sizeof junk);
+    long k = plat_recv(l->p, c->fd, junk, sizeof junk);
     if (k == 0 || k == PLAT_ERROR) drop(l, c);
 }
 
 static void accept_one(mcp_loop *l, int ls)
 {
-    int fd = plat_accept(ls), i;
+    int fd = plat_accept(l->p, ls), i;
     if (fd < 0) return;
-    for (i = 0; i < MCP_LOOP_CONNS && plat_fd_ok(fd); i++) {
+    for (i = 0; i < l->prof.conns && plat_fd_ok(fd); i++) {
         mcp_conn *c = &l->conns[i];
         mcp_job *j;
         if (c->state != C_FREE) continue;
@@ -192,36 +212,86 @@ static void accept_one(mcp_loop *l, int ls)
     {
         char h[MCP_HTTP_HEAD_MAX];
         l->n_refused++;
-        plat_send(fd, h, mcp_http_head(h, 503, 0));     /* best effort */
-        plat_close(fd);
+        plat_send(l->p, fd, h, mcp_http_head(h, 503, 0));     /* best effort */
+        plat_close(l->p, fd);
     }
 }
 
-int mcp_loop_run(mcp_loop *l, const mcp_loop_config *cfg, const mcp_server *s,
-                 void (*ready)(void *), void *ready_arg)
+#define ALIGN(n) (((n) + 15) & ~(size_t)15)
+
+size_t mcp_loop_size(const mcp_profile *p)
+{
+    if (p->conns < 1 || p->conns > 64 || p->workers < 1 || p->workers > PLAT_MAX_WORKERS || p->max_sync < 0 ||
+        p->head < 512 || p->body < 512 || p->out < MCP_MIN_OUT || p->nodes < 32 || p->stack < 4096 ||
+        p->head > 0x100000 || p->body > 0x1000000 || p->out > 0x1000000 || p->nodes > 0xFFFF)
+        return 0;
+    return ALIGN(sizeof(mcp_loop)) + ALIGN((size_t)p->workers * (size_t)p->nodes * sizeof(mcp_node)) +
+           (size_t)p->conns * (ALIGN(sizeof(mcp_req)) + ALIGN(sizeof(mcp_job)) + ALIGN(sizeof(mcp_conn)) +
+                               ALIGN(p->head + p->body) + ALIGN(p->out));
+}
+
+const char *mcp_loop_init(void *mem, size_t size, const mcp_profile *prof, const mcp_loop_config *cfg,
+                          mcp_server *s, mcp_loop **out)
+{
+    char *m = mem;
+    mcp_loop *l = mem;
+    mcp_node *nodes;
+    int i;
+
+    if (!mcp_loop_size(prof)) return "invalid profile";
+    if (size < mcp_loop_size(prof)) return "block too small for the profile";
+    if (cfg->http.max_body > prof->body) return "max_body exceeds the profile";
+    memset(mem, 0, size);
+    l->prof = *prof;
+    l->cfg = *cfg;
+    l->server = s;
+    if (!l->cfg.http.max_body) l->cfg.http.max_body = prof->body;
+    m += ALIGN(sizeof(mcp_loop));
+    nodes = (mcp_node *)m;
+    m += ALIGN((size_t)prof->workers * (size_t)prof->nodes * sizeof(mcp_node));
+    l->reqs = (mcp_req *)m;
+    m += (size_t)prof->conns * ALIGN(sizeof(mcp_req));
+    l->jobs = (mcp_job *)m;
+    m += (size_t)prof->conns * ALIGN(sizeof(mcp_job));
+    l->conns = (mcp_conn *)m;
+    m += (size_t)prof->conns * ALIGN(sizeof(mcp_conn));
+    for (i = 0; i < prof->conns; i++) {
+        l->jobs[i].in = m;
+        m += ALIGN(prof->head + prof->body);
+        l->jobs[i].out = m;
+        m += ALIGN(prof->out);
+        l->reqs[i].data = &l->jobs[i];
+    }
+    /* An endpoint that cannot say what it offers is not started. */
+    if (!mcp_server_fits(s, l->jobs[0].out, prof->out)) return "discovery or tool list does not fit the answer buffer";
+    l->wserver[0].nodes = nodes;
+    *out = l;
+    return NULL;
+}
+
+int mcp_loop_run(mcp_loop *l, plat *p, void (*ready)(void *), void *ready_arg)
 {
     int ls, i;
 
-    memset(l, 0, sizeof *l);
-    L = l;
-    l->cfg = *cfg;
-    l->server = s;
-    l->tokens = (long)cfg->burst * 1000;
-    l->tokens_at = plat_ms();
-    if (cfg->workers < 1 || cfg->workers > PLAT_MAX_WORKERS || cfg->http.max_body > MCP_LOOP_BODY) return -1;
-    for (i = 0; i < PLAT_MAX_WORKERS; i++) {
-        l->wserver[i] = *s;
-        l->wserver[i].nodes = l->wnodes[i];
-        l->wserver[i].node_cap = MCP_LOOP_NODES;
+    mcp_node *nodes = l->wserver[0].nodes;
+
+    l->p = p;
+    for (i = 0; i < l->prof.workers; i++) {
+        l->wserver[i] = *l->server;
+        l->wserver[i].nodes = nodes + (size_t)i * (size_t)l->prof.nodes;
+        l->wserver[i].node_cap = l->prof.nodes;
     }
-    mcp_pool_init(&l->pool, plat_pool_ops(), l->reqs, MCP_LOOP_CONNS);
-    for (i = 0; i < MCP_LOOP_CONNS; i++) l->reqs[i].data = &l->jobs[i];
-    ls = plat_listen(cfg->ip, cfg->port);
+    l->tokens = (long)l->cfg.burst * 1000;
+    l->tokens_at = plat_ms();
+    mcp_pool_init(&l->pool, &p->ops, l->reqs, l->prof.conns);
+    l->pool.max_sync = l->prof.max_sync ? l->prof.max_sync : l->prof.workers > 1 ? l->prof.workers - 1 : 1;
+    for (i = 0; i < l->prof.conns; i++) l->reqs[i].data = &l->jobs[i];
+    ls = plat_listen(p, l->cfg.ip, l->cfg.port);
     if (ls < 0) return -1;
-    if (!plat_workers_start(cfg->workers, worker)) {
+    if (!plat_workers_start(p, l->prof.workers, l->prof.stack, worker, l)) {
         mcp_pool_stop(&l->pool);
-        plat_workers_join();
-        plat_close(ls);
+        plat_workers_join(p);
+        plat_close(p, ls);
         return -1;
     }
     if (ready) ready(ready_arg);
@@ -235,7 +305,7 @@ int mcp_loop_run(mcp_loop *l, const mcp_loop_config *cfg, const mcp_server *s,
         FD_ZERO(&r);
         FD_ZERO(&w);
         FD_SET(ls, &r);
-        for (i = 0; i < MCP_LOOP_CONNS; i++) {
+        for (i = 0; i < l->prof.conns; i++) {
             mcp_conn *c = &l->conns[i];
             long left;
             if (c->state == C_FREE) continue;
@@ -246,11 +316,11 @@ int mcp_loop_run(mcp_loop *l, const mcp_loop_config *cfg, const mcp_server *s,
             if (left < 0) left = 0;
             if (wait < 0 || left < wait) wait = left;
         }
-        bits = plat_select(nfds, &r, &w, wait);
+        bits = plat_select(l->p, nfds, &r, &w, wait);
         if (bits & PLAT_BREAK) break;
         now = plat_ms();
 
-        for (i = 0; i < MCP_LOOP_CONNS; i++) {
+        for (i = 0; i < l->prof.conns; i++) {
             mcp_conn *c = &l->conns[i];
             if (c->state == C_FREE) continue;
             if (c->state == C_READ && FD_ISSET(c->fd, &r)) reading(l, c);
@@ -280,13 +350,13 @@ int mcp_loop_run(mcp_loop *l, const mcp_loop_config *cfg, const mcp_server *s,
         if (FD_ISSET(ls, &r)) accept_one(l, ls);
     }
 
-    plat_close(ls);
+    plat_close(l->p, ls);
     mcp_pool_stop(&l->pool);
-    for (i = 0; i < MCP_LOOP_CONNS; i++)
+    for (i = 0; i < l->prof.conns; i++)
         if (l->conns[i].state != C_FREE) drop(l, &l->conns[i]);
     /* A tool that ignores cancellation delays this; there is no safe way to
      * remove the task it runs in. */
-    plat_workers_join();
-    while (mcp_pool_take(&l->pool)) ;
+    plat_workers_join(l->p);
+    while (mcp_pool_take(&l->pool)) ;     /* drops what ended while queued */
     return mcp_pool_idle(&l->pool) ? 0 : -2;
 }

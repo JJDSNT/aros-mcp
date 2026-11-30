@@ -24,6 +24,7 @@ int main(int argc, char **argv)
     static char req[8192], buf[65536];
     static mcp_node nodes[2048], sn[2048];
     static char sbuf_[65536];
+    static plat net;
     char host[64];
     mcp_peer peer = { "mcpcall", "0.1", host, NULL };
     mcp_rx rx, lrx;
@@ -44,13 +45,13 @@ int main(int argc, char **argv)
     peer.path = argv[3];
     tool = argc > 5 ? argv[5] : NULL;
     args = argc > 6 ? argv[6] : NULL;
-    if (!plat_init()) { printf("no network\n"); return 20; }
+    if (!plat_init(&net)) { printf("no network\n"); return 20; }
 
     if (tool) {
         /* The schema says which parameters must be mirrored into headers. */
         n = mcp_client_request(&peer, 1, "tools/list", NULL, NULL, NULL, -1, req, sizeof req);
         mcp_rx_init(&lrx, 1, sbuf_, sizeof sbuf_, sn, 2048);
-        rc = mcp_call(ip, (uint16_t)atoi(argv[2]), req, n, &lrx, timeout);
+        rc = mcp_call(&net, ip, (uint16_t)atoi(argv[2]), req, n, &lrx, timeout);
         if (rc == MCP_CALL_OK && mcp_rx_answer(&lrx, &ld, &node) == MCP_C_RESULT) {
             int list = mcp_json_get(&ld, node, "tools"), t;
             if (list >= 0 && ld.nodes[list].type == MCP_J_ARR)
@@ -61,13 +62,13 @@ int main(int argc, char **argv)
                         snode = mcp_json_get(&ld, t, "inputSchema");
                     }
         }
-        if (!tool_ok) { printf("tool definition rejected\n"); plat_done(); return 10; }
+        if (!tool_ok) { printf("tool definition rejected\n"); plat_done(&net); return 10; }
     }
     n = mcp_client_request(&peer, 2, argv[4], tool, args, schema, snode, req, sizeof req);
-    if (!n) { printf("bad arguments\n"); plat_done(); return 20; }
+    if (!n) { printf("bad arguments\n"); plat_done(&net); return 20; }
     mcp_rx_init(&rx, 2, buf, sizeof buf, nodes, 2048);
-    rc = mcp_call(ip, (uint16_t)atoi(argv[2]), req, n, &rx, timeout);
-    plat_done();
+    rc = mcp_call(&net, ip, (uint16_t)atoi(argv[2]), req, n, &rx, timeout);
+    plat_done(&net);
     if (rc != MCP_CALL_OK) { printf("FAILED: %s (HTTP %d)\n", why[rc], rx.status); return 10; }
     kind = mcp_rx_answer(&rx, &d, &node);
     if (kind == MCP_C_INVALID) { printf("FAILED: invalid answer (HTTP %d)\n", rx.status); return 10; }

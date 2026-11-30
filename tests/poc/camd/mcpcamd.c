@@ -10,6 +10,7 @@
 
 static const char version[] __attribute__((used)) = "\0$VER: mcpcamd 0.1 (30.11.2026)";
 struct Library *CamdBase;
+static plat net;
 
 static int list_clusters(void *u, const mcp_token *tok, const mcp_doc *a, int n, mcp_writer *w, const char **err)
 {
@@ -61,14 +62,15 @@ int main(int argc, char **argv)
     const char *hosts[3] = { h1, h2, NULL }, *err;
     mcp_loop_config cfg;
     mcp_loop *loop;
+    void *mem;
 
     err = port < 1 || port > 65535 ? "bad port" : mcp_server_add_tool(&server, &tool);
     if (err) { printf("mcpcamd: %s\n", err); return 20; }
     CamdBase = OpenLibrary("camd.library", 36);
     if (!CamdBase) { printf("mcpcamd: no camd.library\n"); return 20; }
-    loop = AllocVec(sizeof *loop, MEMF_ANY | MEMF_CLEAR);
-    if (!loop) printf("mcpcamd: no memory\n");
-    else if (!plat_init()) printf("mcpcamd: no bsdsocket.library\n");
+    mem = AllocVec(mcp_loop_size(&mcp_profile_default), MEMF_ANY);
+    if (!mem) printf("mcpcamd: no memory\n");
+    else if (!plat_init(&net)) printf("mcpcamd: no bsdsocket.library\n");
     else {
         snprintf(h1, sizeof h1, "127.0.0.1:%d", port);
         snprintf(h2, sizeof h2, "localhost:%d", port);
@@ -77,17 +79,17 @@ int main(int argc, char **argv)
         cfg.port = (uint16_t)port;
         cfg.http.path = "/mcp";
         cfg.http.hosts = hosts;
-        cfg.http.max_body = MCP_LOOP_BODY;
-        cfg.workers = 1;
         cfg.read_ms = cfg.write_ms = 10000;
         cfg.run_ms = 10000;
         cfg.rate = 20;
         cfg.burst = 40;
-        rc = mcp_loop_run(loop, &cfg, &server, NULL, NULL);
+        err = mcp_loop_init(mem, mcp_loop_size(&mcp_profile_default), &mcp_profile_default, &cfg, &server, &loop);
+        rc = err ? -1 : mcp_loop_run(loop, &net, NULL, NULL);
+        if (err) printf("mcpcamd: %s\n", err);
         printf("stopped rc %d\n", rc);
-        plat_done();
+        plat_done(&net);
     }
-    if (loop) FreeVec(loop);
+    if (mem) FreeVec(mem);
     CloseLibrary(CamdBase);
     return rc ? 20 : 0;
 }

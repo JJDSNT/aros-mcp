@@ -37,6 +37,8 @@ struct mcp_pool {
     mcp_pool_ops ops;
     mcp_req *reqs;
     int count, head, tail;
+    int parked, parked_tail;        /* waiting for a turn, see mcp_req_park() */
+    int sync, max_sync;             /* handlers of plain tools running, and how many may */
     int live;                       /* slots not FREE */
     int stopping;
     /* Locked: r, with a call and not running, just became terminal. NULL when
@@ -59,6 +61,13 @@ void mcp_req_release(mcp_req *r);               /* drops the caller's reference 
 mcp_req *mcp_pool_take(mcp_pool *p);
 int mcp_req_cancelled(void *r);                 /* fits mcp_token.cancelled */
 int mcp_req_finish(mcp_req *r);                 /* 1: DONE was recorded; then release */
+
+/* A plain tool runs on a worker. At most max_sync do at a time (0: no bound), so that
+ * slow ones cannot take every worker from listings and deferred calls. enter() 0: no
+ * turn now, the request was parked and the worker must leave it alone; it comes back
+ * through take() when a turn is free. */
+int mcp_req_enter(mcp_req *r);
+void mcp_req_leave(mcp_pool *p);
 
 /* Shutdown: refuses new work and ends everything pending with SHUTDOWN. The
  * pool's memory may go only once mcp_pool_idle() is true. */

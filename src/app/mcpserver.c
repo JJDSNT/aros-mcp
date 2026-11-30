@@ -61,15 +61,18 @@ static mcp_tool tools[] = {
 static mcp_tool *table[4];
 static mcp_server server = { "aros-mcp", "0.1", "Read-only information about an AROS system.", table, 4, 0, NULL, 0, NULL };
 
-#define TEMPLATE "EXPOSE/M,LISTEN/K,PORT/K/N,HOST/K,RUNMS/K/N,PUBLISH/K"
-enum { A_EXPOSE, A_LISTEN, A_PORT, A_HOST, A_RUNMS, A_PUBLISH, A_COUNT };
+#define TEMPLATE "EXPOSE/M,LISTEN/K,PORT/K/N,HOST/K,RUNMS/K/N,PUBLISH/K,SMALL/S"
+enum { A_EXPOSE, A_LISTEN, A_PORT, A_HOST, A_RUNMS, A_PUBLISH, A_SMALL, A_COUNT };
 
-static void ready(void *v) { if (v) mcp_publish_start(v); }
+static plat net;
+static void ready(void *v) { if (v) mcp_publish_start(v, &net); }
 
 int main(void)
 {
     IPTR args[A_COUNT] = { 0 };
     struct RDArgs *rd = ReadArgs(TEMPLATE, args, NULL);
+    const mcp_profile *prof;
+    void *mem = NULL;
     mcp_loop *loop = NULL;
     mcp_loop_config cfg;
     const char *err = NULL, *hosts[5] = { 0 };
@@ -93,8 +96,9 @@ int main(void)
         if (!err) err = mcp_server_add_tool(&server, &tools[i]);
     }
     before = AvailMem(MEMF_ANY);
-    if (!err && !(loop = AllocVec(sizeof *loop, MEMF_ANY | MEMF_CLEAR))) err = "no memory";
-    if (!err && !plat_init()) err = "no bsdsocket.library or signals";
+    prof = args[A_SMALL] ? &mcp_profile_small : &mcp_profile_default;
+    if (!err && !(mem = AllocVec(mcp_loop_size(prof), MEMF_ANY))) err = "no memory";
+    if (!err && !plat_init(&net)) err = "no bsdsocket.library or signals";
     if (!err) {
         snprintf(h[0], sizeof h[0], "127.0.0.1:%d", port);
         snprintf(h[1], sizeof h[1], "localhost:%d", port);
@@ -109,8 +113,6 @@ int main(void)
         cfg.port = (uint16_t)port;
         cfg.http.path = "/mcp";
         cfg.http.hosts = hosts;
-        cfg.http.max_body = MCP_LOOP_BODY;
-        cfg.workers = 2;
         cfg.read_ms = cfg.write_ms = 10000;
         cfg.run_ms = args[A_RUNMS] ? *(LONG *)args[A_RUNMS] : 30000;
         cfg.rate = 50;
@@ -118,14 +120,16 @@ int main(void)
         memset(&pub, 0, sizeof pub);
         pub.name = (const char *)args[A_PUBLISH];
         pub.port = port;
-        rc = mcp_loop_run(loop, &cfg, &server, ready, args[A_PUBLISH] ? &pub : NULL);
+        err = mcp_loop_init(mem, mcp_loop_size(prof), prof, &cfg, &server, &loop);
+        if (!err) rc = mcp_loop_run(loop, &net, ready, args[A_PUBLISH] ? &pub : NULL);
         mcp_publish_stop(&pub);
-        plat_done();
-        if (rc == -1) err = "cannot listen or start workers";
+        plat_done(&net);
+        if (err) rc = 20;
+        else if (rc == -1) err = "cannot listen or start workers";
         else printf("stopped rc %d: accepted %lu done %lu cancelled %lu timeout %lu refused %lu\n", rc,
                     loop->n_accepted, loop->n_done, loop->n_cancelled, loop->n_timeout, loop->n_refused);
     }
-    if (loop) FreeVec(loop);
+    if (mem) FreeVec(mem);
     if (!err) printf("memory before %lu after %lu\n", before, (unsigned long)AvailMem(MEMF_ANY));
     if (err) printf("mcpserver: %s\n", err);
     FreeArgs(rd);

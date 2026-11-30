@@ -50,7 +50,7 @@ typedef struct {
     char *buf;
     size_t cap, len;
     uint32_t is_obj, has_item;      /* one bit per nesting level */
-    uint8_t depth, after_key, done, err;
+    uint8_t depth, after_key, done, err, raw;
 } mcp_writer;
 
 enum { MCP_W_OK, MCP_W_FULL, MCP_W_MISUSE, MCP_W_BAD_UTF8 };   /* sticky err */
@@ -67,6 +67,6 @@ void mcp_w_latin1(mcp_writer *w, const char *s, size_t n);     /* native AROS te
 void mcp_w_int(mcp_writer *w, int64_t v);
 void mcp_w_bool(mcp_writer *w, int v);
 void mcp_w_null(mcp_writer *w);
-void mcp_w_raw(mcp_writer *w, mcp_span json);                  /* trusted JSON */
+void mcp_w_raw(mcp_writer *w, mcp_span json);                  /* a tool's is checked before it goes out */
 
 #endif

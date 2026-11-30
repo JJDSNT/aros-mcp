@@ -1,7 +1,6 @@
 /* Test host platform. */
 #define _GNU_SOURCE
 #include "plat.h"
-#include <pthread.h>
 #include <signal.h>
 #include <unistd.h>
 #include <fcntl.h>
@@ -11,69 +10,84 @@
 #include <sys/socket.h>
 #include <netinet/in.h>
 
-static pthread_mutex_t mu = PTHREAD_MUTEX_INITIALIZER, wm = PTHREAD_MUTEX_INITIALIZER;
-static pthread_cond_t wc = PTHREAD_COND_INITIALIZER;
-static int wake_fd[2], flags[PLAT_MAX_WORKERS], nworkers;
-static pthread_t threads[PLAT_MAX_WORKERS];
-static void (*worker_fn)(int);
-static volatile sig_atomic_t broke;
+static volatile sig_atomic_t broke;     /* Ctrl-C is the process's, as on AROS the task's */
 
 static void on_signal(int s) { (void)s; broke = 1; }
-static void lock(void *c) { (void)c; pthread_mutex_lock(&mu); }
-static void unlock(void *c) { (void)c; pthread_mutex_unlock(&mu); }
+static void lock(void *c) { pthread_mutex_lock(&((plat *)c)->mu); }
+static void unlock(void *c) { pthread_mutex_unlock(&((plat *)c)->mu); }
 static void wake_workers(void *c)
 {
-    (void)c;
-    pthread_mutex_lock(&wm);
-    for (int i = 0; i < PLAT_MAX_WORKERS; i++) flags[i] = 1;
-    pthread_cond_broadcast(&wc);
-    pthread_mutex_unlock(&wm);
+    plat *p = c;
+    pthread_mutex_lock(&p->wm);
+    for (int i = 0; i < PLAT_MAX_WORKERS; i++) p->flags[i] = 1;
+    pthread_cond_broadcast(&p->wc);
+    pthread_mutex_unlock(&p->wm);
 }
-static void wake_owner(void *c) { (void)c; if (write(wake_fd[1], "x", 1) < 0) {} }
-
-const mcp_pool_ops *plat_pool_ops(void)
-{
-    static const mcp_pool_ops o = { lock, unlock, wake_workers, wake_owner, NULL };
-    return &o;
-}
+static void wake_owner(void *c) { if (write(((plat *)c)->fds[1], "x", 1) < 0) {} }
 
 static int nonblock(int fd) { return fcntl(fd, F_SETFL, fcntl(fd, F_GETFL) | O_NONBLOCK); }
 
-int plat_init(void)
+int plat_init(plat *p)
 {
     struct sigaction sa;
+    memset(p, 0, sizeof *p);
     memset(&sa, 0, sizeof sa);
     sa.sa_handler = on_signal;
     sigaction(SIGTERM, &sa, NULL);
     sigaction(SIGINT, &sa, NULL);
     signal(SIGPIPE, SIG_IGN);
-    if (pipe(wake_fd)) return 0;
-    nonblock(wake_fd[0]);
-    nonblock(wake_fd[1]);
+    if (pipe(p->fds)) return 0;
+    nonblock(p->fds[0]);
+    nonblock(p->fds[1]);
+    pthread_mutex_init(&p->mu, NULL);
+    pthread_mutex_init(&p->wm, NULL);
+    pthread_cond_init(&p->wc, NULL);
+    p->ops.lock = lock;
+    p->ops.unlock = unlock;
+    p->ops.wake_workers = wake_workers;
+    p->ops.wake_owner = wake_owner;
+    p->ops.ctx = p;
     return 1;
 }
 
-void plat_done(void) { close(wake_fd[0]); close(wake_fd[1]); }
+void plat_done(plat *p) { close(p->fds[0]); close(p->fds[1]); }
 
-static void *entry(void *v) { worker_fn((int)(intptr_t)v); return NULL; }
-
-int plat_workers_start(int n, void (*fn)(int))
+void plat_stop(plat *p)
 {
-    worker_fn = fn;
-    for (nworkers = 0; nworkers < n; nworkers++)
-        if (pthread_create(&threads[nworkers], NULL, entry, (void *)(intptr_t)nworkers)) return 0;
+    __atomic_store_n(&p->stop, 1, __ATOMIC_RELEASE);
+    wake_owner(p);
+}
+
+static void *entry(void *v)
+{
+    plat *p = *(plat **)v;
+    for (int i = 0; i < PLAT_MAX_WORKERS; i++)
+        if ((void *)&p->wk[i] == v) p->fn(p->arg, p->wk[i].i);
+    return NULL;
+}
+
+int plat_workers_start(plat *p, int n, unsigned long stack, void (*fn)(void *, int), void *arg)
+{
+    (void)stack;
+    p->fn = fn;
+    p->arg = arg;
+    for (p->started = 0; p->started < n; p->started++) {
+        p->wk[p->started].p = p;
+        p->wk[p->started].i = p->started;
+        if (pthread_create(&p->threads[p->started], NULL, entry, &p->wk[p->started])) return 0;
+    }
     return 1;
 }
 
-void plat_worker_wait(int i)
+void plat_worker_wait(plat *p, int i)
 {
-    pthread_mutex_lock(&wm);
-    while (!flags[i]) pthread_cond_wait(&wc, &wm);
-    flags[i] = 0;
-    pthread_mutex_unlock(&wm);
+    pthread_mutex_lock(&p->wm);
+    while (!p->flags[i]) pthread_cond_wait(&p->wc, &p->wm);
+    p->flags[i] = 0;
+    pthread_mutex_unlock(&p->wm);
 }
 
-void plat_workers_join(void) { while (nworkers) pthread_join(threads[--nworkers], NULL); }
+void plat_workers_join(plat *p) { while (p->started) pthread_join(p->threads[--p->started], NULL); }
 
 uint32_t plat_ms(void)
 {
@@ -84,38 +98,30 @@ uint32_t plat_ms(void)
 
 void plat_sleep(int ms) { usleep((useconds_t)ms * 1000); }
 
-static unsigned long tick_mask;
-static long (*tick_fn)(void *);
-static void *tick_arg;
-
-void plat_set_tick(unsigned long mask, long (*fn)(void *), void *arg)
+void plat_set_tick(plat *p, unsigned long mask, long (*fn)(void *), void *arg)
 {
-    tick_mask = mask;
-    tick_fn = fn;
-    tick_arg = arg;
+    (void)mask;
+    p->tick = fn;
+    p->tick_arg = arg;
 }
 
-static long tick(long ms)
-{
-    long t = tick_fn ? tick_fn(tick_arg) : -1;
-    return t >= 0 && (ms < 0 || t < ms) ? t : ms;
-}
-
-int plat_select(int nfds, fd_set *r, fd_set *w, long ms)
+int plat_select(plat *p, int nfds, fd_set *r, fd_set *w, long ms)
 {
     struct timeval tv;
     char buf[64];
     int n, bits = 0;
-    (void)tick_mask;
-    ms = tick(ms);
+    if (p->tick) {
+        long t = p->tick(p->tick_arg);
+        if (t >= 0 && (ms < 0 || t < ms)) ms = t;
+    }
     tv.tv_sec = ms / 1000;
     tv.tv_usec = (ms % 1000) * 1000;
-    FD_SET(wake_fd[0], r);
-    if (wake_fd[0] >= nfds) nfds = wake_fd[0] + 1;
+    FD_SET(p->fds[0], r);
+    if (p->fds[0] >= nfds) nfds = p->fds[0] + 1;
     n = select(nfds, r, w, NULL, ms < 0 ? NULL : &tv);
     if (n <= 0) { FD_ZERO(r); FD_ZERO(w); }
-    else if (FD_ISSET(wake_fd[0], r)) { bits |= PLAT_WOKE; while (read(wake_fd[0], buf, sizeof buf) > 0) ; }
-    if (broke) bits |= PLAT_BREAK;
+    else if (FD_ISSET(p->fds[0], r)) { bits |= PLAT_WOKE; while (read(p->fds[0], buf, sizeof buf) > 0) ; }
+    if (broke || __atomic_load_n(&p->stop, __ATOMIC_ACQUIRE)) bits |= PLAT_BREAK;
     return bits;
 }
 
@@ -127,10 +133,11 @@ static void addr(struct sockaddr_in *a, uint32_t ip, uint16_t port)
     a->sin_port = htons(port);
 }
 
-int plat_listen(uint32_t ip, uint16_t port)
+int plat_listen(plat *p, uint32_t ip, uint16_t port)
 {
     struct sockaddr_in a;
     int one = 1, s = socket(AF_INET, SOCK_STREAM, 0);
+    (void)p;
     addr(&a, ip, port);
     if (s < 0) return -1;
     setsockopt(s, SOL_SOCKET, SO_REUSEADDR, &one, sizeof one);
@@ -138,17 +145,19 @@ int plat_listen(uint32_t ip, uint16_t port)
     return s;
 }
 
-int plat_accept(int ls)
+int plat_accept(plat *p, int ls)
 {
     int fd = accept(ls, NULL, NULL);
+    (void)p;
     if (fd >= 0) nonblock(fd);
     return fd;
 }
 
-int plat_connect(uint32_t ip, uint16_t port)
+int plat_connect(plat *p, uint32_t ip, uint16_t port)
 {
     struct sockaddr_in a;
     int s = socket(AF_INET, SOCK_STREAM, 0);
+    (void)p;
     addr(&a, ip, port);
     if (s < 0) return -1;
     nonblock(s);
@@ -156,10 +165,11 @@ int plat_connect(uint32_t ip, uint16_t port)
     return s;
 }
 
-int plat_connected(int fd)
+int plat_connected(plat *p, int fd)
 {
     int e = 0;
     socklen_t n = sizeof e;
+    (void)p;
     return getsockopt(fd, SOL_SOCKET, SO_ERROR, &e, &n) == 0 && e == 0;
 }
 
@@ -169,8 +179,8 @@ static long result(ssize_t k)
     return errno == EAGAIN || errno == EWOULDBLOCK || errno == EINTR ? PLAT_AGAIN : PLAT_ERROR;
 }
 
-long plat_recv(int fd, char *b, size_t n) { return result(recv(fd, b, n, 0)); }
-long plat_send(int fd, const char *b, size_t n) { return result(send(fd, b, n, 0)); }
-void plat_shutdown_send(int fd) { shutdown(fd, SHUT_WR); }
-void plat_close(int fd) { close(fd); }
+long plat_recv(plat *p, int fd, char *b, size_t n) { (void)p; return result(recv(fd, b, n, 0)); }
+long plat_send(plat *p, int fd, const char *b, size_t n) { (void)p; return result(send(fd, b, n, 0)); }
+void plat_shutdown_send(plat *p, int fd) { (void)p; shutdown(fd, SHUT_WR); }
+void plat_close(plat *p, int fd) { (void)p; close(fd); }
 int plat_fd_ok(int fd) { return fd >= 0 && fd < FD_SETSIZE; }

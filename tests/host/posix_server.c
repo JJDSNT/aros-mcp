@@ -24,6 +24,9 @@ static int fx_sleep(void *u, const mcp_token *tok, const mcp_doc *a, int n, mcp_
     return 0;
 }
 
+static mcp_loop *loop;
+static plat net;
+
 /* ---- a provider in another thread (model C) ---- */
 static pthread_mutex_t pm = PTHREAD_MUTEX_INITIALIZER;
 static pthread_cond_t pc = PTHREAD_COND_INITIALIZER;
@@ -38,6 +41,9 @@ static mcp_tool ptools[2] = {
     { "p_hang", NULL, "Provider that does not answer", "{\"type\":\"object\"}", pn[1], 16, 1, 1, NULL, NULL, { 0, 0, 0 } },
 };
 static mcp_host host;
+static uint32_t pgen;
+static mcp_account accounts[1] = { { 2048, 0, 1024, 0, 0, 0 } };
+static mcp_ledger ledger = { 2048, 1024, 0, 0, accounts, 1 };
 
 static void pw(void *v)
 {
@@ -62,7 +68,7 @@ static void *provider(void *v)
         prelease = 0;
         stop = pstop;
         pthread_mutex_unlock(&pm);
-        while ((c = mcp_prov_take(&sess)) != NULL) {
+        while ((c = mcp_prov_take(&sess, __atomic_load_n(&pgen, __ATOMIC_ACQUIRE))) != NULL) {
             if (!strcmp(c->tool->name, "p_hang")) { for (i = 0; i < 2 && held[i]; i++) ; held[i] = c; continue; }
             mcp_prov_answer(c, c->len, 0);      /* the arguments are the answer */
         }
@@ -95,12 +101,12 @@ static long tick(void *v)
     want_gone = want_open = want_signal = 0;
     pthread_mutex_unlock(&pm);
     if (g) mcp_prov_gone(&sess, 0);
-    if (o) { last_open = mcp_host_open(&host, &sess); fprintf(stderr, "open: %s\n", last_open ? last_open : "ok"); }
-    if (sg) { mcp_prov_signal(&sess); mcp_prov_signal(&sess); }
+    if (o) { last_open = mcp_host_open(&host, &sess); __atomic_store_n(&pgen, sess.gen, __ATOMIC_RELEASE); fprintf(stderr, "open: %s\n", last_open ? last_open : "ok"); }
+    if (sg) { mcp_prov_signal(&sess, sess.gen); mcp_prov_signal(&sess, sess.gen); }
     changes += mcp_host_changed(&host);
     return 20;
 }
-static void ready(void *v) { (void)v; want_open = 1; plat_set_tick(0, tick, NULL); }
+static void ready(void *v) { (void)v; want_open = 1; plat_set_tick(&net, 0, tick, NULL); }
 
 static mcp_node cn[4][8];
 static mcp_tool ctl[4] = {
@@ -115,14 +121,16 @@ static mcp_tool t_sleep = { "sleep", NULL, "Waits",
     "{\"type\":\"object\",\"properties\":{\"ms\":{\"type\":\"integer\",\"minimum\":0,\"maximum\":60000}},\"required\":[\"ms\"]}",
     sn, 32, 1, 1, fx_sleep, NULL, { 0, 0, 0 } };
 static mcp_tool *table[24];
-static mcp_loop loop;
+
 
 int main(int argc, char **argv)
 {
     char h1[32], h2[32];
     const char *hosts[] = { h1, h2, NULL };
     int port = argc > 1 ? atoi(argv[1]) : 8765, rc;
-    mcp_loop_config cfg = { 0x7F000001u, (uint16_t)port, { "/mcp", NULL, hosts, MCP_LOOP_BODY }, 2, 3000,
+    mcp_profile prof = mcp_profile_default;
+    void *mem;
+    mcp_loop_config cfg = { 0x7F000001u, (uint16_t)port, { "/mcp", NULL, hosts, 0 }, 3000,
                             argc > 2 ? atoi(argv[2]) : 30000, 3000, 2000, 2000 };
     const char *err;
     pthread_t pt;
@@ -135,21 +143,27 @@ int main(int argc, char **argv)
     if (!err) err = mcp_server_add_tool(&fx, &t_sleep);
     for (i = 0; i < 4 && !err; i++) err = mcp_server_add_tool(&fx, &ctl[i]);
     for (i = 0; i < 2; i++) { pcalls[i].buf = pbuf[i]; pcalls[i].cap = sizeof pbuf[i]; }
-    sess.name = "thread"; sess.calls = pcalls; sess.ncalls = 2; sess.max_quarantine = 1; sess.max_timeouts = 5;
+    sess.name = "thread"; sess.ledger = &ledger; sess.block = 1536; sess.calls = pcalls; sess.ncalls = 2; sess.max_quarantine = 1; sess.max_timeouts = 5;
     sess.tools = ptools; sess.ntools = 2; sess.wake = pw;
-    mcp_host_init(&host, &fx, sessions, 1, &loop.pool);
+    if (getenv("SMALL")) prof = mcp_profile_small;
+    else prof.workers = 3;
+    mem = malloc(mcp_loop_size(&prof));
+    if (!err) err = mcp_loop_init(mem, mcp_loop_size(&prof), &prof, &cfg, &fx, &loop);
+    if (err) { fprintf(stderr, "%s\n", err); return 1; }
+    mcp_host_init(&host, &fx, sessions, 1, &loop->pool);
     pthread_create(&pt, NULL, provider, NULL);
-    if (err || !plat_init()) { fprintf(stderr, "%s\n", err ? err : "plat"); return 1; }
-    rc = mcp_loop_run(&loop, &cfg, &fx, ready, NULL);
+    if (!plat_init(&net)) { fprintf(stderr, "%s\n", err ? err : "plat"); return 1; }
+    rc = mcp_loop_run(loop, &net, ready, NULL);
     pthread_mutex_lock(&pm);
     pstop = 1;
     pthread_cond_signal(&pc);
     pthread_mutex_unlock(&pm);
     pthread_join(pt, NULL);
-    i = mcp_prov_close(&sess);
+    i = mcp_prov_close(&sess, sess.gen);
     fprintf(stderr, "session closed %d idle %d changes %d\n", i, mcp_prov_idle(&sess), changes);
-    fprintf(stderr, "loop rc=%d done=%lu cancelled=%lu timeout=%lu refused=%lu gone=%lu\n", rc, loop.n_done,
-            loop.n_cancelled, loop.n_timeout, loop.n_refused, loop.n_gone);
-    plat_done();
+    fprintf(stderr, "loop rc=%d done=%lu cancelled=%lu timeout=%lu refused=%lu gone=%lu\n", rc, loop->n_done,
+            loop->n_cancelled, loop->n_timeout, loop->n_refused, loop->n_gone);
+    plat_done(&net);
+    free(mem);
     return rc;
 }

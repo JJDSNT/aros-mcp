@@ -73,6 +73,7 @@ void mcp_host_init(mcp_host *h, mcp_server *server, mcp_session **sessions, int 
     for (i = 0; i < count; i++) {
         sessions[i]->pool = pool;
         sessions[i]->state = MCP_P_UNUSED;
+        sessions[i]->charged = sessions[i]->unproven = 0;
     }
     h->server = server;
     h->sessions = sessions;
@@ -89,7 +90,8 @@ void mcp_host_init(mcp_host *h, mcp_server *server, mcp_session **sessions, int 
 const char *mcp_host_open(mcp_host *h, mcp_session *s)
 {
     int i, j, k;
-    if (s->state != MCP_P_UNUSED && !mcp_prov_idle(s)) return "the former session still holds the block";
+    if (!mcp_prov_idle(s)) return "the former session still holds the block";
+    if (!s->ledger || s->account < 0 || s->account >= s->ledger->count || !s->block) return "no account";
     if (s->ntools < 1 || s->ntools > 255 || s->ncalls < 1 || s->max_quarantine < 1 || s->max_timeouts < 1)
         return "bad session limits";
     for (k = 0; k < s->ntools; k++) {
@@ -109,8 +111,16 @@ const char *mcp_host_open(mcp_host *h, mcp_session *s)
                 if (taken) return "tool name is taken";
             }
     }
-    mcp_prov_open(s, s->pool);
-    return NULL;
+    return mcp_prov_open(s, s->pool);
+}
+
+int mcp_host_done(mcp_host *h)
+{
+    int i;
+    for (i = 0; i < h->count; i++)
+        if (h->sessions[i]->state != MCP_P_UNUSED && (!mcp_prov_idle(h->sessions[i]) || mcp_prov_pinned(h->sessions[i]))) return 0;
+    h->server->dir = NULL;
+    return 1;
 }
 
 int mcp_host_complete(mcp_server *s, mcp_req *r, mcp_span id, char *out, size_t cap, size_t *out_len)

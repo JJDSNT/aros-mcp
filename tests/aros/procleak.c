@@ -9,7 +9,8 @@
 
 static struct Task *me;
 static void empty(void) { Forbid(); Signal(me, SIGBREAKF_CTRL_E); }
-static void nothing(int i) { (void)i; }
+static plat net;
+static void nothing(void *a, int i) { (void)a; (void)i; }
 
 static long run(const char *what, int kind, int n)
 {
@@ -23,8 +24,8 @@ static long run(const char *what, int kind, int n)
                 struct TagItem t[] = { { NP_Entry, (IPTR)empty }, { NP_Name, (IPTR)"probe" }, { TAG_DONE, 0 } };
                 SetSignal(0, SIGBREAKF_CTRL_E);
                 if (CreateNewProc(t)) Wait(SIGBREAKF_CTRL_E);
-            } else if (kind == 1) { plat_workers_start(2, nothing); plat_workers_join(); }
-            else if (kind == 2) { plat_done(); plat_init(); }
+            } else if (kind == 1) { plat_workers_start(&net, 2, 16384, nothing, NULL); plat_workers_join(&net); }
+            else if (kind == 2) { plat_done(&net); plat_init(&net); }
             else if (kind == 3) {
                 struct TagItem t[] = { { NP_Entry, (IPTR)empty }, { NP_Name, (IPTR)"probe" },
                     { NP_Input, 0 }, { NP_Output, 0 }, { NP_Error, 0 }, { NP_CloseInput, FALSE }, { NP_CloseOutput, FALSE },
@@ -43,12 +44,12 @@ static long run(const char *what, int kind, int n)
 int main(void)
 {
     me = FindTask(NULL);
-    if (!plat_init()) return 20;
+    if (!plat_init(&net)) return 20;
     run("nothing", 9, 20);
     run("empty process", 0, 20);
     run("process, no files/vars", 3, 20);
     run("workers start+join", 1, 20);
     run("plat init/done", 2, 20);
-    plat_done();
+    plat_done(&net);
     return 0;
 }

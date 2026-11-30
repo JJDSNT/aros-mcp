@@ -21,28 +21,30 @@ static mcp_tool tool = { "hello", NULL, "Says hello", "{\"type\":\"object\"}", s
 static mcp_tool *table[1];
 static mcp_server srv = { "looptest", "0", NULL, table, 1, 0, NULL, 0, NULL };
 static struct Task *me;
+static plat net;
 static void ready(void *v) { (void)v; Signal(me, SIGBREAKF_CTRL_C); }
 
 int main(void)
 {
     static const char *hosts[] = { "127.0.0.1:8766", NULL };
-    mcp_loop_config cfg = { 0x7F000001u, 8766, { "/mcp", NULL, hosts, MCP_LOOP_BODY }, 2, 1000, 1000, 1000, 0, 0 };
+    mcp_loop_config cfg = { 0x7F000001u, 8766, { "/mcp", NULL, hosts, 0 }, 1000, 1000, 1000, 0, 0 };
     int round, i, bad = 0;
     me = FindTask(NULL);
-    if (mcp_server_add_tool(&srv, &tool) || !plat_init()) return 20;
+    if (mcp_server_add_tool(&srv, &tool) || !plat_init(&net)) return 20;
     for (round = 0; round < 5; round++) {
         long before, after;
         Delay(20);
         before = (long)AvailMem(MEMF_ANY);
         for (i = 0; i < 20; i++) {
-            mcp_loop *l = AllocVec(sizeof *l, MEMF_ANY | MEMF_CLEAR);
-            if (!l || mcp_loop_run(l, &cfg, &srv, ready, NULL)) bad++;
-            FreeVec(l);
+            void *m = AllocVec(mcp_loop_size(&mcp_profile_default), MEMF_ANY);
+            mcp_loop *l;
+            if (!m || mcp_loop_init(m, mcp_loop_size(&mcp_profile_default), &mcp_profile_default, &cfg, &srv, &l) || mcp_loop_run(l, &net, ready, NULL)) bad++;
+            FreeVec(m);
         }
         Delay(20);
         after = (long)AvailMem(MEMF_ANY);
         printf("loop x20: %ld bytes, %d bad\n", after - before, bad);
     }
-    plat_done();
+    plat_done(&net);
     return bad != 0;
 }

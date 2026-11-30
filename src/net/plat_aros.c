@@ -1,10 +1,10 @@
 /* AROS platform: bsdsocket.library, exec signals, dos processes. The sockets
  * belong to the task that called plat_init(); workers never touch them. */
+#define __SOCKET_NOLIBBASE__
+#define __BSDSOCKET_NOLIBBASE__
 #include "plat.h"
 #include <exec/memory.h>
-#include <exec/semaphores.h>
 #include <dos/dostags.h>
-#include <devices/timer.h>
 #include <proto/exec.h>
 #include <proto/dos.h>
 #include <proto/socket.h>
@@ -13,64 +13,58 @@
 #include <errno.h>
 #include <string.h>
 
-struct Library *SocketBase;
+/* bsdsocket.library's base is per task, hence per plat. */
+#define BASE struct Library *SocketBase = p->sockbase
 
-static struct SignalSemaphore sem;
-static struct Task *owner;
-static BYTE wake_sig = -1, join_sig = -1;
-static ULONG wake_mask;
-
-static struct {
-    struct Task *task;
-    ULONG mask;
-    int index;
-} wk[PLAT_MAX_WORKERS];
-static volatile int running;
-static void (*worker_fn)(int);
-
-static void lock(void *c) { (void)c; ObtainSemaphore(&sem); }
-static void unlock(void *c) { (void)c; ReleaseSemaphore(&sem); }
+static void lock(void *c) { ObtainSemaphore(&((plat *)c)->sem); }
+static void unlock(void *c) { ReleaseSemaphore(&((plat *)c)->sem); }
 
 static void wake_workers(void *c)
 {
+    plat *p = c;
     int i;
-    (void)c;
     Forbid();
     for (i = 0; i < PLAT_MAX_WORKERS; i++)
-        if (wk[i].task) Signal(wk[i].task, wk[i].mask);
+        if (p->wk[i].task) Signal(p->wk[i].task, p->wk[i].mask);
     Permit();
 }
 
-static void wake_owner(void *c) { (void)c; Signal(owner, wake_mask); }
+static void wake_owner(void *c) { Signal(((plat *)c)->owner, ((plat *)c)->wake_mask); }
 
-const mcp_pool_ops *plat_pool_ops(void)
+int plat_init(plat *p)
 {
-    static const mcp_pool_ops o = { lock, unlock, wake_workers, wake_owner, NULL };
-    return &o;
-}
-
-int plat_init(void)
-{
-    InitSemaphore(&sem);
-    owner = FindTask(NULL);
-    wake_sig = AllocSignal(-1);
-    join_sig = AllocSignal(-1);
-    if (wake_sig >= 0) wake_mask = 1UL << wake_sig;
-    SocketBase = OpenLibrary("bsdsocket.library", 4);
-    if (wake_sig < 0 || join_sig < 0 || !SocketBase) {
-        plat_done();
+    memset(p, 0, sizeof *p);
+    InitSemaphore(&p->sem);
+    p->owner = FindTask(NULL);
+    p->wake_sig = AllocSignal(-1);
+    p->join_sig = AllocSignal(-1);
+    if (p->wake_sig >= 0) p->wake_mask = 1UL << p->wake_sig;
+    p->sockbase = OpenLibrary("bsdsocket.library", 4);
+    p->ops.lock = lock;
+    p->ops.unlock = unlock;
+    p->ops.wake_workers = wake_workers;
+    p->ops.wake_owner = wake_owner;
+    p->ops.ctx = p;
+    if (p->wake_sig < 0 || p->join_sig < 0 || !p->sockbase) {
+        plat_done(p);
         return 0;
     }
     return 1;
 }
 
-void plat_done(void)
+void plat_done(plat *p)
 {
-    if (SocketBase) CloseLibrary(SocketBase);
-    SocketBase = NULL;
-    if (wake_sig >= 0) FreeSignal(wake_sig);
-    if (join_sig >= 0) FreeSignal(join_sig);
-    wake_sig = join_sig = -1;
+    if (p->sockbase) CloseLibrary(p->sockbase);
+    p->sockbase = NULL;
+    if (p->wake_sig >= 0) FreeSignal(p->wake_sig);
+    if (p->join_sig >= 0) FreeSignal(p->join_sig);
+    p->wake_sig = p->join_sig = -1;
+}
+
+void plat_stop(plat *p)
+{
+    p->stop = 1;
+    wake_owner(p);
 }
 
 /* A worker announces itself once its signal exists, and leaves under Forbid()
@@ -78,49 +72,52 @@ void plat_done(void)
 static void worker_entry(void)
 {
     struct Task *me = FindTask(NULL);
+    plat *p = me->tc_UserData;
     BYTE sig = AllocSignal(-1);
-    int i = -1;
+    int i = PLAT_MAX_WORKERS;
 
     if (sig >= 0) {
         Forbid();
         for (i = 0; i < PLAT_MAX_WORKERS; i++)
-            if (wk[i].index >= 0 && !wk[i].task) {
-                wk[i].mask = 1UL << sig;
-                wk[i].task = me;
+            if (p->wk[i].wanted) {
+                p->wk[i].wanted = 0;
+                p->wk[i].mask = 1UL << sig;
+                p->wk[i].task = me;
                 break;
             }
         Permit();
-        if (i < PLAT_MAX_WORKERS) worker_fn(i);
-        else i = -1;
+        if (i < PLAT_MAX_WORKERS) p->fn(p->arg, i);
     }
     Forbid();
-    if (i >= 0) wk[i].task = NULL;
+    if (i < PLAT_MAX_WORKERS) p->wk[i].task = NULL;
     if (sig >= 0) FreeSignal(sig);
-    running--;
-    Signal(owner, 1UL << join_sig);
+    p->running--;
+    Signal(p->owner, 1UL << p->join_sig);
 }
 
-int plat_workers_start(int n, void (*fn)(int))
+int plat_workers_start(plat *p, int n, unsigned long stack, void (*fn)(void *, int), void *arg)
 {
     int i;
-    worker_fn = fn;
+    p->fn = fn;
+    p->arg = arg;
     for (i = 0; i < PLAT_MAX_WORKERS; i++) {
-        wk[i].task = NULL;
-        wk[i].index = i < n ? i : -1;
+        p->wk[i].task = NULL;
+        p->wk[i].wanted = i < n;
     }
     for (i = 0; i < n; i++) {
         struct TagItem tags[] = {
             { NP_Entry, (IPTR)worker_entry },
             { NP_Name, (IPTR)"mcp worker" },
-            { NP_StackSize, 32768 },
+            { NP_StackSize, stack },
+            { NP_UserData, (IPTR)p },
             { TAG_DONE, 0 }
         };
         Forbid();
-        running++;
+        p->running++;
         Permit();
         if (!CreateNewProc(tags)) {
             Forbid();
-            running--;
+            p->running--;
             Permit();
             return 0;
         }
@@ -128,17 +125,17 @@ int plat_workers_start(int n, void (*fn)(int))
     return 1;
 }
 
-void plat_worker_wait(int i) { Wait(wk[i].mask); }
+void plat_worker_wait(plat *p, int i) { Wait(p->wk[i].mask); }
 
-void plat_workers_join(void)
+void plat_workers_join(plat *p)
 {
     for (;;) {
         int n;
         Forbid();
-        n = running;
+        n = p->running;
         Permit();
         if (!n) return;
-        Wait(1UL << join_sig);
+        Wait(1UL << p->join_sig);
     }
 }
 
@@ -151,34 +148,28 @@ uint32_t plat_ms(void)
 
 void plat_sleep(int ms) { Delay(ms / 20 + 1); }
 
-static unsigned long tick_mask;
-static long (*tick_fn)(void *);
-static void *tick_arg;
-
-void plat_set_tick(unsigned long mask, long (*fn)(void *), void *arg)
+void plat_set_tick(plat *p, unsigned long mask, long (*fn)(void *), void *arg)
 {
-    tick_mask = mask;
-    tick_fn = fn;
-    tick_arg = arg;
+    p->tick_mask = mask;
+    p->tick = fn;
+    p->tick_arg = arg;
 }
 
-static long tick(long ms)
+int plat_select(plat *p, int nfds, fd_set *r, fd_set *w, long ms)
 {
-    long t = tick_fn ? tick_fn(tick_arg) : -1;
-    return t >= 0 && (ms < 0 || t < ms) ? t : ms;
-}
-
-int plat_select(int nfds, fd_set *r, fd_set *w, long ms)
-{
+    BASE;
     struct timeval tv;
-    ULONG mask = wake_mask | SIGBREAKF_CTRL_C | tick_mask;
+    ULONG mask = p->wake_mask | SIGBREAKF_CTRL_C | p->tick_mask;
     LONG n;
-    ms = tick(ms);
+    if (p->tick) {
+        long t = p->tick(p->tick_arg);
+        if (t >= 0 && (ms < 0 || t < ms)) ms = t;
+    }
     tv.tv_sec = ms / 1000;
     tv.tv_usec = (ms % 1000) * 1000;
     n = WaitSelect(nfds, r, w, NULL, ms < 0 ? NULL : &tv, &mask);
     if (n <= 0) { FD_ZERO(r); FD_ZERO(w); }
-    return (mask & wake_mask ? PLAT_WOKE : 0) | (mask & SIGBREAKF_CTRL_C ? PLAT_BREAK : 0);
+    return (mask & p->wake_mask ? PLAT_WOKE : 0) | (mask & SIGBREAKF_CTRL_C || p->stop ? PLAT_BREAK : 0);
 }
 
 static void addr(struct sockaddr_in *a, uint32_t ip, uint16_t port)
@@ -190,59 +181,65 @@ static void addr(struct sockaddr_in *a, uint32_t ip, uint16_t port)
     a->sin_port = htons(port);
 }
 
-static void nonblock(LONG s)
+static void nonblock(plat *p, LONG s)
 {
+    BASE;
     LONG one = 1;
     IoctlSocket(s, FIONBIO, (char *)&one);
 }
 
-int plat_listen(uint32_t ip, uint16_t port)
+int plat_listen(plat *p, uint32_t ip, uint16_t port)
 {
+    BASE;
     struct sockaddr_in a;
     LONG one = 1, s = socket(AF_INET, SOCK_STREAM, 0);
     if (s < 0) return -1;
     addr(&a, ip, port);
     setsockopt(s, SOL_SOCKET, SO_REUSEADDR, &one, sizeof one);
     if (bind(s, (struct sockaddr *)&a, sizeof a) || listen(s, 8)) { CloseSocket(s); return -1; }
-    nonblock(s);
+    nonblock(p, s);
     return s;
 }
 
-int plat_accept(int ls)
+int plat_accept(plat *p, int ls)
 {
+    BASE;
     LONG fd = accept(ls, NULL, NULL);
-    if (fd >= 0) nonblock(fd);
+    if (fd >= 0) nonblock(p, fd);
     return fd;
 }
 
-int plat_connect(uint32_t ip, uint16_t port)
+int plat_connect(plat *p, uint32_t ip, uint16_t port)
 {
+    BASE;
     struct sockaddr_in a;
     LONG s = socket(AF_INET, SOCK_STREAM, 0);
     if (s < 0) return -1;
     addr(&a, ip, port);
-    nonblock(s);
+    nonblock(p, s);
     if (connect(s, (struct sockaddr *)&a, sizeof a) && Errno() != EINPROGRESS) { CloseSocket(s); return -1; }
     return s;
 }
 
-int plat_connected(int fd)
+int plat_connected(plat *p, int fd)
 {
+    BASE;
     LONG e = 0;
     socklen_t n = sizeof e;
     return getsockopt(fd, SOL_SOCKET, SO_ERROR, &e, &n) == 0 && e == 0;
 }
 
-static long result(LONG k)
+static long result(plat *p, LONG k)
 {
+    BASE;
     LONG e;
     if (k >= 0) return k;
     e = Errno();
     return e == EAGAIN || e == EWOULDBLOCK || e == EINTR ? PLAT_AGAIN : PLAT_ERROR;
 }
 
-long plat_recv(int fd, char *b, size_t n) { return result(recv(fd, b, n, 0)); }
-long plat_send(int fd, const char *b, size_t n) { return result(send(fd, (APTR)b, n, 0)); }
-void plat_shutdown_send(int fd) { shutdown(fd, 1); }
-void plat_close(int fd) { CloseSocket(fd); }
+long plat_recv(plat *p, int fd, char *b, size_t n) { BASE; return result(p, recv(fd, b, n, 0)); }
+long plat_send(plat *p, int fd, const char *b, size_t n) { BASE; return result(p, send(fd, (APTR)b, n, 0)); }
+void plat_shutdown_send(plat *p, int fd) { BASE; shutdown(fd, 1); }
+void plat_close(plat *p, int fd) { BASE; CloseSocket(fd); }
 int plat_fd_ok(int fd) { return fd >= 0 && fd < FD_SETSIZE; }

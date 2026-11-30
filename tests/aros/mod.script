@@ -1,0 +1,86 @@
+Execute SYS:System/Network/AROSTCP/S/startnet
+Wait 7
+Run >SYS:out/mod.log C:modhost
+Wait 3
+C:mcpcall >SYS:out/1-now.log 127.0.0.1 8768 /mcp tools/call m_now
+C:mcpcall >SYS:out/2-slow.log 127.0.0.1 8768 /mcp tools/call m_slow
+C:mcpcall >SYS:out/3-two.log 127.0.0.1 8769 /mcp tools/call two
+C:mcpcall >SYS:out/4-cross.log 127.0.0.1 8769 /mcp tools/call one
+Run >SYS:out/5-hold.log C:mcpcall 127.0.0.1 8768 /mcp tools/call m_hold
+Wait 1
+C:mcpcall >SYS:out/6-unload.log 127.0.0.1 8768 /mcp tools/call unload
+Wait 1
+C:mcpcall >SYS:out/7-after.log 127.0.0.1 8768 /mcp tools/call m_now
+C:mcpcall >NIL: 127.0.0.1 8768 /mcp tools/call load
+Wait 1
+C:mcpcall >SYS:out/c1.log 127.0.0.1 8768 /mcp tools/call m_now
+C:mcpcall >NIL: 127.0.0.1 8768 /mcp tools/call unload
+Wait 1
+C:mcpcall >NIL: 127.0.0.1 8768 /mcp tools/call load
+Wait 1
+C:mcpcall >SYS:out/c2.log 127.0.0.1 8768 /mcp tools/call m_now
+C:mcpcall >NIL: 127.0.0.1 8768 /mcp tools/call unload
+Wait 1
+C:mcpcall >NIL: 127.0.0.1 8768 /mcp tools/call load
+Wait 1
+C:mcpcall >SYS:out/c3.log 127.0.0.1 8768 /mcp tools/call m_now
+C:mcpcall >NIL: 127.0.0.1 8768 /mcp tools/call unload
+Wait 1
+C:mcpcall >NIL: 127.0.0.1 8768 /mcp tools/call load
+Wait 1
+C:mcpcall >SYS:out/c4.log 127.0.0.1 8768 /mcp tools/call m_now
+C:mcpcall >NIL: 127.0.0.1 8768 /mcp tools/call unload
+Wait 1
+C:mcpcall >SYS:out/8-two.log 127.0.0.1 8769 /mcp tools/call two
+Status >ENV:pid COMMAND=C:modhost
+Break $pid C
+Wait 4
+C:provtest >SYS:out/cycles.log CYCLES 6
+Run >SYS:out/h1.log C:provtest 
+Wait 2
+C:mcpcall >SYS:out/h1-q.log 127.0.0.1 8767 /mcp tools/call p_quit
+Wait 1
+C:mcpcall >SYS:out/h1-e.log 127.0.0.1 8767 /mcp tools/call p_echo
+Status >ENV:pid COMMAND=C:provtest
+Break $pid C
+Wait 2
+Run >SYS:out/h2.log C:provtest 
+Wait 2
+C:mcpcall >SYS:out/h2-q.log 127.0.0.1 8767 /mcp tools/call p_quit
+Wait 1
+C:mcpcall >SYS:out/h2-e.log 127.0.0.1 8767 /mcp tools/call p_echo
+Status >ENV:pid COMMAND=C:provtest
+Break $pid C
+Wait 2
+Run >SYS:out/h3.log C:provtest 
+Wait 2
+C:mcpcall >SYS:out/h3-q.log 127.0.0.1 8767 /mcp tools/call p_quit
+Wait 1
+C:mcpcall >SYS:out/h3-e.log 127.0.0.1 8767 /mcp tools/call p_echo
+Status >ENV:pid COMMAND=C:provtest
+Break $pid C
+Wait 2
+Run >SYS:out/hHOOK1.log C:provtest HOOK
+Wait 2
+C:mcpcall >SYS:out/hHOOK1-q.log 127.0.0.1 8767 /mcp tools/call p_quit
+Wait 1
+C:mcpcall >SYS:out/hHOOK1-e.log 127.0.0.1 8767 /mcp tools/call p_echo
+Status >ENV:pid COMMAND=C:provtest
+Break $pid C
+Wait 2
+Run >SYS:out/hHOOK2.log C:provtest HOOK
+Wait 2
+C:mcpcall >SYS:out/hHOOK2-q.log 127.0.0.1 8767 /mcp tools/call p_quit
+Wait 1
+C:mcpcall >SYS:out/hHOOK2-e.log 127.0.0.1 8767 /mcp tools/call p_echo
+Status >ENV:pid COMMAND=C:provtest
+Break $pid C
+Wait 2
+Run >SYS:out/hHOOK3.log C:provtest HOOK
+Wait 2
+C:mcpcall >SYS:out/hHOOK3-q.log 127.0.0.1 8767 /mcp tools/call p_quit
+Wait 1
+C:mcpcall >SYS:out/hHOOK3-e.log 127.0.0.1 8767 /mcp tools/call p_echo
+Status >ENV:pid COMMAND=C:provtest
+Break $pid C
+Wait 2

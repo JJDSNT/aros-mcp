@@ -12,5 +12,7 @@ $cc -o "$out/mcpcall" src/app/mcpcall.c src/net/mcp_call.c src/net/plat_aros.c $
 $cc -o "$out/mcpdiscover" src/app/mcpdiscover.c
 $cc -o "$out/mcpcamd" tests/poc/camd/mcpcamd.c src/net/mcp_loop.c src/net/plat_aros.c $core
 $cc -o "$out/holdmidi" tests/aros/holdmidi.c
+$cc -o "$out/modhost" tests/aros/modhost.c src/net/mcp_loop.c src/net/plat_aros.c $core
+$cc -nostartfiles -nostdlib -o "$out/modasync" tests/aros/modasync.c
 $cc -o "$out/provtest" tests/aros/provtest.c src/net/mcp_loop.c src/net/plat_aros.c $core
 ls -l "$out"

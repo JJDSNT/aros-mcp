@@ -94,18 +94,18 @@ try:
     def call(ms):
         b = msg("tools/call", name=SLEEP, arguments={"ms": ms})
         return post(b, *hdr("tools/call", SLEEP))
-    t0 = time.time(); ts = [threading.Thread(target=call, args=(400,)) for _ in range(2)]
+    t0 = time.monotonic(); ts = [threading.Thread(target=call, args=(400,)) for _ in range(2)]
     [t.start() for t in ts]; [t.join() for t in ts]
-    check("two workers run together", time.time() - t0 < .75 + SLACK, time.time() - t0)
-    t0 = time.time(); st = call(5000)[0]
-    check("run timeout", st == 504 and 1.3 < time.time() - t0 < 2.5 + SLACK, (st, time.time() - t0))
+    check("two workers run together", time.monotonic() - t0 < .75 + SLACK, time.monotonic() - t0)
+    t0 = time.monotonic(); st = call(5000)[0]
+    check("run timeout", st == 504 and 1.3 < time.monotonic() - t0 < 2.5 + SLACK, (st, time.monotonic() - t0))
     for _ in range(3):
         b = msg("tools/call", name=SLEEP, arguments={"ms": 60000})
         s = conn(); s.sendall("\r\n".join(["POST /mcp HTTP/1.1", f"Host: {IP}:{PORT}", "Content-Type: application/json",
             f"Content-Length: {len(b)}", *hdr("tools/call", SLEEP)]).encode() + b"\r\n\r\n" + b)
         time.sleep(.15); s.close()
-    time.sleep(.2); t0 = time.time()
-    check("workers free after disconnects", call(10)[0] == 200 and time.time() - t0 < .5 + SLACK)
+    time.sleep(.2); t0 = time.monotonic()
+    check("workers free after disconnects", call(10)[0] == 200 and time.monotonic() - t0 < .5 + SLACK)
     if not REMOTE:
         def tool(name, **a):
             st, h, b = post(msg("tools/call", name=name, arguments=a), *hdr("tools/call", name))
@@ -120,11 +120,16 @@ try:
         rs = []; ts = [threading.Thread(target=lambda i=i: rs.append(tool("p_echo", i=i)[1])) for i in range(20)]
         [t.start() for t in ts]; [t.join() for t in ts]
         check("twenty at once, answered or refused, never mixed", all(r is None or r["result"]["isError"] or "structuredContent" in r["result"] for r in rs))
-        t0 = time.time(); st, r = tool("p_hang")
+        sl = [threading.Thread(target=lambda: tool("sleep", ms=500)) for _ in range(4)]
+        [t.start() for t in sl]; time.sleep(.15); t0 = time.monotonic()
+        ok = post(msg("server/discover"), *hdr("server/discover"))[0] == 200 and tool("p_echo", k=1)[1]["result"]["structuredContent"] == {"k": 1}
+        check("slow plain tools do not starve listings and deferred calls", ok and time.monotonic() - t0 < .4, time.monotonic() - t0)
+        [t.join() for t in sl]
+        t0 = time.monotonic(); st, r = tool("p_hang")
         check("hang: 504, effect unknown", st == 504 and r["error"]["data"]["effect"] == "unknown" and r["id"] == 1, (st, r))
         valid("failure schema", json.dumps(r), "JSONRPCErrorResponse")
         st, r = tool("p_echo"); check("refusing while quarantined", st == 200 and r["result"]["isError"], r)
-        t0 = time.time(); check("others unaffected", tool("list_volumes")[0] == 200 and tool("test_simple_text")[0] == 200 and time.time() - t0 < .3)
+        t0 = time.monotonic(); check("others unaffected", tool("list_volumes")[0] == 200 and tool("test_simple_text")[0] == 200 and time.monotonic() - t0 < .3)
         tool("c_release"); time.sleep(.2)
         st, r = tool("p_echo", z=1); check("heals when the call really returns", r["result"].get("structuredContent") == {"z": 1}, r)
         out = []; a = bg("p_hang", out); a.start(); time.sleep(.3); tool("c_gone"); a.join()
@@ -155,7 +160,7 @@ finally:
     srv.send_signal(signal.SIGTERM)
     err = srv.stderr.read().decode()
     check("clean stop with running work", srv.wait(5) == 0 and "loop rc=0" in err, err[-300:])
-    check("session ends idle, signals coalesced", "session closed 1 idle 1 changes 1" in err, err[-300:])
+    check("session ends idle, signals coalesced", "session closed 1 idle 1 changes 4" in err, err[-300:])
     check("cancel reached the tool", err.count("sleep cancelled") == 5, err.count("sleep cancelled"))
     check("no sanitizer report", "ERROR" not in err and "WARNING" not in err and "runtime error" not in err, err[:500])
 print(checks, "checks,", fails, "failures")

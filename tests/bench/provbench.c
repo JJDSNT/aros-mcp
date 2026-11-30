@@ -40,6 +40,7 @@ static mcp_node nodes[2][128];
 static mcp_server srv = { "b", "0", NULL, table, 1, 0, nodes[0], 128, NULL };
 static mcp_server wsrv;
 static mcp_pool pool;
+static plat net;
 static mcp_req reqs[2];
 static char out[2048];
 static size_t olen;
@@ -71,8 +72,10 @@ static void __attribute__((noinline)) serve(mcp_req *r)
 {
     mcp_token tok;
     int st;
+    memset(&tok, 0, sizeof tok);
     tok.cancelled = mcp_req_cancelled;
     tok.id = got_id;
+    tok.req = r;
     tok.ctx = r;
 #ifndef PLAIN
     if (r->call) st = wsrv.dir->complete(&wsrv, r, idspan, out, sizeof out, &olen);
@@ -93,28 +96,31 @@ static mcp_session *sessions[1] = { &sess };
 static mcp_pcall calls[2];
 static char cbuf[2][256];
 static mcp_host host;
+static mcp_account accounts[1] = { { 4096, 0, 4096, 0, 0, 0 } };
+static mcp_ledger ledger = { 4096, 4096, 0, 0, accounts, 1 };
 static void __attribute__((noinline)) provide(void)
 {
     mcp_pcall *c;
-    while ((c = mcp_prov_take(&sess)) != NULL) {
+    while ((c = mcp_prov_take(&sess, 1)) != NULL) {
         memcpy(c->buf, "\"hello\"", 7);
         mcp_prov_answer(c, 7, 0);
     }
 }
 #endif
 
-static void task(int index)
+static void task(void *arg, int index)
 {
+    (void)arg;
     paint(index);
     for (;;) {
         mcp_req *r;
 #ifndef PLAIN
-        if (index == 1) { provide(); look(1); if (mcp_pool_stopping(&pool)) return; plat_worker_wait(1); continue; }
+        if (index == 1) { provide(); look(1); if (mcp_pool_stopping(&pool)) return; plat_worker_wait(&net, 1); continue; }
 #endif
         r = index == 0 ? mcp_pool_take(&pool) : NULL;
         if (r) { serve(r); look(0); continue; }
         if (mcp_pool_stopping(&pool)) return;
-        plat_worker_wait(index);
+        plat_worker_wait(&net, index);
     }
 }
 
@@ -130,7 +136,7 @@ static void through(const char *what, const char *b, int n)
             fd_set a, w;
             FD_ZERO(&a);
             FD_ZERO(&w);
-            plat_select(0, &a, &w, 2000);
+            plat_select(&net, 0, &a, &w, 2000);
         }
         if (mcp_req_outcome(r) != MCP_O_DONE || status != 200 || !strstr(out, "hello")) bad++;
         mcp_req_release(r);
@@ -157,8 +163,8 @@ int main(int argc, char **argv)
     if (OpenDevice((CONST_STRPTR)"timer.device", UNIT_MICROHZ, (struct IORequest *)&tr, 0)) return 20;
     TimerBase = tr.tr_node.io_Device;
 #endif
-    if (mcp_server_add_tool(&srv, &tool) || !plat_init()) { printf("no start\n"); return 20; }
-    mcp_pool_init(&pool, plat_pool_ops(), reqs, 2);
+    if (mcp_server_add_tool(&srv, &tool) || !plat_init(&net)) { printf("no start\n"); return 20; }
+    mcp_pool_init(&pool, &net.ops, reqs, 2);
     direct("S", n);
     wsrv = srv;
     wsrv.nodes = nodes[1];
@@ -166,9 +172,10 @@ int main(int argc, char **argv)
     ptool.schema_nodes = pn;
     calls[0].buf = cbuf[0]; calls[1].buf = cbuf[1];
     calls[0].cap = calls[1].cap = sizeof cbuf[0];
-    sess.name = "b"; sess.calls = calls; sess.ncalls = 2; sess.max_quarantine = 1; sess.max_timeouts = 2;
+    sess.name = "b"; sess.ledger = &ledger; sess.block = 1000; sess.calls = calls; sess.ncalls = 2; sess.max_quarantine = 1; sess.max_timeouts = 2;
     sess.tools = &ptool; sess.ntools = 1;
-    sess.wake = plat_pool_ops()->wake_workers;
+    sess.wake = net.ops.wake_workers;
+    sess.wake_ctx = &net;
     mcp_host_init(&host, &srv, sessions, 1, &pool);
     wsrv.dir = srv.dir;
     if (mcp_host_open(&host, &sess)) { printf("no session\n"); return 20; }
@@ -176,16 +183,16 @@ int main(int argc, char **argv)
     printf("sizes: session %lu, call slot %lu, host %lu, req %lu, tool %lu, pool %lu, server %lu\n", (unsigned long)sizeof(mcp_session), (unsigned long)sizeof(mcp_pcall),
            (unsigned long)sizeof(mcp_host), (unsigned long)sizeof(mcp_req), (unsigned long)sizeof(mcp_tool), (unsigned long)sizeof(mcp_pool), (unsigned long)sizeof(mcp_server));
 #endif
-    plat_workers_start(2, task);
+    plat_workers_start(&net, 2, 16384, task, NULL);
     through("W", CALL("hello"), n);
 #ifndef PLAIN
     through("C", CALL("p_hello"), n);
 #endif
     mcp_pool_stop(&pool);
-    plat_workers_join();
+    plat_workers_join(&net);
 #ifndef PLAIN
-    printf("close %d idle %d pool idle %d\n", mcp_prov_close(&sess), 1, mcp_pool_idle(&pool));
+    printf("close %d idle %d pool idle %d\n", mcp_prov_close(&sess, 1), 1, mcp_pool_idle(&pool));
 #endif
-    plat_done();
+    plat_done(&net);
     return 0;
 }
