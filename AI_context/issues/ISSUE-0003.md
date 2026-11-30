@@ -1,7 +1,7 @@
 ---
 id: ISSUE-0003
 title: "Read-only server on hosted AROS"
-status: backlog
+status: review
 priority: critical
 type: feature
 owner: jaime
@@ -22,9 +22,9 @@ Plain executable over bsdsocket.library, loopback by default, one connection at 
 
 # Validation steps
 
-- [ ] run `tests/host/wire.py` checks against it
-- [ ] volume names with Latin-1 characters
-- [ ] repeated start and stop without memory loss
+- [x] run `tests/host/wire.py` checks against it
+- [x] volume names with Latin-1 characters
+- [x] repeated start and stop without memory loss
 - [ ] Ctrl-C during idle, read and write
 
 # Success / failure criterion
@@ -35,3 +35,4 @@ Plain executable over bsdsocket.library, loopback by default, one connection at 
 # Log
 
 - 2026-11-30: created.
+- 2026-11-30: hosted: 37 wire checks, loop balances to 0 bytes over 100 starts. Ctrl-C tested idle and with running work on the host; on AROS only idle.

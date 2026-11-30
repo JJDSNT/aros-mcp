@@ -1,0 +1,19 @@
+Execute SYS:System/Network/AROSTCP/S/startnet
+Wait 6
+Run >SYS:out/adapter.log C:mcpcamd
+Wait 1
+C:mcpcall >SYS:out/empty.log 127.0.0.1 8766 /mcp tools/call list_midi_clusters "{*"offset*":100}"
+Run >NIL: C:holdmidi
+Wait 2
+C:mcpcall >SYS:out/one.log 127.0.0.1 8766 /mcp tools/call list_midi_clusters "{*"offset*":100,*"limit*":48}"
+Wait 11
+C:mcpcall >SYS:out/gone.log 127.0.0.1 8766 /mcp tools/call list_midi_clusters "{*"limit*":48}" "{*"offset*":100,*"limit*":48}"
+Status >ENV:pid COMMAND=C:mcpcamd
+Break $pid C
+Wait 1
+Rename LIBS:camd.library LIBS:camd.away
+Avail >NIL: FLUSH
+C:mcpcamd >SYS:out/nolib.log
+Run >SYS:out/server.log C:mcpserver EXPOSE list_volumes
+Wait 1
+C:mcpcall >SYS:out/server-without-camd.log 127.0.0.1 8765 /mcp tools/call list_volumes

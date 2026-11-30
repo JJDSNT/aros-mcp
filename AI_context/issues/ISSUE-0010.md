@@ -1,7 +1,7 @@
 ---
 id: ISSUE-0010
 title: "Tool security MUSTs"
-status: backlog
+status: review
 priority: high
 type: feature
 owner: jaime
@@ -22,8 +22,8 @@ Per-tool exposure policy (default deny), a call rate bound, and a written rule f
 
 # Validation steps
 
-- [ ] denied tool is neither listed nor callable
-- [ ] rate bound test
+- [x] denied tool is neither listed nor callable
+- [x] rate bound test
 - [ ] plaintext HTTP stays on loopback
 
 # Success / failure criterion
@@ -34,3 +34,4 @@ Per-tool exposure policy (default deny), a call rate bound, and a written rule f
 # Log
 
 - 2026-11-30: created.
+- 2026-11-30: exposure default deny, rate bound with 429, output escaped and forced to UTF-8, Host and Origin checks. Authentication does not exist: LISTEN beyond loopback stays a bench feature.

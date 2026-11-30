@@ -4,43 +4,54 @@ Updated: 2026-11-30
 
 ## Summary
 
-M0a (protocol core, host only) is implemented on branch `m0a-protocol-core` and
-in review. Nothing has run on AROS yet. No MCP conformance is claimed.
+M0 to M3 have working prototypes on hosted AROS x86_64: server, client and DNS-SD
+publication and discovery. No gate is fully closed; what is missing is listed
+below. No MCP conformance is claimed. m68k compiles but has not run.
+
+## Gates
+
+| Gate | Working | Still open |
+|---|---|---|
+| M0 | core, ownership, host tests | cMCP comparison (0007), expunge (0012) |
+| M1 | hosted server, 37 wire checks | Inspector (0004), ADR 004 ruling (0005) |
+| M2 | native client, 50 official client checks | MRTR (0011), library and expunge (0012) |
+| M3 | publish, browse, change, remove, conflict, restart | https (0013), reconfiguration, IPv6, expiry (0014) |
 
 ## Issues
 
 | ID | Title | Milestone | Status | Priority |
 |---|---|---|---|---|
 | [0001](issues/ISSUE-0001.md) | Portable protocol core | M0a | review | critical |
-| [0002](issues/ISSUE-0002.md) | Request ownership state machine | M0b | ready | critical |
-| [0003](issues/ISSUE-0003.md) | Read-only server on hosted AROS | M1 | backlog | critical |
-| [0004](issues/ISSUE-0004.md) | Official conformance tool and Inspector | M0a | blocked | high |
-| [0005](issues/ISSUE-0005.md) | `subscriptions/listen` versus ADR 004 | M1 | ready | high |
-| [0006](issues/ISSUE-0006.md) | Choose a project license | none | blocked | high |
+| [0002](issues/ISSUE-0002.md) | Request ownership state machine | M0b | review | critical |
+| [0003](issues/ISSUE-0003.md) | Read-only server on hosted AROS | M1 | review | critical |
+| [0004](issues/ISSUE-0004.md) | Official conformance tool and Inspector | M0a | doing | high |
+| [0005](issues/ISSUE-0005.md) | subscriptions/listen versus ADR 004 | M1 | ready | high |
+| [0006](issues/ISSUE-0006.md) | Choose a project license | none | done | high |
 | [0007](issues/ISSUE-0007.md) | Compare with cMCP modules | M0 | backlog | medium |
 | [0008](issues/ISSUE-0008.md) | m68k run-time cost | M1 | backlog | medium |
-| [0009](issues/ISSUE-0009.md) | Standalone read-only CAMD adapter | none | backlog | low |
-| [0010](issues/ISSUE-0010.md) | Tool security MUSTs | M1 | backlog | high |
-
-## Decisions waiting for the maintainer
-
-1. License (ISSUE-0006).
-2. Permission to install and run the official npm tools (ISSUE-0004).
+| [0009](issues/ISSUE-0009.md) | Standalone read-only CAMD adapter | none | review | low |
+| [0010](issues/ISSUE-0010.md) | Tool security MUSTs | M1 | review | high |
+| [0011](issues/ISSUE-0011.md) | Client multi round-trip requests | M2 | ready | medium |
+| [0012](issues/ISSUE-0012.md) | Shared mcp.library and expunge | M2 | ready | high |
+| [0013](issues/ISSUE-0013.md) | TLS for advertised endpoints | M3 | ready | critical |
+| [0014](issues/ISSUE-0014.md) | DNS-SD gaps | M3 | ready | medium |
 
 ## Pinned revisions
 
 - MCP specification repository: `1f91d4918d3ac1bcba1ecfa06832c2ef1429994c`, `2026-07-28`
+- Conformance tool: `@modelcontextprotocol/conformance` 0.2.0-alpha.12
+- DNS-SD draft: draft-jakab-dawn-agent-discovery-mdns-01 (2026-10-28, individual,
+  Informational, not endorsed by the IETF; expires 2027-05-01)
 - AROS `upstream/master` read for the desk audit: `83004d5cc9f5b3703d531c26f421d45d7a35f9fb`
 - JSONTestSuite: `1ef36fa01286573e846ac449e8683f8833c5b26a`
 - cMCP HEAD seen, not audited: `4e32a11e3eadf988956cc8a14f9c37e101dc5efa`
 
-## Findings
+## Evidence
 
-- [M0a evidence](research/2026-11-30-m0a-evidence.md): commands, results, limits.
-- [Upstream desk audit](research/2026-11-30-upstream-desk-audit.md): regex, mbedTLS,
-  `NP_ExitCode` and dnssd exist in upstream; read, not run.
+- [M0a](research/2026-11-30-m0a-evidence.md), [M0b to M3](research/2026-11-30-m1-m3-evidence.md)
+- [Upstream desk audit](research/2026-11-30-upstream-desk-audit.md)
 
 ## Next
 
-1. ISSUE-0002, on the host with threads and allocation failure.
-2. ISSUE-0003, plain executable first, no shared library.
+1. TLS (0013): without it a published endpoint does not match the draft.
+2. DNS-SD gaps (0014), then MRTR (0011) and the library with expunge (0012).

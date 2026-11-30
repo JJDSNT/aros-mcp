@@ -28,7 +28,7 @@ Nothing could be tested while the project was only documentation.
 - [x] JSONTestSuite and integer differential
 - [x] socket answers validate against the official schema
 - [x] m68k cross-compile and size
-- [ ] official conformance tool (ISSUE-0004)
+- [x] official conformance tool (ISSUE-0004)
 - [ ] maintainer review
 
 # Success / failure criterion
@@ -39,3 +39,4 @@ Nothing could be tested while the project was only documentation.
 # Log
 
 - 2026-11-30: implemented. [Evidence](../research/2026-11-30-m0a-evidence.md).
+- 2026-11-30: conformance run; see [M1 to M3 evidence](../research/2026-11-30-m1-m3-evidence.md).

@@ -1,14 +1,14 @@
 ---
 id: ISSUE-0004
 title: "Official conformance tool and Inspector"
-status: blocked
+status: doing
 priority: high
 type: test
 owner: jaime
 milestone: M0a
 created_at: 2026-11-30
 updated_at: 2026-11-30
-blockers: ["installing and running the npm packages was denied by the session permission mode; needs the maintainer"]
+blockers: []
 depends_on: []
 ---
 
@@ -22,9 +22,9 @@ Run the official conformance tool and a pinned Inspector against `build/posix_se
 
 # Validation steps
 
-- [ ] confirm 2026-07-28 coverage
-- [ ] record versions and every failing scenario
-- [ ] revisit HTTP status of application errors
+- [x] confirm 2026-07-28 coverage
+- [x] record versions and every failing scenario
+- [x] revisit HTTP status of application errors
 
 # Success / failure criterion
 
@@ -34,3 +34,4 @@ Run the official conformance tool and a pinned Inspector against `build/posix_se
 # Log
 
 - 2026-11-30: created.
+- 2026-11-30: conformance 0.2.0-alpha.12 run for server and client; the Inspector has not been run.

@@ -23,7 +23,7 @@ Decide: implement a minimal listen stream, or document the deviation. Refs: `bas
 # Validation steps
 
 - [ ] ask or search upstream for the intended reading
-- [ ] see what the official tools require (ISSUE-0004)
+- [x] see what the official tools require (ISSUE-0004)
 - [ ] amend ADR 004
 
 # Success / failure criterion
@@ -34,3 +34,4 @@ Decide: implement a minimal listen stream, or document the deviation. Refs: `bas
 # Log
 
 - 2026-11-30: created.
+- 2026-11-30: the official tool marks the subscription checks SKIPPED ("not applicable") when no subscription-delivered capability is advertised. Evidence, not a ruling on the text of the specification.

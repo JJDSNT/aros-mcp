@@ -1,7 +1,7 @@
 ---
 id: ISSUE-0009
 title: "Standalone read-only CAMD adapter"
-status: backlog
+status: review
 priority: low
 type: feature
 owner: jaime
@@ -26,11 +26,11 @@ MidiHub. Where it lives (own repository or an examples directory) is open.
 
 # Validation steps
 
-- [ ] no MidiHub reference in this repository's sources or build
+- [x] no MidiHub reference in this repository's sources or build
 - [ ] no mcp.library reference in MidiHub's sources or build
-- [ ] mcp.library tests pass without the adapter and without MidiHub installed
+- [x] mcp.library tests pass without the adapter and without MidiHub installed
 - [ ] MidiHub runs without mcp.library installed
-- [ ] adapter starts and fails cleanly when either library is missing
+- [x] adapter starts and fails cleanly when either library is missing
 
 # Success / failure criterion
 
@@ -45,3 +45,4 @@ MidiHub. Where it lives (own repository or an examples directory) is open.
 - 2026-11-30: text search found no reference from `src`, `tests` or `Makefile`
   here to MIDI, nor to MCP as a word or prefix in the tracked text files of
   aros-midihub `85553db9d5`.
+- 2026-11-30: adapter in adapters/camd; hosted run: 106, 107, 106 clusters as a link came and went. First version overflowed the answer limit, so it pages. MidiHub was not run.

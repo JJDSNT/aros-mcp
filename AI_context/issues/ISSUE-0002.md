@@ -1,7 +1,7 @@
 ---
 id: ISSUE-0002
 title: "Request ownership state machine"
-status: ready
+status: review
 priority: critical
 type: feature
 owner: jaime
@@ -22,11 +22,11 @@ CREATED, QUEUED, RUNNING, TERMINAL, RECLAIMED with a separate cancel flag and re
 
 # Validation steps
 
-- [ ] exhaustive exploration of small interleavings
-- [ ] cancel versus complete versus timeout races under TSan
+- [x] exhaustive exploration of small interleavings
+- [x] cancel versus complete versus timeout races under TSan
 - [ ] failure of every allocation
 - [ ] shutdown with queued and running work; expunge refused while referenced
-- [ ] mutants for each invariant
+- [x] mutants for each invariant
 
 # Success / failure criterion
 
@@ -36,3 +36,4 @@ CREATED, QUEUED, RUNNING, TERMINAL, RECLAIMED with a separate cancel flag and re
 # Log
 
 - 2026-11-30: created.
+- 2026-11-30: `mcp_pool`: 416904 schedules, TSan clean, pool mutants killed. No allocation inside, so allocation failure does not apply. Expunge waits for the shared library (ISSUE-0012).
