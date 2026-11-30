@@ -1,0 +1,36 @@
+---
+id: ISSUE-0005
+title: "subscriptions/listen versus ADR 004"
+status: ready
+priority: high
+type: research
+owner: jaime
+milestone: M1
+created_at: 2026-11-30
+updated_at: 2026-11-30
+blockers: []
+depends_on: []
+---
+
+# Why
+
+The specification overview says all implementations MUST support the message patterns, which include subscribe and notify; over HTTP that needs an SSE response. ADR 004 defers SSE. We answer 404 / -32601 and advertise no `listChanged`.
+
+# What
+
+Decide: implement a minimal listen stream, or document the deviation. Refs: `basic/index.mdx`, `basic/patterns/subscriptions.mdx`.
+
+# Validation steps
+
+- [ ] ask or search upstream for the intended reading
+- [ ] see what the official tools require (ISSUE-0004)
+- [ ] amend ADR 004
+
+# Success / failure criterion
+
+- Success: ADR 004 states the normative position explicitly.
+- Failure: M1 is called conformant while this is open.
+
+# Log
+
+- 2026-11-30: created.

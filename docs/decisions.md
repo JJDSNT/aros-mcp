@@ -15,6 +15,7 @@ These ADRs govern M0/M1, not a frozen ABI. Supersede them explicitly when experi
 | 009 | Internal prototype before public ABI | Adopted; M0/M1 evidence and review before publishing vectors |
 
 ## Open decisions
+- ADR 004 versus the specification: "All implementations MUST support ... the message patterns" includes subscribe and notify, which needs SSE over HTTP. Unresolved; see AI_context/issues/ISSUE-0005.md. No conformance claim until settled.
 - Core reuse versus new code: compare pinned cMCP modern modules, license, dependencies, correctness and measured footprint.
 - Concurrency and ownership mechanism: M0 state/ownership traces, cancellation races, worker shutdown and expunge experiments.
 - Exec message ports: optional nonstandard local transport; assess framing, ownership and discovery after M1. stdio remains a compatibility investigation.
