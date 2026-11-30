@@ -157,7 +157,7 @@ The models stay open. The same session contract served a task (C) and a module (
 plain tool is the same in a program, a module and a separate server (A). Whether that is
 the trial ADR 011 asks for is for its review to say.
 
-# Fourth stage: lifecycle, real providers, one worker, memory, load
+# Fourth stage (as it was then; twoprov has since become provhost): lifecycle, real providers, one worker, memory, load
 
 ## Recovery and identity
 
@@ -272,3 +272,45 @@ plat_init, DNS-SD or a process start under pressure was not injected.
 8 rounds twice, balance 4096 once and then 0; hosted wire 37 checks; mutants: 179 of 179 killed, all
 files, on this code.
 Not repeated: conformance tool, m68k latencies.
+
+# Fifth stage: the trial of ADR 011
+
+`tests/poc/providers/trial.py`: one source for each provider, hosted three ways, 27 calls
+with the same expected answers, plus what is left running. Any special case for a domain or
+a model would have to be in those two files or in the contract; there is none.
+
+| | C, linked | D, loaded | A, a server each |
+|---|---|---|---|
+| hosted x86_64 | 27 of 27 | 27 of 27 | 27 of 27 |
+| m68k emulated (MIDI drivers removed) | 27 of 27 | 27 of 27 | 27 of 27 |
+| asked to end while ARexx has a message | waits, says so, then ends | stays loaded, unloaded once it is back | as C |
+| brought back, four times | yes | yes, unloaded and loaded each time | yes |
+| application gone with the message | program stays | program and module stay | only that server stays |
+
+A before the limit was told: 26 of 26 in all six. Of nine D runs on hosted one had one call
+that never connected (`timeout (HTTP 0)`); three repetitions at once had none. That is how
+the AROSTCP issue looks (aros-matter 0013), but it was not traced, so it is only likely.
+
+What the trial says about the models, without choosing: A confines a loss that is for ever to
+one program; D keeps code loaded for as long; C neither. The contract is the same.
+
+**Two providers are two.** Not covered: sound or other bulk data, resources (tools only),
+providers of other people, real MIDI hardware.
+
+## Started, limits, clock, pages
+
+| Item | Evidence |
+|---|---|
+| limit told to the provider (`limit_ms`) | a 600 s wait answers "none" in time; parity test, mutant |
+| client follows list cursors, bounded to 64 pages | unit test, mutants; `mcpcall` finds tool 120 of 128 across pages |
+| start: every failure point | host 26 points; AROS 10 points, 3 rounds: hosted memory 0 and 0, m68k emulated 0 and 72 bytes (not explained) |
+| a worker without its signal died silently and the server started | found by the latter, fixed: 6 of 30 before, 0 after |
+| deadlines from the time of day | set back in a wait, the old server did not close within 14 s; now after 10.0 s |
+
+m68k `-Os`: plain path 25568 (+3208 since before ADR 011), mcpserver 40664 (monotonic clock and
+start check included), prov 3435, host 1961.
+
+Verification: all host tests; wire 64 under ASan and TSan; 37 on hosted AROS; modhost and
+provtest on hosted AROS; 199 mutants, all killed, all files, on
+this code; the client had none until now, because the harness never ran its test. Two client checks turned
+out not to check what they said, and one limit was unchecked. Not repeated: conformance tool, m68k latencies.

@@ -110,7 +110,7 @@ AROS_UFH3(static IPTR, removed, AROS_UFHA(struct Hook *, h, A0), AROS_UFHA(struc
 static long tick(void *v)
 {
     (void)v;
-    if (cycle_ms && (int32_t)(plat_ms() - cycle_end) >= 0) plat_stop(&net);
+    if (cycle_ms && (int32_t)(plat_ms(&net) - cycle_end) >= 0) plat_stop(&net);
     if (pid && (!use_hook || told) && FindTaskByPID(pid) == NULL) {
         struct timeval t;
         GetSysTime(&t);
@@ -137,7 +137,7 @@ static void ready(void *v)
     (void)v;
     printf("open: %s\n", e ? e : "ok");
     if (!e) start();
-    cycle_end = plat_ms() + (uint32_t)cycle_ms;
+    cycle_end = plat_ms(&net) + (uint32_t)cycle_ms;
     plat_set_tick(&net, 0, tick, NULL);
 }
 

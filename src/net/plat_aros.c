@@ -7,6 +7,8 @@
 #include <dos/dostags.h>
 #include <proto/exec.h>
 #include <proto/dos.h>
+#define __TIMER_NOLIBBASE__
+#include <proto/timer.h>
 #include <proto/socket.h>
 #include <netinet/in.h>
 #include <sys/ioctl.h>
@@ -45,7 +47,13 @@ int plat_init(plat *p)
     p->ops.wake_workers = wake_workers;
     p->ops.wake_owner = wake_owner;
     p->ops.ctx = p;
-    if (p->wake_sig < 0 || p->join_sig < 0 || !p->sockbase) {
+    p->tport = CreateMsgPort();
+    p->timer = (struct timerequest *)CreateIORequest(p->tport, sizeof *p->timer);
+    if (p->timer && OpenDevice((CONST_STRPTR)"timer.device", UNIT_VBLANK, (struct IORequest *)p->timer, 0)) {
+        DeleteIORequest((struct IORequest *)p->timer);
+        p->timer = NULL;
+    }
+    if (p->wake_sig < 0 || p->join_sig < 0 || !p->sockbase || !p->timer) {
         plat_done(p);
         return 0;
     }
@@ -56,6 +64,13 @@ void plat_done(plat *p)
 {
     if (p->sockbase) CloseLibrary(p->sockbase);
     p->sockbase = NULL;
+    if (p->timer) {
+        CloseDevice((struct IORequest *)p->timer);
+        DeleteIORequest((struct IORequest *)p->timer);
+    }
+    if (p->tport) DeleteMsgPort(p->tport);
+    p->timer = NULL;
+    p->tport = NULL;
     if (p->wake_sig >= 0) FreeSignal(p->wake_sig);
     if (p->join_sig >= 0) FreeSignal(p->join_sig);
     p->wake_sig = p->join_sig = -1;
@@ -83,6 +98,8 @@ static void worker_entry(void)
                 p->wk[i].wanted = 0;
                 p->wk[i].mask = 1UL << sig;
                 p->wk[i].task = me;
+                p->up++;
+                Signal(p->owner, 1UL << p->join_sig);
                 break;
             }
         Permit();
@@ -100,6 +117,7 @@ int plat_workers_start(plat *p, int n, unsigned long stack, void (*fn)(void *, i
     int i;
     p->fn = fn;
     p->arg = arg;
+    p->up = 0;
     for (i = 0; i < PLAT_MAX_WORKERS; i++) {
         p->wk[i].task = NULL;
         p->wk[i].wanted = i < n;
@@ -122,7 +140,17 @@ int plat_workers_start(plat *p, int n, unsigned long stack, void (*fn)(void *, i
             return 0;
         }
     }
-    return 1;
+    /* Started is not running: each says that it has its signal, or is gone. */
+    for (;;) {
+        int up, running;
+        Forbid();
+        up = p->up;
+        running = p->running;
+        Permit();
+        if (up == n) return 1;
+        if (running < n) return 0;
+        Wait(1UL << p->join_sig);
+    }
 }
 
 void plat_worker_wait(plat *p, int i) { Wait(p->wk[i].mask); }
@@ -139,11 +167,13 @@ void plat_workers_join(plat *p)
     }
 }
 
-uint32_t plat_ms(void)
+/* Not the time of day, which can be set while requests run. */
+uint32_t plat_ms(plat *p)
 {
-    struct DateStamp d;
-    DateStamp(&d);
-    return (uint32_t)(((uint32_t)d.ds_Days * 1440u + (uint32_t)d.ds_Minute) * 60000u + (uint32_t)d.ds_Tick * 20u);
+    struct Device *TimerBase = p->timer->tr_node.io_Device;
+    struct timeval t;
+    GetUpTime(&t);
+    return (uint32_t)t.tv_sec * 1000u + (uint32_t)t.tv_usec / 1000u;
 }
 
 void plat_sleep(int ms) { Delay(ms / 20 + 1); }

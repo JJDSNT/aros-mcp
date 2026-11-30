@@ -10,7 +10,7 @@
 
 int mcp_call(plat *p, uint32_t ip, uint16_t port, const char *req, size_t len, mcp_rx *rx, long timeout_ms)
 {
-    uint32_t start = plat_ms();
+    uint32_t start = plat_ms(p);
     size_t sent = 0;
     int up = 0, rc = MCP_CALL_OK, st = MCP_RX_MORE;
     int fd = plat_connect(p, ip, port);
@@ -22,7 +22,7 @@ int mcp_call(plat *p, uint32_t ip, uint16_t port, const char *req, size_t len, m
     while (rc == MCP_CALL_OK && st == MCP_RX_MORE) {
         fd_set r, w;
         char buf[1024];
-        long k, left = timeout_ms - (long)(plat_ms() - start);
+        long k, left = timeout_ms - (long)(plat_ms(p) - start);
         int bits;
         if (left <= 0) {
 #ifdef MCP_CALL_DEBUG

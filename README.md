@@ -90,7 +90,7 @@ never a reason to trust it.
 | Provide | server over Streamable HTTP, several endpoints in one program, tools | resources, prompts, change notifications |
 | Consume | native client, checked against an official test tool | multi round-trip requests, TLS |
 | Discover | publish, browse and follow changes over DNS-SD | secure endpoints, several interfaces |
-| Providers | plain callbacks, another task, loaded module with deferred answers; small CAMD and ARexx providers | one contract proven for all models, registration and activation |
+| Providers | plain callbacks, another task, loaded module with deferred answers; small CAMD and ARexx providers, the same source as task, module and server of its own | registration and activation, providers with resources and bulk data |
 | Trust | per-tool exposure, bounded resources, strict input checking | TLS, authentication, policy by declared effects |
 | Form | programs and internal code | shared `mcp.library`, application SDK, system provider |
 

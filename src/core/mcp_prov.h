@@ -85,6 +85,7 @@ typedef struct {
     const mcp_tool *tool;
     char *buf;                      /* arguments, then the answer: session block */
     size_t cap, len;
+    uint32_t limit_ms;              /* the endpoint waits at most this long from the post; 0: unknown */
 } mcp_pcall;
 
 struct mcp_session {

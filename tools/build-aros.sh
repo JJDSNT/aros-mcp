@@ -17,11 +17,16 @@ $cc -o "$out/mcpcall" src/app/mcpcall.c src/net/mcp_call.c src/net/plat_aros.c $
 $cc -o "$out/mcpdiscover" src/app/mcpdiscover.c
 $cc -o "$out/mcpcamd" tests/poc/camd/mcpcamd.c src/net/mcp_loop.c src/net/plat_aros.c $core
 $cc -o "$out/memhog" tests/aros/memhog.c
+$cc -o "$out/starttest" tests/aros/starttest.c src/net/mcp_loop.c $core
 $cc -o "$out/holdmidi" tests/aros/holdmidi.c
 $cc -o "$out/modhost" tests/aros/modhost.c src/net/mcp_loop.c src/net/plat_aros.c $core
 $cc -fno-tree-loop-distribute-patterns -nostartfiles -nostdlib -o "$out/modasync" tests/aros/modasync.c
 $cc -o "$out/provtest" tests/aros/provtest.c src/net/mcp_loop.c src/net/plat_aros.c $core
-$cc -o "$out/twoprov" tests/poc/providers/twoprov.c src/net/mcp_loop.c src/net/plat_aros.c $core
+pv=tests/poc/providers
+mod="$cc -DMODULE -fno-tree-loop-distribute-patterns -nostartfiles -nostdlib"
+$cc -o "$out/provhost" $pv/provhost.c $pv/camdprov.c $pv/rexxprov.c src/net/mcp_loop.c src/net/plat_aros.c $core
+$mod -o "$out/camdprov" $pv/camdprov.c src/core/mcp_json.c -lgcc
+$mod -o "$out/rexxprov" $pv/rexxprov.c src/core/mcp_json.c -lgcc
 $cc -o "$out/rexxhost" tests/poc/providers/rexxhost.c
 $cc -o "$out/sendmidi" tests/poc/providers/sendmidi.c
 rm -rf "$obj"

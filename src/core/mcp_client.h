@@ -19,6 +19,10 @@ size_t mcp_client_request(const mcp_peer *peer, int id, const char *method,
                           const mcp_doc *schema, int schema_node,
                           char *out, size_t cap);
 
+/* tools/list: the first page, or with the result of one page the next, its cursor passed
+ * back as it came. 0: no more pages (or no room). last may go once this returned. */
+size_t mcp_client_list(const mcp_peer *peer, int id, const mcp_doc *last, int result, char *out, size_t cap);
+
 /* 0 when a tool of a tools/list result must be ignored (x-mcp-header rules). */
 int mcp_client_tool_ok(const mcp_doc *d, int tool);
 

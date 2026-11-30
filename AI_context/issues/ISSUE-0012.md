@@ -1,37 +1,79 @@
 ---
 id: ISSUE-0012
 title: "Shared mcp.library and expunge"
-status: backlog
-priority: high
+status: ready
+priority: critical
 type: feature
 owner: jaime
 milestone: M2
 created_at: 2026-11-30
 updated_at: 2026-11-30
 blockers: []
-depends_on: [ISSUE-0015, ISSUE-0016]
+depends_on: [ISSUE-0015, ISSUE-0017]
 ---
 
 # Why
 
-M2 asks for expunge safety; today the code is linked into each program. ADR 009 asked for prototype evidence first, which now exists.
+M2 asks for expunge safety; today the code is linked into each program. ADR 009 asked for
+prototype evidence first, which now exists.
+
+# What blocks it
+
+Nothing technical. Asked again in full on 2026-11-30:
+
+| Candidate | Blocks development? | Blocks safe or reliable use? |
+|---|---|---|
+| ADR 011 trial | did; done, see ISSUE-0017 | - |
+| ISSUE-0016, registration and activation | no: the library works with explicit handles | comfort only |
+| ISSUE-0013, TLS | no: plain HTTP on loopback is enough to build and test | **yes**, for anything off a trusted bench |
+| aros-matter 0011, entropy | no | **yes** for TLS keys; and only there |
+| aros-matter 0012, TCP keys | no | hardening; no direct use by MCP |
+| aros-matter 0013, TIME_WAIT | no; about 0.5% of rapid loopback reconnections wait, tests must tell that from a defect | reliability of short connections |
+| ISSUE-0005, SSE | no; no claim of conformance | conformance |
+| real hardware (ISSUE-0008) | no | claims about small machines |
 
 # What
 
-Internal, unstable library over the same core: open, close, expunge refused while anything is referenced.
+Internal, unstable library over the same core. No public header, no stable vector, no version
+promise. Models A, C and D as they are.
 
-# Validation steps
+## Steps, each with its test first
 
-- [ ] expunge attempted with active client and server
-- [ ] opener count balanced over repeated use
-- [ ] memory balance
+| Step | Content | Evidence |
+|---|---|---|
+| L1 | shell: resident, open, close, expunge; private vectors | open/close balance, expunge refused when open, done when not; hosted, m68k emulated |
+| L2 | endpoint: create from a profile, add plain tools, start, stop, dispose; opaque handle | what mcpserver does today, through the library; two endpoints of two programs; memory balance |
+| L3 | provider sessions by vectors, instead of `mod_api` | `trial.py` C, D, A unchanged in its answers |
+| L4 | client: one call, bounded, cancellable from another task | what mcpcall does today; cancel races as in M0b |
+| L5 | expunge with everything: active client, server, session, quarantine that never returns | refused, reason visible; never a use after unload |
+| L6 | sizes and latencies against the linked programs | m68k |
+
+## Invariants carried over
+
+[operation-lifecycle.md](../../docs/operation-lifecycle.md), above all: ownership is
+transitive (4), unload when proven (26), started is not running (25), pay where used (22).
+A library adds: **the opener may die.** ADR 006 holds: what it owned may be orphaned, counts
+included; the library must refuse expunge then, and not guess.
+
+## Open choices, with a recommendation
+
+1. *Whose task runs an endpoint?* bsdsocket is per task. Recommended: a process the library
+   makes for each endpoint, so that an application neither polls nor owns sockets. The
+   plain tool's function still runs in a worker, so its code must stay until stop returns.
+2. *Memory:* one block per endpoint, allocated by the library from a profile at create, nothing
+   later. As now.
+3. *Where do the sessions' blocks come from?* Recommended: the endpoint's block, sized at create.
+4. *Calling convention:* TagItems for creation, plain vectors for the rest. Internal, revisable.
+5. *Provider wake-up:* task and signal mask, not a callback into the provider's code; it is
+   what both real providers do. To be tried in L3.
 
 # Success / failure criterion
 
-- Success: no expunge while referenced and zero balance.
-- Failure: any use after unload.
+- Success: no expunge while referenced, zero balance, the trial's answers unchanged.
+- Failure: any use after unload; a special case for a model; a plain program that pays for
+  sessions.
 
 # Log
 
-- 2026-11-30: created.
-- 2026-11-30: waits for proposed ADR 011; items 1 to 3 of docs/provider-model.md come first.
+- 2026-11-30: created; waited for ADR 011 and the refactor.
+- 2026-11-30: unblocked; plan written.

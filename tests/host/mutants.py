@@ -173,6 +173,26 @@ M = [
  ("server", "for (i = 0; cursor < 0 && i < c->s->tool_count; i++)", "for (i = 0; i < c->s->tool_count; i++)"),
  ("server", "    if (more[0]) {", "    if (0) {"),
  ("server", ": cursor >= 0)", ": 0)"),
+ ("client", "    if (cursor.p) {", "    if (0) {"),
+ ("client", "if (n < 0 || last->nodes[n].type != MCP_J_STR) return 0;", "if (n < 0) return 0;"),
+ ("client", "if (n < 0 || last->nodes[n].type != MCP_J_STR) return 0;", ""),
+ ("host", "    c->limit_ms = ((mcp_host *)ctx)->run_ms;", ""),
+ ("client", "if (mcp_json_str_eq(d, k, \"x-mcp-header\", 12)) c++;", ";"),
+ ("client", "if (b->bad || n > b->cap - b->len)", "if (b->bad)"),
+ ("client", "if (plain && n >= 11 &&", "if (0 && n >= 11 &&"),
+ ("client", "if (v < 0 || is_type(a, v, MCP_J_NULL)) continue;", "if (v < 0) continue;"),
+ ("client", "an[0].type != MCP_J_OBJ))", "0))"),
+ ("client", "    if (b.bad) return 0;", ""),
+ ("client", "if (ieq_nodes(d, m->seen[i], h)) m->bad = 1;", ""),
+ ("client", "if (!tchar((unsigned char)buf[j])) m->bad = 1;", ""),
+ ("client", "return !m.bad && m.n == count_all(d, s);", "return !m.bad;"),
+ ("client", "if (have_len || !v.n) return;", "if (!v.n) return;"),
+ ("client", "if (rx->framing == F_CHUNKED && have_len) return;", ""),
+ ("client", "if (!json && !rx->sse) return;", ""),
+ ("client", "if (++rx->total > RX_TOTAL_MAX) { rx->st = S_LIMIT; return; }", ""),
+ ("client", "        if (rx->len >= rx->cap) { rx->st = S_LIMIT; return; }\n        ", "        "),
+ ("client", "&& v == rx->id;", ";"),
+ ("client", "else if (n == 0 && rx->st < S_DONE) rx->st = S_BAD;", ""),
  ("http", "scheme.n = 7;", "scheme.n = 7; return in_list(o, hosts) || o.n > 0;"),
  ("server", "if (!t->exposed) return;", ""),
  ("server", "if (!t || !t->exposed)", "if (!t)"),
@@ -193,8 +213,8 @@ def run(item):
         s = open(p).read()
         if a not in s: return "STALE", f, a, b
         open(p, "w").write(s.replace(a, b, 1))
-        src = [f"{t}/src/core/mcp_{x}.c" for x in ("json", "schema", "server", "http", "pool", "prov", "host")]
-        for test in (["pool", "prov", "ledger", "park"] if f in ("pool", "prov") else ["parity"] if f == "host" else ["core", "parity"]):
+        src = [f"{t}/src/core/mcp_{x}.c" for x in ("json", "schema", "server", "http", "pool", "prov", "host", "client")]
+        for test in (["pool", "prov", "ledger", "park"] if f in ("pool", "prov") else ["parity"] if f == "host" else ["client"] if f == "client" else ["core", "parity"]):
             # the models find by invariant; sanitizers only slow them down
             san = [] if f in ("pool", "prov") else ["-g", "-fsanitize=address,undefined", "-fno-sanitize-recover=all"]
             subprocess.run(["cc", "-std=gnu99", "-w", "-O2", *san,

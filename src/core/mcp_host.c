@@ -72,7 +72,6 @@ static void drop(void *ctx, void *hold)
 static int defer(void *ctx, void *hold, const mcp_tool *t, mcp_span args, void *req)
 {
     mcp_pcall *c = mcp_prov_reserve(hold);
-    (void)ctx;
     if (!c) return 0;
     if (args.n > c->cap) {
         mcp_prov_unreserve(c);
@@ -81,6 +80,7 @@ static int defer(void *ctx, void *hold, const mcp_tool *t, mcp_span args, void *
     memcpy(c->buf, args.p, args.n);
     c->len = args.n;
     c->tool = t;
+    c->limit_ms = ((mcp_host *)ctx)->run_ms;
     return mcp_prov_post(c, req);
 }
 
@@ -98,6 +98,7 @@ void mcp_host_init(mcp_host *h, mcp_server *server, mcp_session **sessions, int 
         sessions[i]->charged = sessions[i]->unproven = 0;
     }
     h->page = 0;
+    h->run_ms = 0;
     h->assign = NULL;
     h->assign_ctx = NULL;
     h->server = server;

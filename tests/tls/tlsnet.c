@@ -56,7 +56,7 @@ static int talk(int fd, int server, const char *crt, const char *key)
     mbedtls_ssl_config c;
     mbedtls_x509_crt cert;
     mbedtls_pk_context pk;
-    uint32_t t = plat_ms();
+    uint32_t t = plat_ms(&net);
     int rc;
 
     mbedtls_ssl_init(&s);
@@ -82,7 +82,7 @@ static int talk(int fd, int server, const char *crt, const char *key)
     mbedtls_ssl_set_bio(&s, &fd, tx, rx, NULL);
     while (!rc && (rc = mbedtls_ssl_handshake(&s)) != 0 && retry(fd, rc)) rc = 0;
     if (!rc) {
-        printf("%s %s in %lu ms\n", mbedtls_ssl_get_version(&s), mbedtls_ssl_get_ciphersuite(&s), (unsigned long)(plat_ms() - t));
+        printf("%s %s in %lu ms\n", mbedtls_ssl_get_version(&s), mbedtls_ssl_get_ciphersuite(&s), (unsigned long)(plat_ms(&net) - t));
         if (server) while ((rc = mbedtls_ssl_read(&s, buf, sizeof buf)) < 0 && retry(fd, rc)) ;
         if (rc >= 0) while ((rc = mbedtls_ssl_write(&s, (const unsigned char *)out, n)) < 0 && retry(fd, rc)) ;
         if (!server && rc > 0) {

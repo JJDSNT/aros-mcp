@@ -19,17 +19,20 @@ typedef struct plat plat;
 #include <exec/types.h>
 #include <exec/semaphores.h>
 #include <exec/tasks.h>
+#include <devices/timer.h>
 #include <sys/types.h>
 #include <sys/time.h>
 #include <sys/socket.h>
 struct plat {
     struct Library *sockbase;
+    struct MsgPort *tport;
+    struct timerequest *timer;
     struct SignalSemaphore sem;
     struct Task *owner;
     BYTE wake_sig, join_sig;
     ULONG wake_mask;
     struct { struct Task *volatile task; ULONG mask; int wanted; } wk[PLAT_MAX_WORKERS];
-    volatile int running, stop;
+    volatile int running, up, stop;
     void (*fn)(void *, int);
     void *arg;
     unsigned long tick_mask;
@@ -65,7 +68,7 @@ int plat_workers_start(plat *p, int n, unsigned long stack, void (*fn)(void *, i
 void plat_worker_wait(plat *p, int index);      /* until wake_workers; latched */
 void plat_workers_join(plat *p);
 
-uint32_t plat_ms(void);             /* wraps; compare by difference */
+uint32_t plat_ms(plat *p);          /* monotonic, wraps; compare by difference */
 void plat_sleep(int ms);
 
 /* Waits for the sets, wake_owner, a break or ms (-1: none). Returns PLAT_ bits;

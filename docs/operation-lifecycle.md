@@ -3,7 +3,9 @@
 Learned while building the provider contract (ADR 011, ISSUE-0015 and 0017), and written
 so as not to depend on MCP: they concern any two parties that share an address space, one
 lending memory and time to the other. Each says what holds, why, and how far it goes.
-None is an API; none decides between models A, C and D.
+None is an API; none decides between models A, C and D. Other projects with the same kind
+of problem (an agent library, for one) may use them; nothing here depends on those, nor
+they on this.
 
 ## Ownership and identity
 
@@ -68,21 +70,48 @@ None is an API; none decides between models A, C and D.
 17. **Synchronous and deferred mean the same:** same refusals, conversions, conclusions. And
     nearly the same cost in waiting; where they differ, say so.
 
+18. **Deadlines need a clock nobody sets.** They were taken from the time of day; setting it back
+    while a connection waited kept that connection open past its limit. Elapsed time comes
+    from a monotonic clock, always.
+19. **Who waits for events must know how long the other side waits.** A limit that is enforced
+    and not told turns "nothing yet" into a failure with unknown effect. Told, it is an
+    ordinary answer.
+
+## Identity in time
+
+20. **A name that may be used again carries its time.** Slot and serial, block and generation,
+    process and unique number; and, below us, port pair and sequence number. They fail alike
+    where the clock or counter stands still between two uses, or is made anew while the
+    other side remembers the old order.
+21. **Recovery is a transition with a stated cause, not a decay.** Each record has the one event
+    that lowers it. "It has been quiet" and "it answered once" are not among them.
+
+## Proportion
+
+22. **Pay where it is used.** What a simple user does not need must not be linked, not only not
+    called; and that has to be checked mechanically, because a build can undo it silently
+    (ours did: 12 KB of a 52 KB program).
+23. **Bounds are chosen with the machine, guarantees are not.** A smaller profile refuses sooner; it
+    never answers with less than the contract says.
+24. **A bound has a number, a test and an answer when reached.** "Reasonable" is none of these.
+25. **Started is not running.** Creation succeeds before initialisation does. Who starts something
+    waits for it to say it is ready or gone; otherwise a service is up with nobody in it.
+
 ## Going away
 
-18. **Unload when it is proven, not when it is asked:** no session, no loan, no listing, no
+26. **Unload when it is proven, not when it is asked:** no session, no loan, no listing, no
     declared-ended party that could still call. Otherwise stay, and say why.
-19. **Detection marks, the owner acts.** An end-of-task notice runs in the task that ends and must
+27. **Detection marks, the owner acts.** An end-of-task notice runs in the task that ends and must
     not wait; it marks and signals. Existence is confirmed afterwards by identity, not
     by address.
 
 ## Method
 
-20. Explore the state space before integrating, with ghosts that count independently; make the
+28. Explore the state space before integrating, with ghosts that count independently; make the
     mutant that breaks each rule. **A surviving mutant is a question:** the one
     that survived in the paging code led to a write past the end of a buffer, in code that
     passed all its tests under sanitizers.
-21. Try unlike real cases early. Toy providers prove structure; CAMD and ARexx found principles 4
+29. Try unlike real cases early. Toy providers prove structure; CAMD and ARexx found principles 4
     and 14 at once.
 
 ## Where each is held to
@@ -96,7 +125,12 @@ None is an API; none decides between models A, C and D.
 | 7, 17 | provider model, parity test |
 | 12 | paging test over buffer sizes and identifier lengths, sanitizers |
 | 15, 16 | queue test; `tests/bench/load.py` (host) |
-| 18, 19 | provtest, modhost (hosted, m68k emulated) |
+| 18 | `clock.script`: time set back during a wait, before and after the change (hosted) |
+| 19, 20 | the trial below; ledger model |
+| 4, 14, 19, 26 | `trial.py`: one provider source as C, D and A |
+| 22 | `make check-plain`; sizes |
+| 25 | `starttest` (AROS), `test_start` (host): every failure point of a start |
+| 26, 27 | provtest, modhost (hosted, m68k emulated) |
 | 13 | nothing: it is a limit |
 
 The models are bounded: three openings, two or three calls, one timeout per configuration. Beyond

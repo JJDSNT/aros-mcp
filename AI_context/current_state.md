@@ -21,7 +21,8 @@ provider in another process.
 ## Architecture
 
 ADR 011 is **adopted**: [adr-011.md](../docs/adr-011.md). No ABI; models A, C and D open.
-Four stages of the refactor done: [function and cost](research/2026-11-30-provider-cost.md);
+The refactor is done and the trial ADR 011 asks for has been run (one provider source as C,
+D and A, two domains, hosted and m68k emulated): [evidence](research/2026-11-30-provider-cost.md);
 what was learned, apart from MCP: [principles](../docs/operation-lifecycle.md).
 
 ## Issues
@@ -39,12 +40,12 @@ what was learned, apart from MCP: [principles](../docs/operation-lifecycle.md).
 | [0009](issues/ISSUE-0009.md) | CAMD proof of concept | none | review | low |
 | [0010](issues/ISSUE-0010.md) | Tool security MUSTs | M1 | review | high |
 | [0011](issues/ISSUE-0011.md) | Client multi round-trip requests | M2 | ready | medium |
-| [0012](issues/ISSUE-0012.md) | Shared mcp.library and expunge | M2 | backlog | high |
+| [0012](issues/ISSUE-0012.md) | Shared mcp.library and expunge | M2 | ready | critical |
 | [0013](issues/ISSUE-0013.md) | TLS for advertised endpoints | M3 | doing | critical |
 | [0014](issues/ISSUE-0014.md) | DNS-SD gaps | M3 | ready | medium |
 | [0015](issues/ISSUE-0015.md) | Architectural exercises for the provider contracts | none | done | high |
 | [0016](issues/ISSUE-0016.md) | Evaluate application.library before any new registry | none | doing | high |
-| [0017](issues/ISSUE-0017.md) | Refactor for the provider contract (R1 to R5, R7) | none | doing | critical |
+| [0017](issues/ISSUE-0017.md) | Refactor for the provider contract (R1 to R5, R7) | none | done | critical |
 
 ## Pinned revisions
 
@@ -64,10 +65,10 @@ what was learned, apart from MCP: [principles](../docs/operation-lifecycle.md).
 
 ## Next
 
-1. ISSUE-0017: what is left is real hardware, injected allocation failures, list cursors in the
-   client; then its review, and whether the trial ADR 011 asks for is complete.
-2. ISSUE-0016: the other native mechanisms, without deciding registration or activation.
-3. Beside it: TLS in the client (0013), DNS-SD gaps (0014), MRTR (0011).
+1. **ISSUE-0012, the internal mcp.library**, L1 to L6. Nothing technical blocks it.
+2. Later, not conditions of it: TLS (0013), registration (0016), DNS-SD gaps (0014), MRTR (0011),
+   real hardware (0008).
 
 AROS-wide findings live in aros-matter (ISSUE-0010 application.library, 0011
-entropy.resource, 0012 TCP keys, 0013 TIME_WAIT, two causes confirmed) and do not gate this project.
+entropy.resource, 0012 TCP keys, 0013 TIME_WAIT, two causes confirmed) and do not gate this project. They are paused as a front of their
+own; what resumes them is in aros-matter ISSUE-0014.

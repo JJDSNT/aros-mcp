@@ -9,11 +9,15 @@ B = build
 
 .PHONY: check-plain all test fuzz size-m68k clean
 NET = src/net/mcp_loop.c src/net/plat_posix.c
-all: $(B)/mcpcall $(B)/test_client $(B)/test_core $(B)/test_pool $(B)/test_prov $(B)/test_ledger $(B)/test_park $(B)/test_parity $(B)/two_loops $(B)/two_loops_tsan $(B)/fuzz $(B)/json_cli $(B)/posix_server $(B)/posix_server_tsan
+all: $(B)/mcpcall $(B)/test_client $(B)/test_core $(B)/test_pool $(B)/test_prov $(B)/test_ledger $(B)/test_park $(B)/test_parity $(B)/test_start $(B)/two_loops $(B)/two_loops_tsan $(B)/fuzz $(B)/json_cli $(B)/posix_server $(B)/posix_server_tsan
 
 $(B)/mcpcall: src/app/mcpcall.c $(DEPS) src/net/mcp_call.c $(NET)
 	@mkdir -p $(B)
 	$(CC) $(WARN) $(SAN) -o $@ $< $(CORE) src/net/mcp_call.c src/net/plat_posix.c -lpthread
+
+$(B)/test_start: tests/host/test_start.c $(DEPS) $(NET) $(wildcard src/net/*.h)
+	@mkdir -p $(B)
+	$(CC) $(WARN) $(SAN) -Wl,--wrap=socket,--wrap=bind,--wrap=listen,--wrap=pipe,--wrap=pthread_create -o $@ $< $(CORE) $(NET) -lpthread
 
 $(B)/posix_server: tests/host/posix_server.c $(DEPS) $(NET) $(wildcard src/net/*.h)
 	@mkdir -p $(B)
@@ -37,7 +41,7 @@ $(B)/%: tests/host/%.c $(DEPS)
 	@mkdir -p $(B)
 	$(CC) $(WARN) $(SAN) -o $@ $< $(CORE) -lpthread
 
-test: $(B)/test_core $(B)/test_client $(B)/test_pool $(B)/test_prov $(B)/test_ledger $(B)/test_park $(B)/test_parity $(B)/two_loops
+test: $(B)/test_core $(B)/test_client $(B)/test_pool $(B)/test_prov $(B)/test_ledger $(B)/test_park $(B)/test_parity $(B)/test_start $(B)/two_loops
 	$(B)/test_client
 	$(B)/test_core
 	$(B)/test_pool
@@ -45,6 +49,7 @@ test: $(B)/test_core $(B)/test_client $(B)/test_pool $(B)/test_prov $(B)/test_le
 	$(B)/test_ledger
 	$(B)/test_park
 	$(B)/test_parity
+	$(B)/test_start
 	$(B)/two_loops
 
 # A program of plain callbacks must not link sessions, accounts or quarantine.

@@ -1,6 +1,8 @@
 # Two real providers on one contract
 
-`twoprov` is one endpoint with two providers in processes of their own. A proof of concept:
+`camdprov.c` and `rexxprov.c` do not know what hosts them. The same source is linked into one
+endpoint (C), loaded into it (D) or given an endpoint of its own (A); `provhost` hosts, and
+`trial.py C|D|A` runs the same 27 calls on AROS and compares the answers. A proof of concept:
 tool names and shapes are no precedent, and nothing here is API.
 
 | | CAMD | ARexx |
@@ -18,5 +20,4 @@ port of AROSTCP, used as a real application here, also takes `KILL`: that is wha
 the list is for.
 
 `rexxhost` is an application with faults (late, kept, gone with a message). `sendmidi` sends
-one note. `twoprov.script` is the run; the results are in
-[the evidence](../../../AI_context/research/2026-11-30-provider-cost.md).
+one note. Results: [the evidence](../../../AI_context/research/2026-11-30-provider-cost.md).

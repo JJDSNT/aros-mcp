@@ -1,0 +1,9 @@
+; The time of day is set while a connection waits (clock_peer.py).
+Execute SYS:System/Network/AROSTCP/S/startnet
+Wait 7
+Run >NIL: C:mcpserver LISTEN 0.0.0.0 HOST 192.168.166.2
+Wait 2
+Echo >SYS:out/go go
+Wait 3
+Date 01-Jan-2030
+Wait 14

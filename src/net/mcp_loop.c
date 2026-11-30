@@ -84,12 +84,12 @@ static void respond(mcp_loop *l, mcp_conn *c, int status, size_t body)
     j->rhead_len = mcp_http_head(j->head, status, body);
     j->sent = 0;
     c->state = C_WRITE;
-    c->deadline = plat_ms() + (uint32_t)l->cfg.write_ms;
+    c->deadline = plat_ms(l->p) + (uint32_t)l->cfg.write_ms;
 }
 
 static int allowed(mcp_loop *l)
 {
-    uint32_t now = plat_ms(), dt = now - l->tokens_at;
+    uint32_t now = plat_ms(l->p), dt = now - l->tokens_at;
     long max = (long)l->cfg.burst * 1000;
     if (l->cfg.rate <= 0) return 1;
     if (dt > 60000) dt = 60000;
@@ -119,7 +119,7 @@ static void failed(mcp_loop *l, mcp_conn *c, int status, const char *msg)
     mcp_req_release(c->req);
     c->req = NULL;
     c->state = C_LINGER;
-    c->deadline = plat_ms() + 1000;
+    c->deadline = plat_ms(l->p) + 1000;
 }
 
 static void reading(mcp_loop *l, mcp_conn *c)
@@ -159,7 +159,7 @@ static void reading(mcp_loop *l, mcp_conn *c)
     if (!allowed(l)) { respond(l, c, 429, 0); return; }
     if (!mcp_req_submit(c->req)) { respond(l, c, 503, 0); return; }
     c->state = C_RUN;
-    c->deadline = plat_ms() + (uint32_t)l->cfg.run_ms;
+    c->deadline = plat_ms(l->p) + (uint32_t)l->cfg.run_ms;
 }
 
 static void writing(mcp_loop *l, mcp_conn *c)
@@ -179,7 +179,7 @@ static void writing(mcp_loop *l, mcp_conn *c)
     c->req = NULL;
     plat_shutdown_send(l->p, c->fd);
     c->state = C_LINGER;
-    c->deadline = plat_ms() + 1000;
+    c->deadline = plat_ms(l->p) + 1000;
 }
 
 static void discard(mcp_loop *l, mcp_conn *c)
@@ -205,7 +205,7 @@ static void accept_one(mcp_loop *l, int ls)
         j->in_len = j->head_len = j->out_len = j->rhead_len = j->sent = 0;
         c->fd = fd;
         c->state = C_READ;
-        c->deadline = plat_ms() + (uint32_t)l->cfg.read_ms;
+        c->deadline = plat_ms(l->p) + (uint32_t)l->cfg.read_ms;
         l->n_accepted++;
         return;
     }
@@ -282,7 +282,7 @@ int mcp_loop_run(mcp_loop *l, plat *p, void (*ready)(void *), void *ready_arg)
         l->wserver[i].node_cap = l->prof.nodes;
     }
     l->tokens = (long)l->cfg.burst * 1000;
-    l->tokens_at = plat_ms();
+    l->tokens_at = plat_ms(l->p);
     mcp_pool_init(&l->pool, &p->ops, l->reqs, l->prof.conns);
     l->pool.max_sync = l->prof.max_sync ? l->prof.max_sync : l->prof.workers > 1 ? l->prof.workers - 1 : 1;
     for (i = 0; i < l->prof.conns; i++) l->reqs[i].data = &l->jobs[i];
@@ -300,7 +300,7 @@ int mcp_loop_run(mcp_loop *l, plat *p, void (*ready)(void *), void *ready_arg)
         fd_set r, w;
         int nfds = ls + 1, bits;
         long wait = -1;
-        uint32_t now = plat_ms();
+        uint32_t now = plat_ms(l->p);
 
         FD_ZERO(&r);
         FD_ZERO(&w);
@@ -318,7 +318,7 @@ int mcp_loop_run(mcp_loop *l, plat *p, void (*ready)(void *), void *ready_arg)
         }
         bits = plat_select(l->p, nfds, &r, &w, wait);
         if (bits & PLAT_BREAK) break;
-        now = plat_ms();
+        now = plat_ms(l->p);
 
         for (i = 0; i < l->prof.conns; i++) {
             mcp_conn *c = &l->conns[i];

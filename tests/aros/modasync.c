@@ -67,7 +67,7 @@ static int start(mcp_session *s, uint64_t g)
 static void wake(void *v) { (void)v; Forbid(); if (task) Signal(task, mask); Permit(); }
 static void stop(void) { stopping = 1; wake(0); }
 static int ended(void) { int f; Forbid(); f = (int)finished; Permit(); return f; }
-static const mod_info info = { tools, 3, start, wake, stop, ended };
+static const mod_info info = { tools, 3, start, wake, stop, ended, 0 };
 
 __attribute__((section(".aros.startup"))) const mod_info *mod_entry(const mod_api *a)
 {

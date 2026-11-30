@@ -57,7 +57,7 @@ static void lost(mcp_publish *p, LONG why)
     printf("dnssd: publication ended (%ld), retrying\n", (long)why);
     if (p->session) DNSSD_CloseSession(p->session);
     p->session = p->op = NULL;
-    p->retry_at = plat_ms() + RETRY_MS;
+    p->retry_at = plat_ms(p->net) + RETRY_MS;
 }
 
 static long tick(void *v)
@@ -80,9 +80,9 @@ static long tick(void *v)
             break;
         }
     }
-    left = (long)(int32_t)(p->retry_at - plat_ms());
+    left = (long)(int32_t)(p->retry_at - plat_ms(p->net));
     if (left > 0) return left;
-    if (try_register(p) != DNSSD_OK) p->retry_at = plat_ms() + RETRY_MS;
+    if (try_register(p) != DNSSD_OK) p->retry_at = plat_ms(p->net) + RETRY_MS;
     return p->session ? -1 : RETRY_MS;
 }
 
@@ -100,7 +100,7 @@ void mcp_publish_start(mcp_publish *p, struct plat *net)
         mcp_publish_stop(p);
         return;
     }
-    p->retry_at = plat_ms();
+    p->retry_at = plat_ms(p->net);
     plat_set_tick(p->net, 1UL << ((struct MsgPort *)p->msgport)->mp_SigBit, tick, p);
 }
 

@@ -81,6 +81,7 @@ static void both(const char *body, int *st)
         size_t len;
         int err;
         calls++;
+        CHECK(c->limit_ms == 4321);
         answer((int)(c->tool - ptools), c->buf, c->len, c->buf, c->cap, &len, &err);
         CHECK(mcp_prov_answer(c, c->serial, len, err) == 1);
         t = mcp_pool_take(&pool);
@@ -236,6 +237,7 @@ int main(void)
     sess.calls = pc; sess.ncalls = 1; sess.max_quarantine = 1; sess.max_failures = 1; sess.tools = ptools; sess.ntools = N + 1;
     sess.wake = nop; sess.ledger = &led; sess.block = 4000;
     mcp_host_init(&host, &sv[1], sessions, 1, &pool);
+    host.run_ms = 4321;
     CHECK(mcp_host_open(&host, &sess, NULL) == NULL);
 
     for (k = 0; k <= N; k++)

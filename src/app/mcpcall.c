@@ -49,11 +49,16 @@ int main(int argc, char **argv)
 
     if (tool) {
         /* The schema says which parameters must be mirrored into headers. */
-        n = mcp_client_request(&peer, 1, "tools/list", NULL, NULL, NULL, -1, req, sizeof req);
-        mcp_rx_init(&lrx, 1, sbuf_, sizeof sbuf_, sn, 2048);
-        rc = mcp_call(&net, ip, (uint16_t)atoi(argv[2]), req, n, &lrx, timeout);
-        if (rc == MCP_CALL_OK && mcp_rx_answer(&lrx, &ld, &node) == MCP_C_RESULT) {
-            int list = mcp_json_get(&ld, node, "tools"), t;
+        int page;
+        n = mcp_client_list(&peer, 1, NULL, -1, req, sizeof req);
+        /* Bounded: a server that never ends its list is not followed for ever. */
+        for (page = 0; n && page < 64 && !schema; page++) {
+            int list, t;
+            mcp_rx_init(&lrx, 1, sbuf_, sizeof sbuf_, sn, 2048);
+            rc = mcp_call(&net, ip, (uint16_t)atoi(argv[2]), req, n, &lrx, timeout);
+            if (rc != MCP_CALL_OK || mcp_rx_answer(&lrx, &ld, &node) != MCP_C_RESULT) break;
+            n = mcp_client_list(&peer, 1, &ld, node, req, sizeof req);
+            list = mcp_json_get(&ld, node, "tools");
             if (list >= 0 && ld.nodes[list].type == MCP_J_ARR)
                 for (t = list + 1; t < ld.nodes[list].end; t = ld.nodes[t].end)
                     if (mcp_json_str_eq(&ld, mcp_json_get(&ld, t, "name"), tool, strlen(tool))) {

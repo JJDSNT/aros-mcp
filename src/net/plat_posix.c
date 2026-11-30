@@ -89,8 +89,9 @@ void plat_worker_wait(plat *p, int i)
 
 void plat_workers_join(plat *p) { while (p->started) pthread_join(p->threads[--p->started], NULL); }
 
-uint32_t plat_ms(void)
+uint32_t plat_ms(plat *p)
 {
+    (void)p;
     struct timespec t;
     clock_gettime(CLOCK_MONOTONIC, &t);
     return (uint32_t)((uint64_t)t.tv_sec * 1000 + (uint64_t)t.tv_nsec / 1000000);

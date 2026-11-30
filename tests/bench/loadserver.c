@@ -55,10 +55,10 @@ static int by_index(void *c, const mcp_session *s, const void *e) { (void)c; (vo
 static void ready(void *v)
 {
     int i, ok = 0;
-    uint32_t t = plat_ms();
+    uint32_t t = plat_ms(&net);
     (void)v;
     for (i = 0; i < nprov; i++) ok += mcp_host_open(&host, &P[i].s, NULL) == NULL;
-    fprintf(stderr, "opened %d in %u ms\n", ok, plat_ms() - t);
+    fprintf(stderr, "opened %d in %u ms\n", ok, plat_ms(&net) - t);
 }
 int main(int argc, char **argv)
 {

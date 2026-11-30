@@ -99,8 +99,8 @@ static void mirror(sbuf *b, const mcp_doc *s, int schema, const mcp_doc *a, int 
     }
 }
 
-size_t mcp_client_request(const mcp_peer *peer, int id, const char *method, const char *tool,
-                          const char *args, const mcp_doc *schema, int schema_node, char *out, size_t cap)
+static size_t build(const mcp_peer *peer, int id, const char *method, const char *tool, const char *args,
+                    const mcp_doc *schema, int schema_node, mcp_span cursor, char *out, size_t cap)
 {
     mcp_node an[128];
     mcp_doc ad;
@@ -147,6 +147,10 @@ size_t mcp_client_request(const mcp_peer *peer, int id, const char *method, cons
             mcp_w_raw(&w, raw);
         }
     }
+    if (cursor.p) {
+        mcp_w_key(&w, "cursor");
+        mcp_w_raw(&w, cursor);
+    }
     mcp_w_obj_end(&w);
     mcp_w_obj_end(&w);
     if (w.err) return 0;
@@ -179,6 +183,24 @@ size_t mcp_client_request(const mcp_peer *peer, int id, const char *method, cons
     if (b.bad) return 0;
     memmove(out + b.len, out + cap - w.len, w.len);
     return b.len + w.len;
+}
+
+size_t mcp_client_request(const mcp_peer *peer, int id, const char *method, const char *tool,
+                          const char *args, const mcp_doc *schema, int schema_node, char *out, size_t cap)
+{
+    mcp_span none = { NULL, 0 };
+    return build(peer, id, method, tool, args, schema, schema_node, none, out, cap);
+}
+
+size_t mcp_client_list(const mcp_peer *peer, int id, const mcp_doc *last, int result, char *out, size_t cap)
+{
+    mcp_span cursor = { NULL, 0 };
+    if (last) {
+        int n = mcp_json_get(last, result, "nextCursor");
+        if (n < 0 || last->nodes[n].type != MCP_J_STR) return 0;
+        cursor = mcp_json_raw(last, n);
+    }
+    return build(peer, id, "tools/list", NULL, NULL, NULL, -1, cursor, out, cap);
 }
 
 /* ---- x-mcp-header rules for tools/list ---- */

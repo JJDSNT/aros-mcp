@@ -64,6 +64,21 @@ static void t_rx(void)
     CHECK(feed(CLOSE(OKR), 100, 1) == MCP_C_RESULT);
     CHECK(feed(CLOSE(OKR), 58, 1) == -10 - MCP_RX_LIMIT);
     CHECK(feed("HTTP/1.1 200 OK\r\nX: aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\r\n\r\n", 64, 1) == -10 - MCP_RX_LIMIT);
+    /* the same two refusals with a body that would otherwise be taken */
+    sprintf(b, H "Content-Length: 0\r\nContent-Length: %d\r\n\r\n" OKR, (int)strlen(OKR));
+    CHECK(feed(b, 4096, 1) == -10 - MCP_RX_BAD);
+    sprintf(b, H "Transfer-Encoding: chunked\r\nContent-Length: %d\r\n\r\n%x\r\n%s\r\n0\r\n\r\n", (int)strlen(OKR), (unsigned)strlen(OKR), OKR);
+    CHECK(feed(b, 4096, 1) == -10 - MCP_RX_BAD);
+    {   /* a stream that only comments is bounded too */
+        static char chunk[65536], buf[4096];
+        int k;
+        memset(chunk, 'x', sizeof chunk);
+        for (k = 0; k < (int)sizeof chunk; k += 64) { chunk[k] = ':'; chunk[k + 63] = '\n'; }
+        mcp_rx_init(&rx, 7, buf, sizeof buf, N, 512);
+        st = mcp_rx_feed(&rx, S "\r\n", strlen(S) + 2);
+        for (k = 0; k < 200 && st == MCP_RX_MORE; k++) st = mcp_rx_feed(&rx, chunk, sizeof chunk);
+        CHECK(st == MCP_RX_LIMIT && k <= 65);
+    }
     /* event streams */
     CHECK(feed(S "\r\n: hi\n\nevent: message\ndata: " OKR "\n\n", 4096, 0) == MCP_C_RESULT);
     CHECK(feed(S "\r\ndata:" OKR "\r\n\r\n", 4096, 0) == MCP_C_RESULT);
@@ -117,6 +132,23 @@ static void t_request(void)
     size_t cap;
     long e;
     CHECK(mcp_json_parse(schema, strlen(schema), sn, 64, &sd) == 0);
+    {   /* pages: the cursor goes back as it came, escapes and all; no cursor, no request */
+        static const char *const pg[] = { "{\"tools\":[],\"nextCursor\":\"a\\\"\\u0041\\/b\"}", "{\"tools\":[],\"nextCursor\":\"\"}", "{\"tools\":[]}", "{\"nextCursor\":7}", "{\"nextCursor\":null}" };
+        static const char *const want[] = { "\"cursor\":\"a\\\"\\u0041\\/b\"}}", "\"cursor\":\"\"}}" };
+        mcp_node pn[16];
+        mcp_doc pd;
+        int k;
+        for (k = 0; k < 5; k++) {
+            CHECK(mcp_json_parse(pg[k], strlen(pg[k]), pn, 16, &pd) == MCP_JSON_OK);
+            n = mcp_client_list(&p, 1, &pd, 0, out, sizeof out);
+            CHECK((n > 0) == (k < 2));
+            if (n) { out[n] = 0; CHECK(strstr(out, want[k]) != NULL); }
+        }
+        n = mcp_client_list(&p, 1, NULL, -1, out, sizeof out);
+        out[n] = 0;
+        CHECK(n && !strstr(out, "cursor"));
+        CHECK(mcp_client_list(&p, 1, NULL, -1, out, 100) == 0);
+    }
     n = mcp_client_request(&p, 1, "tools/list", NULL, NULL, NULL, -1, out, sizeof out);
     e = mcp_http_head_end(out, n);
     CHECK(e > 0 && mcp_http_parse(&cfg, out, (size_t)e, &q) == 0 && (size_t)e + q.content_length == n);
