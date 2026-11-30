@@ -1,0 +1,3 @@
+# Use cases
+MIDIHub: first candidate consumer; expose CAMD endpoints, capabilities, routing and MIDI-CI where supported. Native subsystem owns timing, scheduling and routing; no agent roundtrip per note. See https://github.com/JJDSNT/aros-midihub.
+VideoBridge: inspect and operate video workflows, with bulk media on separate data paths. OpenAL: spatial audio control, not real-time samples through MCP. ARexx bridge: explicit per-application command descriptors and argument validation, not arbitrary command execution or automatic semantic inference from port names. Workbench and future apps: opt-in typed tools and resources. AROS applications may also act as clients of remote MCP servers without local LLM. These are research use cases, not delivered features.
