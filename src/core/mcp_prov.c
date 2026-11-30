@@ -30,10 +30,12 @@ static void quarantine(mcp_session *s, const mcp_pcall *c, int in)
 {
     if (in) {
         s->quarantined++;
+        if (s->state != MCP_P_OPEN) acct(s)->owed++;
         acct(s)->quarantined += c->cap;
         s->ledger->quarantined += c->cap;
     } else {
         s->quarantined--;
+        if (s->state != MCP_P_OPEN) acct(s)->owed--;
         acct(s)->quarantined -= c->cap;
         s->ledger->quarantined -= c->cap;
     }
@@ -62,7 +64,8 @@ static void ending(mcp_session *s)
 {
     mcp_account *a = acct(s);
     if (s->state != MCP_P_OPEN) return;
-    a->strikes += s->timeouts;
+    a->owed += s->quarantined;
+    a->strikes += s->failures;
     if (a->strikes > MCP_STRIKES_MAX) a->strikes = MCP_STRIKES_MAX;
 }
 
@@ -85,7 +88,7 @@ static const char *admit(mcp_session *s)
 
 static void health(mcp_session *s)
 {
-    if (s->quarantined >= s->max_quarantine || s->timeouts >= s->max_timeouts) s->refusing = 1;
+    if (s->quarantined >= s->max_quarantine || s->failures >= s->max_failures) s->refusing = 1;
     else if (s->quarantined == 0) s->refusing = 0;
 }
 
@@ -105,7 +108,7 @@ static void detach(mcp_req *r)
         c->state = MCP_K_DETACHED;
         c->req = NULL;
         quarantine(s, c, 1);
-        if (r->outcome == MCP_O_TIMEOUT) s->timeouts++;
+        if (r->outcome == MCP_O_TIMEOUT) s->failures++;
         health(s);
         r->effect = MCP_E_UNKNOWN;
         break;
@@ -129,7 +132,7 @@ const char *mcp_prov_open(mcp_session *s, mcp_pool *pool)
         s->dirty = 1;                   /* its tools are new in the list */
         s->refs = s->lent = s->quarantined = 0;
         /* A bad past leaves one chance, not a clean record; an answer clears it. */
-        s->timeouts = acct(s)->strikes < s->max_timeouts ? acct(s)->strikes : s->max_timeouts - 1;
+        s->failures = acct(s)->strikes < s->max_failures ? acct(s)->strikes : s->max_failures - 1;
         s->head = s->tail = -1;
         for (i = 0; i < s->ncalls; i++) {
             s->calls[i].s = s;
@@ -216,7 +219,7 @@ int mcp_prov_post(mcp_pcall *c, mcp_req *r)
     return ok;
 }
 
-mcp_pcall *mcp_prov_take(mcp_session *s, uint32_t gen)
+mcp_pcall *mcp_prov_take(mcp_session *s, uint64_t gen)
 {
     mcp_pcall *c = NULL;
     LOCK(s->pool);
@@ -233,7 +236,7 @@ mcp_pcall *mcp_prov_take(mcp_session *s, uint32_t gen)
     return c;
 }
 
-int mcp_prov_over(mcp_session *s, uint32_t gen)
+int mcp_prov_over(mcp_session *s, uint64_t gen)
 {
     int o;
     LOCK(s->pool);
@@ -243,7 +246,7 @@ int mcp_prov_over(mcp_session *s, uint32_t gen)
 }
 
 /* A call that is out keeps its block, so c cannot have been given to anybody else. */
-int mcp_prov_answer(mcp_pcall *c, uint32_t serial, size_t len, int is_error)
+int mcp_prov_answer(mcp_pcall *c, uint64_t serial, size_t len, int is_error)
 {
 
     mcp_session *s = c->s;
@@ -257,8 +260,10 @@ int mcp_prov_answer(mcp_pcall *c, uint32_t serial, size_t len, int is_error)
         c->len = len;
         c->is_error = (uint8_t)is_error;
         s->lent--;
-        s->timeouts = 0;
-        if (acct(s)->strikes) acct(s)->strikes--;
+        /* A success speaks for itself only: not for what is still out, of this session or
+         * of those before it. */
+        if (s->failures > s->quarantined) s->failures--;
+        if (acct(s)->strikes > acct(s)->owed) acct(s)->strikes--;
         health(s);
         mcp_pool_enqueue(c->req);       /* with the call's reference */
         delivered = 1;
@@ -266,7 +271,8 @@ int mcp_prov_answer(mcp_pcall *c, uint32_t serial, size_t len, int is_error)
         s->lent--;
         quarantine(s, c, 0);
         clear(c);
-        if (s->quarantined == 0) s->timeouts = 0;
+        /* Coming back late gives the memory back, not the record: one chance is left. */
+        if (s->quarantined == 0 && s->failures >= s->max_failures) s->failures = s->max_failures - 1;
         health(s);
         settle(s);
     }
@@ -299,7 +305,7 @@ static void drop_calls(mcp_session *s, int taken_too)
     }
 }
 
-int mcp_prov_close(mcp_session *s, uint32_t gen)
+int mcp_prov_close(mcp_session *s, uint64_t gen)
 {
     mcp_pool *p = s->pool;
     int done;
@@ -377,7 +383,7 @@ int mcp_prov_pinned(mcp_session *s)
     return pin;
 }
 
-void mcp_prov_signal(mcp_session *s, uint32_t gen)
+void mcp_prov_signal(mcp_session *s, uint64_t gen)
 {
     mcp_pool *p = s->pool;
     LOCK(p);

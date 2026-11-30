@@ -22,15 +22,29 @@
  * account only. A block stays charged, and what is in quarantine stays counted, while
  * anything of it is lent, whatever sessions came after.
  *
- * Health, and how it comes back:
- *   session   refuses new calls at max_quarantine detached calls or max_timeouts timeouts
- *             in a row; takes them again when everything detached has really returned
- *   account   no new session while max_quarantined bytes are out; possible again as they
- *             return. What never returns stays counted, because it is really gone: raising
- *             the limit, or declaring a provider ended, is an explicit act of the endpoint
- *   strikes   timeouts a session leaves behind add up to MCP_STRIKES_MAX in its account;
- *             each answer in time takes one off. They shorten the patience with the next
- *             session, always leaving one chance, and never refuse one
+ * Four records, none of which settles another:
+ *   resources   bytes and slots. Come back when really returned, late or not
+ *   failures    of the present session: one for each operation that ran out of time. An
+ *               answer in time takes one off, never below what is still out; a late return
+ *               takes none off, but where nothing is out any more leaves one chance
+ *   quarantine  what is out without anybody waiting for it. Only its return lowers it, or
+ *               the endpoint declaring the provider ended, which it must know to be true
+ *   strikes     of the account: failures left behind by ended sessions, MCP_STRIKES_MAX at
+ *               most. An answer in time takes one off, never below what ended sessions still
+ *               have out (owed). They shorten patience, always leave a chance, refuse nobody
+ * A session refuses new calls at max_quarantine detached calls or max_failures failures, and
+ * takes them again when nothing is detached. An account opens no session while more than
+ * max_quarantined bytes are out; what never returns stays counted, because it is really gone.
+ *
+ * Progress. Promised: an account gets its reserve, whatever others did; an open session that
+ * has nothing out is served, whatever others did, up to the workers and requests there are.
+ * Not promised: that a stranger finds room in an account shared with others, nor for how
+ * long those stay. Only an account of its own changes that, which is the endpoint's decision.
+ *
+ * An operation is (call, serial). The serial grows with every taking of the call and has 64
+ * bits: it does not come round (a million takings a second for 500000 years). The same
+ * holds for gen.
+ *
  * Endpoint-wide quarantine stops sessions beyond a reserve, not calls: a session that did
  * nothing wrong is served whatever the others did.
  *
@@ -52,6 +66,7 @@ typedef struct {
     size_t max_quarantined;         /* no new session of this account above it */
     size_t used, quarantined;
     int strikes;                    /* see above */
+    int owed;                       /* operations of ended sessions still out */
 } mcp_account;
 
 typedef struct {
@@ -65,7 +80,7 @@ typedef struct {
     mcp_session *s;
     mcp_req *req;                   /* while attached */
     uint8_t state, is_error;
-    uint32_t serial;                /* of the taking; the answer names it */
+    uint64_t serial;                /* of the taking; the answer names it; never used twice */
     int next;
     const mcp_tool *tool;
     char *buf;                      /* arguments, then the answer: session block */
@@ -78,7 +93,7 @@ struct mcp_session {
     uint8_t state, refusing, dirty;
     uint8_t charged;                /* the block counts in the ledger */
     uint8_t unproven;               /* declared gone, may still call in */
-    uint32_t gen;                   /* of the session that uses the block */
+    uint64_t gen;                   /* of the session that uses the block */
     mcp_ledger *ledger;
     int account;
     size_t block;                   /* bytes charged for this block */
@@ -86,8 +101,8 @@ struct mcp_session {
     mcp_pcall *calls;
     int ncalls, head, tail;
     int lent, quarantined;          /* TAKEN or DETACHED; DETACHED */
-    int timeouts;                   /* in a row */
-    int max_quarantine, max_timeouts;
+    int failures;                   /* operations that ended unanswered, less good ones */
+    int max_quarantine, max_failures;
     mcp_tool *tools;
     int ntools;
     void (*wake)(void *ctx);        /* the provider; called without the lock */
@@ -116,14 +131,14 @@ void mcp_prov_limits(mcp_session *any, int account, size_t max, size_t reserved,
 int mcp_prov_changed(mcp_session *s);       /* takes the change mark (R7) */
 
 /* Provider, from its own task. */
-mcp_pcall *mcp_prov_take(mcp_session *s, uint32_t gen);     /* NULL: nothing posted, or over */
-int mcp_prov_over(mcp_session *s, uint32_t gen);            /* the session is closing or gone */
+mcp_pcall *mcp_prov_take(mcp_session *s, uint64_t gen);     /* NULL: nothing posted, or over */
+int mcp_prov_over(mcp_session *s, uint64_t gen);            /* the session is closing or gone */
 /* serial as it was when taken: anything else is not the answer that is due, and has no
  * effect. 0: nobody waited, or not due. */
-int mcp_prov_answer(mcp_pcall *c, uint32_t serial, size_t len, int is_error);
+int mcp_prov_answer(mcp_pcall *c, uint64_t serial, size_t len, int is_error);
 /* 1: nothing is lent any more and the provider must not call again; else answer what
  * it holds and ask again. Also how a provider declared gone takes its leave. */
-int mcp_prov_close(mcp_session *s, uint32_t gen);
-void mcp_prov_signal(mcp_session *s, uint32_t gen);         /* something changed; coalesces */
+int mcp_prov_close(mcp_session *s, uint64_t gen);
+void mcp_prov_signal(mcp_session *s, uint64_t gen);         /* something changed; coalesces */
 
 #endif

@@ -96,7 +96,7 @@ const char *mcp_host_open(mcp_host *h, mcp_session *s, const void *evidence)
     if (!s->ledger || !s->ledger->count || !s->block) return "no account";
     s->account = h->assign ? h->assign(h->assign_ctx, s, evidence) : 0;
     if (s->account < 0 || s->account >= s->ledger->count) s->account = 0;
-    if (s->ntools < 1 || s->ntools > 255 || s->ncalls < 1 || s->max_quarantine < 1 || s->max_timeouts < 1)
+    if (s->ntools < 1 || s->ntools > 255 || s->ncalls < 1 || s->max_quarantine < 1 || s->max_failures < 1)
         return "bad session limits";
     for (k = 0; k < s->ntools; k++) {
         const char *why = mcp_tool_check(&s->tools[k]);

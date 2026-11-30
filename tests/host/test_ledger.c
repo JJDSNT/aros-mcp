@@ -27,9 +27,10 @@ typedef struct {
     int own[NR];                /* request attached to whom, -1 free */
     /* what former and present providers still hold: block, call, gen; dead ones hold nothing */
     int hold_s[NH], hold_c[NH];
-    unsigned hold_g[NH], hold_n[NH];        /* generation and serial of what is held */
-    unsigned live[3];           /* gen of a declared-gone stranger that may still call in, per block */
-    unsigned last[NS][NC];      /* ghost: serial of the last taking of each slot */
+    uint64_t hold_g[NH], hold_n[NH];        /* generation and serial of what is held */
+    uint64_t live[3];           /* gen of a declared-gone stranger that may still call in, per block */
+    int fail[NS];               /* ghost: failures of the present session */
+    uint64_t last[NS][NC];      /* ghost: serial of the last taking of each slot */
     int opens, hangs, stopped, calls_left, past;      /* past: ghost of the strangers' strikes */
 } st;
 
@@ -67,10 +68,10 @@ static int visit(const st *s)
     for (i = 0; i < NR; i++) { V(s->r[i].state); V(s->r[i].refs); V(s->r[i].outcome); V(s->r[i].effect); V(s->own[i]); V(s->r[i].call ? (mcp_pcall *)s->r[i].call - &s->c[0][0] : -1); }
     for (i = 0; i < NS; i++) {
         const mcp_session *q = &s->s[i];
-        V(q->state); V(q->refusing); V(q->charged); V(q->unproven); V(q->gen); V(q->lent); V(q->quarantined); V(q->timeouts); V(q->head); V(q->tail);
+        V(q->state); V(q->refusing); V(q->charged); V(q->unproven); V(q->gen); V(q->lent); V(q->quarantined); V(q->failures); V(q->head); V(q->tail);
         for (k = 0; k < NC; k++) { V(s->c[i][k].state); V(s->c[i][k].req ? s->c[i][k].req - s->r : -1); V(s->c[i][k].next); }
     }
-    V(s->a[0].strikes); V(s->a[1].strikes); V(s->live[0]); V(s->live[1]); V(s->live[2]); V(s->opens); V(s->hangs); V(s->stopped); V(s->calls_left); V(s->past);
+    V(s->a[0].strikes); V(s->a[1].strikes); V(s->live[0]); V(s->live[1]); V(s->live[2]); V(s->opens); V(s->hangs); V(s->stopped); V(s->calls_left); V(s->past); for (i = 0; i < NS; i++) V(s->fail[i]);
     for (i = 0; i < NH; i++) { V(s->hold_s[i]); V(s->hold_c[i]); V(s->hold_g[i]); }
     if (!h) h = 1;
     for (i = 0;; i++) {
@@ -127,6 +128,15 @@ static int round_trip(st *n, int k)
     return ok;
 }
 
+/* Operations of ended strangers' sessions that are still out, counted afresh. */
+static int owed_of(const st *s)
+{
+    int i, k, n = 0;
+    for (i = 0; i < KNOWN; i++)
+        for (k = 0; k < NC; k++) if (s->s[i].state != MCP_P_OPEN && s->c[i][k].state == MCP_K_DETACHED) n++;
+    return n;
+}
+
 static void invariants(st *s)
 {
     size_t u[2] = { 0, 0 }, q[2] = { 0, 0 };
@@ -150,6 +160,14 @@ static void invariants(st *s)
     CHECK(s->a[0].strikes >= 0 && s->a[0].strikes <= MCP_STRIKES_MAX);
     for (i = 0; i < 2; i++) { CHECK(s->a[i].used == u[i] && s->a[i].quarantined == q[i]); CHECK(u[i] <= s->a[i].max); }
     CHECK(s->a[0].strikes == s->past);
+    CHECK(s->a[0].owed == owed_of(s));
+    for (i = 0; i < KNOWN; i++) if (s->s[i].state == MCP_P_OPEN) {
+        CHECK(s->s[i].failures == s->fail[i]);
+        CHECK(s->s[i].failures >= 0);
+        /* one success never pays for what is still out; being out of calls is never for ever */
+        if (s->s[i].quarantined == 0) CHECK(!s->s[i].refusing);
+        if (s->s[i].refusing) CHECK(s->s[i].quarantined > 0);
+    }
     CHECK(s->l.used == u[0] + u[1] && s->l.used <= s->l.total && s->l.quarantined == q[0] + q[1]);
     /* strangers, however often they came, never eat the reserve */
     CHECK(s->l.total - s->l.used >= s->a[1].reserved - (u[1] < s->a[1].reserved ? u[1] : s->a[1].reserved));
@@ -196,8 +214,8 @@ static void explore(const st *in)
             int may = !s.s[k].charged && s.a[0].quarantined < s.a[0].max_quarantined && s.l.quarantined < s.l.max_quarantined &&
                       before + BLOCK <= s.a[0].max && s.l.used + kept + BLOCK <= s.l.total;
             CHECK((e == NULL) == may); n.opens--;
-            if (!e) { CHECK(s.s[k].charged == 0 && before + BLOCK <= n.a[0].max && s.a[0].quarantined < s.a[0].max_quarantined);
-                      CHECK(n.s[k].timeouts == (s.a[0].strikes < n.s[k].max_timeouts ? s.a[0].strikes : n.s[k].max_timeouts - 1)); }  /* the past is not forgotten */
+            if (!e) { n.fail[k] = n.s[k].failures; CHECK(s.s[k].charged == 0 && before + BLOCK <= n.a[0].max && s.a[0].quarantined < s.a[0].max_quarantined);
+                      CHECK(n.s[k].failures == (s.a[0].strikes < n.s[k].max_failures ? s.a[0].strikes : n.s[k].max_failures - 1)); }  /* the past is not forgotten */
             else CHECK(n.a[0].used == before); });
         if (s.s[k].state == MCP_P_OPEN && !s.stopped && s.calls_left) STEP('D', k, {
             n.calls_left--; int r = dispatch(&n, k); if (s.s[k].refusing) CHECK(r < 0); });
@@ -206,10 +224,10 @@ static void explore(const st *in)
             mcp_pcall *c = mcp_prov_take(&n.s[k], n.s[k].gen); int h = 0; while (n.hold_s[h] >= 0) h++; CHECK(h < NH);
             n.hold_s[h] = k; n.hold_c[h] = (int)(c - n.c[k]); n.hold_g[h] = n.s[k].gen; n.hold_n[h] = c->serial; CHECK(c->serial != n.last[k][n.hold_c[h]]); n.last[k][n.hold_c[h]] = c->serial; });
         if (s.s[k].state == MCP_P_OPEN) {
-            STEP('G', k, { n.past = n.past + n.s[k].timeouts > MCP_STRIKES_MAX ? MCP_STRIKES_MAX : n.past + n.s[k].timeouts; n.live[k] = n.s[k].gen; mcp_prov_gone(&n.s[k], 0); });
-            STEP('E', k, { int h; n.past = n.past + n.s[k].timeouts > MCP_STRIKES_MAX ? MCP_STRIKES_MAX : n.past + n.s[k].timeouts; mcp_prov_gone(&n.s[k], 1); for (h = 0; h < NH; h++) if (n.hold_s[h] == k && n.hold_g[h] == s.s[k].gen) n.hold_s[h] = n.hold_c[h] = -1;
+            STEP('G', k, { n.past = n.past + n.s[k].failures > MCP_STRIKES_MAX ? MCP_STRIKES_MAX : n.past + n.s[k].failures; n.live[k] = n.s[k].gen; mcp_prov_gone(&n.s[k], 0); });
+            STEP('E', k, { int h; n.past = n.past + n.s[k].failures > MCP_STRIKES_MAX ? MCP_STRIKES_MAX : n.past + n.s[k].failures; mcp_prov_gone(&n.s[k], 1); for (h = 0; h < NH; h++) if (n.hold_s[h] == k && n.hold_g[h] == s.s[k].gen) n.hold_s[h] = n.hold_c[h] = -1;
                            CHECK(n.s[k].lent == 0); if (!n.s[k].charged) CHECK(!mcp_prov_pinned(&n.s[k])); });
-            STEP('K', k, { n.past = n.past + n.s[k].timeouts > MCP_STRIKES_MAX ? MCP_STRIKES_MAX : n.past + n.s[k].timeouts; mcp_prov_close(&n.s[k], n.s[k].gen); });
+            STEP('K', k, { n.past = n.past + n.s[k].failures > MCP_STRIKES_MAX ? MCP_STRIKES_MAX : n.past + n.s[k].failures; mcp_prov_close(&n.s[k], n.s[k].gen); });
         }
         /* a former provider that never noticed: it must not reach the new session */
         if (s.live[k] && s.s[k].gen != s.live[k]) {
@@ -230,7 +248,7 @@ static void explore(const st *in)
     /* An answer that is not the one due - repeated, late, of an earlier session, or of a
      * provider wrongly taken for ended - changes nothing at all. */
     for (i = 0; i < NS; i++) for (k = 0; k < NC; k++) {
-        unsigned nser;
+        uint64_t nser;
         for (nser = 0; nser <= s.c[i][k].serial + 1; nser++) {
             st n, m;
             int h, due = 0;
@@ -240,18 +258,23 @@ static void explore(const st *in)
             copy(&m, &s);
             if (s.s[i].state != MCP_P_UNUSED) CHECK(mcp_prov_answer(&n.c[i][k], nser, 1, 1) == 0);
             fix(&n); fix(&m);
-            CHECK(n.c[i][k].state == m.c[i][k].state && (n.c[i][k].req ? n.c[i][k].req - n.r : -1) == (m.c[i][k].req ? m.c[i][k].req - m.r : -1) && n.s[i].lent == m.s[i].lent && n.s[i].timeouts == m.s[i].timeouts &&
+            CHECK(n.c[i][k].state == m.c[i][k].state && (n.c[i][k].req ? n.c[i][k].req - n.r : -1) == (m.c[i][k].req ? m.c[i][k].req - m.r : -1) && n.s[i].lent == m.s[i].lent && n.s[i].failures == m.s[i].failures &&
                   n.s[i].quarantined == m.s[i].quarantined && n.l.used == m.l.used && n.l.quarantined == m.l.quarantined && n.p.head == m.p.head && n.a[0].strikes == m.a[0].strikes);
         }
     }
     for (i = 0; i < NH; i++) if (s.hold_s[i] >= 0) STEP('A', i, {
         mcp_pcall *c = &n.c[n.hold_s[i]][n.hold_c[i]]; int was = c->state, d; d = mcp_prov_answer(c, n.hold_n[i], 1, 0);
-        CHECK(d == (was == MCP_K_TAKEN)); if (d && s.hold_s[i] != KNOWN && n.past) n.past--; n.hold_s[i] = n.hold_c[i] = -1; });
+        CHECK(d == (was == MCP_K_TAKEN));
+        { int b = s.hold_s[i], open = s.s[b].state == MCP_P_OPEN;
+          if (b != KNOWN && d) { if (n.past > owed_of(&n)) n.past--; if (open) { int floor_ = n.s[b].quarantined; if (n.fail[b] > floor_) n.fail[b]--; } }
+          if (b != KNOWN && !d && was == MCP_K_DETACHED) { if (open) { if (n.s[b].quarantined == 0 && n.fail[b] >= n.s[b].max_failures) n.fail[b] = n.s[b].max_failures - 1; } } }
+        n.hold_s[i] = n.hold_c[i] = -1; });
     for (i = 0; i < NR; i++) if (s.own[i] >= 0 && s.hangs && s.r[i].state == MCP_R_WAITING) STEP('H', i, {
-        CHECK(mcp_req_cancel(&n.r[i], MCP_O_TIMEOUT) == 1); n.hangs--; });
+        int k_ = n.own[i], out = n.r[i].call && ((mcp_pcall *)n.r[i].call)->state == MCP_K_TAKEN;
+        CHECK(mcp_req_cancel(&n.r[i], MCP_O_TIMEOUT) == 1); n.hangs--; if (out && k_ < KNOWN) n.fail[k_]++; });
     if (!s.stopped) STEP('S', 0, {
         int x; mcp_pool_stop(&n.p); n.stopped = 1;
-        for (x = 0; x < strangers; x++) if (n.s[x].state == MCP_P_OPEN) { n.past = n.past + n.s[x].timeouts > MCP_STRIKES_MAX ? MCP_STRIKES_MAX : n.past + n.s[x].timeouts; n.live[x] = n.s[x].gen; mcp_prov_gone(&n.s[x], 0); }
+        for (x = 0; x < strangers; x++) if (n.s[x].state == MCP_P_OPEN) { n.past = n.past + n.s[x].failures > MCP_STRIKES_MAX ? MCP_STRIKES_MAX : n.past + n.s[x].failures; n.live[x] = n.s[x].gen; mcp_prov_gone(&n.s[x], 0); }
         mcp_prov_close(&n.s[KNOWN], n.s[KNOWN].gen); });
     else {
         /* Ended with memory lent: every late answer and leave brings it back, all of it. */
@@ -284,7 +307,7 @@ int main(void)
         s.a[0].max = (size_t)conf[g][1]; s.a[0].max_quarantined = (size_t)conf[g][2];
         s.a[1].max = BLOCK; s.a[1].reserved = BLOCK; s.a[1].max_quarantined = 1000;
         for (i = 0; i < NS; i++) {
-            s.s[i].ncalls = NC; s.s[i].max_quarantine = conf[g][4]; s.s[i].max_timeouts = conf[g][5]; s.s[i].wake = nop;
+            s.s[i].ncalls = NC; s.s[i].max_quarantine = conf[g][4]; s.s[i].max_failures = conf[g][5]; s.s[i].wake = nop;
             s.s[i].account = i == KNOWN; s.s[i].block = BLOCK;
             for (k = 0; k < NC; k++) s.c[i][k].cap = CAP;
         }
@@ -306,7 +329,7 @@ int main(void)
         mcp_pool_init(&s.p, &ops, s.r, NR);
         s.l.total = 300; s.l.max_quarantined = 1000; s.l.count = 2;
         s.a[0].max = 200; s.a[0].max_quarantined = 10;
-        for (i = 0; i < NS; i++) { s.s[i].ncalls = NC; s.s[i].max_quarantine = 1; s.s[i].max_timeouts = 1; s.s[i].wake = nop; s.s[i].block = BLOCK; for (k = 0; k < NC; k++) s.c[i][k].cap = CAP; }
+        for (i = 0; i < NS; i++) { s.s[i].ncalls = NC; s.s[i].max_quarantine = 1; s.s[i].max_failures = 1; s.s[i].wake = nop; s.s[i].block = BLOCK; for (k = 0; k < NC; k++) s.c[i][k].cap = CAP; }
         for (i = 0; i < NR; i++) s.own[i] = -1;
         CHECK(mcp_prov_open(&s.s[0], &s.p) == NULL && dispatch(&s, 0) >= 0);
         c = mcp_prov_take(&s.s[0], s.s[0].gen);
@@ -320,6 +343,64 @@ int main(void)
         CHECK(mcp_prov_answer(c, c->serial, 1, 0) == 0 && s.a[0].quarantined == 0 && s.a[0].used == BLOCK);
         CHECK(mcp_prov_open(&s.s[2], &s.p) == NULL);                            /* and what returns, returns */
     }
+    /* Identity of an operation over its whole life, at the far end of the range too: only
+     * the taking that is out can be answered, once. */
+    {
+        mcp_pcall *c;
+        uint64_t old;
+        int x;
+        memset(&s, 0, sizeof s);
+        fix(&s);
+        mcp_pool_init(&s.p, &ops, s.r, NR);
+        s.l.total = 300; s.l.max_quarantined = 1000; s.l.count = 2; s.a[0].max = 200; s.a[0].max_quarantined = 1000;
+        s.s[0].ncalls = 1; s.s[0].max_quarantine = 2; s.s[0].max_failures = 9; s.s[0].wake = nop; s.s[0].block = BLOCK;
+        s.c[0][0].cap = CAP;
+        for (i = 0; i < NR; i++) s.own[i] = -1;
+        CHECK(mcp_prov_open(&s.s[0], &s.p) == NULL);
+        s.c[0][0].serial = ((uint64_t)1 << 32) - 2;             /* 32 bits would come round here */
+        for (x = 0; x < 6; x++) {
+            int q = dispatch(&s, 0);
+            c = mcp_prov_take(&s.s[0], s.s[0].gen);
+            old = c->serial;
+            CHECK(mcp_prov_answer(c, old - 1, 1, 0) == 0 && mcp_prov_answer(c, old + 1, 1, 0) == 0 && mcp_prov_answer(c, old - ((uint64_t)1 << 32), 1, 0) == 0);
+            CHECK(s.r[q].state == MCP_R_WAITING);
+            CHECK(mcp_prov_answer(c, old, 1, 0) == 1);
+            CHECK(mcp_prov_answer(c, old, 1, 0) == 0);          /* again, before it was consumed */
+            reap(&s);
+            CHECK(mcp_prov_answer(c, old, 1, 0) == 0);          /* and after */
+            q = dispatch(&s, 0);
+            CHECK(mcp_prov_answer(c, old, 1, 0) == 0);          /* posted again, not taken */
+            CHECK(mcp_prov_take(&s.s[0], s.s[0].gen) == c && c->serial != old);
+            CHECK(mcp_prov_answer(c, old, 1, 0) == 0 && s.r[q].state == MCP_R_WAITING);
+            CHECK(mcp_prov_answer(c, c->serial, 1, 0) == 1);
+            reap(&s);
+        }
+        /* a provider declared ended that was not: its answer is nobody's */
+        dispatch(&s, 0);
+        c = mcp_prov_take(&s.s[0], s.s[0].gen);
+        old = c->serial;
+        mcp_prov_gone(&s.s[0], 1);
+        reap(&s);
+        CHECK(mcp_prov_answer(c, old, 1, 0) == 0);
+        CHECK(mcp_prov_open(&s.s[0], &s.p) == NULL);
+        CHECK(dispatch(&s, 0) >= 0 && mcp_prov_take(&s.s[0], s.s[0].gen) == c);
+        CHECK(mcp_prov_answer(c, old, 1, 0) == 0 && s.s[0].lent == 1);
+        CHECK(mcp_prov_close(&s.s[0], s.s[0].gen - 1) == 1 && s.s[0].state == MCP_P_OPEN);
+    }
+    /* What a shared account does NOT promise: a well-behaved stranger may find no room. */
+    {
+        memset(&s, 0, sizeof s);
+        fix(&s);
+        mcp_pool_init(&s.p, &ops, s.r, NR);
+        s.l.total = 1000; s.l.max_quarantined = 1000; s.l.count = 2; s.a[0].max = 200; s.a[0].max_quarantined = 1000;
+        for (i = 0; i < NS; i++) { s.s[i].ncalls = NC; s.s[i].max_quarantine = 1; s.s[i].max_failures = 1; s.s[i].wake = nop; s.s[i].block = BLOCK; for (k = 0; k < NC; k++) s.c[i][k].cap = CAP; }
+        for (i = 0; i < NR; i++) s.own[i] = -1;
+        CHECK(mcp_prov_open(&s.s[0], &s.p) == NULL && mcp_prov_open(&s.s[1], &s.p) == NULL);
+        for (i = 0; i < 100; i++) CHECK(mcp_prov_open(&s.s[2], &s.p) != NULL);      /* for as long as they stay */
+        CHECK(round_trip(&s, 0) && round_trip(&s, 1));          /* those in are served */
+        s.s[2].account = 1; s.a[1].max = 100; s.a[1].max_quarantined = 1000;
+        CHECK(mcp_prov_open(&s.s[2], &s.p) == NULL);            /* unless the endpoint gives it another account */
+    }
     /* From the worst past, good conduct brings an account back, and never instantly. */
     {
         int good = 0;
@@ -328,22 +409,22 @@ int main(void)
         mcp_pool_init(&s.p, &ops, s.r, NR);
         s.l.total = 300; s.l.max_quarantined = 1000; s.l.count = 2;
         s.a[0].max = 200; s.a[0].max_quarantined = 1000; s.a[0].strikes = MCP_STRIKES_MAX;
-        s.s[0].ncalls = NC; s.s[0].max_quarantine = 1; s.s[0].max_timeouts = 3; s.s[0].wake = nop; s.s[0].block = BLOCK;
+        s.s[0].ncalls = NC; s.s[0].max_quarantine = 1; s.s[0].max_failures = 3; s.s[0].wake = nop; s.s[0].block = BLOCK;
         for (i = 0; i < NR; i++) s.own[i] = -1;
-        CHECK(mcp_prov_open(&s.s[0], &s.p) == NULL && s.s[0].timeouts == 2 && !s.s[0].refusing);
+        CHECK(mcp_prov_open(&s.s[0], &s.p) == NULL && s.s[0].failures == 2 && !s.s[0].refusing);
         while (s.a[0].strikes && good < 100) { CHECK(round_trip(&s, 0)); good++; }
         /* the past has an end: it cannot grow beyond what good conduct can mend */
         {
             st x;
             copy(&x, &s);
             x.a[0].strikes = MCP_STRIKES_MAX;
-            x.s[0].timeouts = 2;
+            x.s[0].failures = 2;
             mcp_prov_gone(&x.s[0], 1);
             CHECK(x.a[0].strikes == MCP_STRIKES_MAX);
         }
-        CHECK(good == MCP_STRIKES_MAX && s.s[0].timeouts == 0);
+        CHECK(good == MCP_STRIKES_MAX && s.s[0].failures == 0);
         mcp_prov_close(&s.s[0], s.s[0].gen);
-        CHECK(mcp_prov_open(&s.s[0], &s.p) == NULL && s.s[0].timeouts == 0);
+        CHECK(mcp_prov_open(&s.s[0], &s.p) == NULL && s.s[0].failures == 0);
     }
     printf("ledger model: %ld states, %ld checks, %ld failures\n", states, checks, fails);
     return fails != 0;

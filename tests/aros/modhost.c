@@ -44,7 +44,7 @@ static mcp_session sess;
 static mcp_session *sessions[1] = { &sess };
 static mcp_pcall calls[4];
 static char buf[4][512];
-static mcp_account accounts[1] = { { 4096, 0, 4096, 0, 0, 0 } };
+static mcp_account accounts[1] = { { 4096, 0, 4096, 0, 0, 0, 0 } };
 static mcp_ledger ledger = { 4096, 4096, 0, 0, accounts, 1 };
 static mcp_host host;
 static BPTR seg;
@@ -123,7 +123,7 @@ int main(void)
     if (!m1 || !m2 || mcp_server_add_tool(&s2, &t2) || !plat_init(&p1)) return 20;
     if (mcp_loop_init(m1, mcp_loop_size(&mcp_profile_default), &mcp_profile_default, &cfg, &s1, &l1)) return 20;
     for (i = 0; i < 4; i++) { calls[i].buf = buf[i]; calls[i].cap = sizeof buf[i]; }
-    sess.name = "module"; sess.calls = calls; sess.ncalls = 4; sess.max_quarantine = 4; sess.max_timeouts = 9; sess.ledger = &ledger; sess.block = 3000;
+    sess.name = "module"; sess.calls = calls; sess.ncalls = 4; sess.max_quarantine = 4; sess.max_failures = 9; sess.ledger = &ledger; sess.block = 3000;
     mcp_host_init(&host, &s1, sessions, 1, &l1->pool);
     printf("blocks: %lu and %lu bytes\n", (unsigned long)mcp_loop_size(&mcp_profile_default), (unsigned long)mcp_loop_size(&mcp_profile_small));
     if (!CreateNewProc(t)) return 20;

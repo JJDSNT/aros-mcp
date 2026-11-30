@@ -56,7 +56,7 @@ static mcp_session sess;
 static mcp_session *sessions[1] = { &sess };
 static mcp_pcall pc[1];
 static char buf[4000];
-static mcp_account ac[2] = { { 9000, 0, 9000, 0, 0, 0 }, { 9000, 0, 9000, 0, 0, 0 } };
+static mcp_account ac[2] = { { 9000, 0, 9000, 0, 0, 0, 0 }, { 9000, 0, 9000, 0, 0, 0, 0 } };
 static mcp_ledger led = { 9000, 9000, 0, 0, ac, 2 };
 static mcp_host host;
 static mcp_span idspan;
@@ -114,7 +114,7 @@ int main(void)
     sv[0].tool_cap = N + 1;
     for (k = 0; k <= N; k++) CHECK(mcp_server_add_tool(&sv[0], &tools[k]) == NULL);
     pc[0].buf = buf; pc[0].cap = sizeof buf;
-    sess.calls = pc; sess.ncalls = 1; sess.max_quarantine = 1; sess.max_timeouts = 1; sess.tools = ptools; sess.ntools = N + 1;
+    sess.calls = pc; sess.ncalls = 1; sess.max_quarantine = 1; sess.max_failures = 1; sess.tools = ptools; sess.ntools = N + 1;
     sess.wake = nop; sess.ledger = &led; sess.block = 4000;
     mcp_host_init(&host, &sv[1], sessions, 1, &pool);
     CHECK(mcp_host_open(&host, &sess, NULL) == NULL);

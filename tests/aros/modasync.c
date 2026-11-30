@@ -17,7 +17,7 @@ static mcp_tool tools[3] = {
     { "m_hold", 0, "Answers when the module stops", "{\"type\":\"object\"}", sn[2], 16, 1, 1, 0, 0, { 0, 0, 0 } },
 };
 static mcp_session *session;
-static uint32_t gen;
+static uint64_t gen;
 static struct Task *volatile task;
 static volatile ULONG mask, stopping, finished;
 
@@ -30,7 +30,7 @@ static void put(char *b, const char *t) { while (*t) *b++ = *t++; }
 static void run(void)
 {
     mcp_pcall *c, *held[4] = { 0, 0, 0, 0 };
-    uint32_t serial, hserial[4];
+    uint64_t serial, hserial[4];
     BYTE sig = AllocSignal(-1);
     int i;
     mask = 1UL << sig;
@@ -56,7 +56,7 @@ static void run(void)
     finished = 1;
 }
 
-static int start(mcp_session *s, uint32_t g)
+static int start(mcp_session *s, uint64_t g)
 {
     struct TagItem t[] = { { NP_Entry, (IPTR)run }, { NP_Name, (IPTR)"mcp module" }, { NP_StackSize, 8192 }, { TAG_DONE, 0 } };
     session = s;

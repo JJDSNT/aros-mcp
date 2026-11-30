@@ -64,7 +64,7 @@ static int visit(const st *s)
     for (i = 0; i < NR; i++) { V(s->r[i].state); V(s->r[i].outcome); V(s->r[i].refs); V(s->r[i].effect); V(s->r[i].cancel); V(s->r[i].next);
         V(s->r[i].call ? (mcp_pcall *)s->r[i].call - s->c : -1); V(s->own[i]); V(s->opc[i]); V(s->taken[i]); V(s->seen[i]); V(s->answered[i]); }
     for (i = 0; i < NC; i++) { V(s->c[i].state); V(s->c[i].req ? s->c[i].req - s->r : -1); V(s->c[i].next); V(s->pc[i]); }
-    V(s->s.state); V(s->s.refusing); V(s->s.dirty); V(s->s.head); V(s->s.tail); V(s->s.lent); V(s->s.quarantined); V(s->s.timeouts); V(s->s.refs); V(s->s.charged); V(s->s.unproven); V(s->ac.strikes);
+    V(s->s.state); V(s->s.refusing); V(s->s.dirty); V(s->s.head); V(s->s.tail); V(s->s.lent); V(s->s.quarantined); V(s->s.failures); V(s->s.refs); V(s->s.charged); V(s->s.unproven); V(s->ac.strikes);
     V(s->wr); V(s->wc); V(s->wpc); V(s->timeouts_left); V(s->cancels_left); V(s->control); V(s->signals); V(s->dead); V(s->stopped); V(s->pending); V(s->tmo);
     for (i = 0; i < n; i++) { h ^= (unsigned)v[i] + 0x9e3779b9u; h *= 1099511628211ull; h ^= h >> 29; }
     if (!h) h = 1;
@@ -126,8 +126,8 @@ static void invariants(st *s)
     CHECK(s->s.lent == lent && s->s.quarantined == quar);
     CHECK(live == s->p.live);
     CHECK(s->s.dirty == s->pending);
-    CHECK(s->s.timeouts == s->tmo);
-    if (s->tmo >= s->s.max_timeouts) CHECK(s->s.refusing);
+    CHECK(s->s.failures == s->tmo);
+    if (s->tmo >= s->s.max_failures) CHECK(s->s.refusing);
     if (quar >= s->s.max_quarantine) CHECK(s->s.refusing);
     if (s->s.state != MCP_P_OPEN) CHECK(posted == 0);
     if (s->s.refusing && s->s.state == MCP_P_OPEN) CHECK(quar > 0);     /* returns heal */
@@ -190,7 +190,7 @@ static void explore(const st *in)
         for (i = 0; i < NC; i++) if (s.pc[i]) { any = 1; STEP((char)('3' + i), {
             mcp_req *r = n.c[i].state == MCP_K_TAKEN ? n.c[i].req : NULL; int d = mcp_prov_answer(&n.c[i], n.c[i].serial, 7, 0); n.pc[i] = 0;
             CHECK(d == (r != NULL)); if (r) n.answered[r - n.r] = 1;
-            if (r || n.s.quarantined == 0) n.tmo = 0;
+            if (r) { if (n.tmo > n.s.quarantined) n.tmo--; } else if (n.s.quarantined == 0 && n.tmo >= n.s.max_failures) n.tmo = n.s.max_failures - 1;
             if (s.s.refusing && n.s.quarantined > 0) CHECK(n.s.refusing); /* no early healing */ }); }
         if (s.signals) { any = 1; STEP('s', { mcp_prov_signal(&n.s, n.s.gen); n.signals--; n.pending = 1; }); }
     }
@@ -254,7 +254,7 @@ int main(void)
     for (i = 0; i < 3; i++) {
         static const int q[3] = { 1, 2, 3 }, t[3] = { 2, 1, 2 };
         st first;
-        s.s.max_quarantine = q[i]; s.s.max_timeouts = t[i];
+        s.s.max_quarantine = q[i]; s.s.max_failures = t[i];
         s.s.state = MCP_P_UNUSED; s.s.charged = 0; s.led.count = 1; s.led.total = 100; s.led.max_quarantined = 1000; s.led.used = s.led.quarantined = 0;
         s.ac.max = 100; s.ac.max_quarantined = 1000; s.ac.used = s.ac.quarantined = 0; s.ac.strikes = 0; s.s.block = 100;
         for (int q_ = 0; q_ < NC; q_++) s.c[q_].cap = 10;
@@ -279,7 +279,7 @@ int main(void)
         long k, done = 0, other = 0;
         unsigned seed = 3;
         mcp_pool_init(&P, &real, R, 4);
-        S.calls = C; S.ncalls = 3; S.max_quarantine = 3; S.max_timeouts = 1000000; S.wake = nop;
+        S.calls = C; S.ncalls = 3; S.max_quarantine = 3; S.max_failures = 1000000; S.wake = nop;
         { static mcp_account A = { 100, 0, 1000, 0, 0, 0 }; static mcp_ledger Lg = { 100, 1000, 0, 0, &A, 1 }; S.ledger = &Lg; S.block = 100; CHECK(mcp_prov_open(&S, &P) == NULL); }
         pthread_create(&t[0], NULL, worker, NULL); pthread_create(&t[1], NULL, worker, NULL); pthread_create(&t[2], NULL, provider, NULL);
         for (k = 0; k < 40000; k++) {

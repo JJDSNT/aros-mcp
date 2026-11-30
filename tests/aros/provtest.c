@@ -29,7 +29,7 @@ static mcp_session *sessions[1] = { &sess };
 static mcp_pcall calls[3];
 static char buf[3][1024];
 static mcp_host host;
-static mcp_account accounts[1] = { { 4096, 0, 4096, 0, 0, 0 } };
+static mcp_account accounts[1] = { { 4096, 0, 4096, 0, 0, 0, 0 } };
 static mcp_ledger ledger = { 4096, 4096, 0, 0, accounts, 1 };
 static mcp_loop *loop;
 static void *mem;
@@ -56,7 +56,7 @@ static void provider(void)
     BYTE sig = AllocSignal(-1);
     mcp_pcall *c, *held = NULL;
     int quit = 0;
-    ULONG gen = sess.gen;
+    uint64_t gen = sess.gen;
     pmask = 1UL << sig;
     pid = GetETaskID(FindTask(NULL));
     Forbid();
@@ -164,7 +164,7 @@ static int round_(void)
     if (mcp_loop_init(mem, mcp_loop_size(&mcp_profile_default), &mcp_profile_default, &cfg, &srv, &loop)) return 20;
     memset(&sess, 0, sizeof sess);
     for (i = 0; i < 3; i++) { calls[i].buf = buf[i]; calls[i].cap = sizeof buf[i]; }
-    sess.name = "process"; sess.ledger = &ledger; sess.block = 3500; sess.calls = calls; sess.ncalls = 3; sess.max_quarantine = 1; sess.max_timeouts = 5;
+    sess.name = "process"; sess.ledger = &ledger; sess.block = 3500; sess.calls = calls; sess.ncalls = 3; sess.max_quarantine = 1; sess.max_failures = 5;
     sess.tools = tools; sess.ntools = 3; sess.wake = wake;
     pstop = reopened = told = 0;
     pid = 0;

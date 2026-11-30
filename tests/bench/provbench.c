@@ -96,7 +96,7 @@ static mcp_session *sessions[1] = { &sess };
 static mcp_pcall calls[2];
 static char cbuf[2][256];
 static mcp_host host;
-static mcp_account accounts[1] = { { 4096, 0, 4096, 0, 0, 0 } };
+static mcp_account accounts[1] = { { 4096, 0, 4096, 0, 0, 0, 0 } };
 static mcp_ledger ledger = { 4096, 4096, 0, 0, accounts, 1 };
 static void __attribute__((noinline)) provide(void)
 {
@@ -172,7 +172,7 @@ int main(int argc, char **argv)
     ptool.schema_nodes = pn;
     calls[0].buf = cbuf[0]; calls[1].buf = cbuf[1];
     calls[0].cap = calls[1].cap = sizeof cbuf[0];
-    sess.name = "b"; sess.ledger = &ledger; sess.block = 1000; sess.calls = calls; sess.ncalls = 2; sess.max_quarantine = 1; sess.max_timeouts = 2;
+    sess.name = "b"; sess.ledger = &ledger; sess.block = 1000; sess.calls = calls; sess.ncalls = 2; sess.max_quarantine = 1; sess.max_failures = 2;
     sess.tools = &ptool; sess.ntools = 1;
     sess.wake = net.ops.wake_workers;
     sess.wake_ctx = &net;

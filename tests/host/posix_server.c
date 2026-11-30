@@ -41,8 +41,8 @@ static mcp_tool ptools[2] = {
     { "p_hang", NULL, "Provider that does not answer", "{\"type\":\"object\"}", pn[1], 16, 1, 1, NULL, NULL, { 0, 0, 0 } },
 };
 static mcp_host host;
-static uint32_t pgen;
-static mcp_account accounts[1] = { { 2048, 0, 1024, 0, 0, 0 } };
+static uint64_t pgen;
+static mcp_account accounts[1] = { { 2048, 0, 1024, 0, 0, 0, 0 } };
 static mcp_ledger ledger = { 2048, 1024, 0, 0, accounts, 1 };
 
 static void pw(void *v)
@@ -143,7 +143,7 @@ int main(int argc, char **argv)
     if (!err) err = mcp_server_add_tool(&fx, &t_sleep);
     for (i = 0; i < 4 && !err; i++) err = mcp_server_add_tool(&fx, &ctl[i]);
     for (i = 0; i < 2; i++) { pcalls[i].buf = pbuf[i]; pcalls[i].cap = sizeof pbuf[i]; }
-    sess.name = "thread"; sess.ledger = &ledger; sess.block = 1536; sess.calls = pcalls; sess.ncalls = 2; sess.max_quarantine = 1; sess.max_timeouts = 5;
+    sess.name = "thread"; sess.ledger = &ledger; sess.block = 1536; sess.calls = pcalls; sess.ncalls = 2; sess.max_quarantine = 1; sess.max_failures = 5;
     sess.tools = ptools; sess.ntools = 2; sess.wake = pw;
     if (getenv("SMALL")) prof = mcp_profile_small;
     else prof.workers = 3;
