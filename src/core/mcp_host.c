@@ -1,4 +1,5 @@
 #include "mcp_host.h"
+#include <stdio.h>
 #include <string.h>
 
 static const mcp_tool *find(void *ctx, const mcp_doc *d, int name, void **hold)
@@ -18,27 +19,48 @@ static const mcp_tool *find(void *ctx, const mcp_doc *d, int name, void **hold)
     return NULL;
 }
 
-/* cursor: session * 256 + tool; hold: the session being listed. */
-static const mcp_tool *next(void *ctx, int *cursor, void **hold)
+/* A page ends where the next tool does not fit. The cursor is a place, session * 256 +
+ * tool: what comes or goes between two pages may be missed or seen twice, as the protocol
+ * allows. A hidden tool takes no room. */
+#define TAIL 160                        /* what follows the array */
+static int list(void *ctx, const mcp_doc *d, int cursor, mcp_writer *w, char more[16])
 {
     mcp_host *h = ctx;
-    for (;;) {
-        int i = *cursor >> 8, k = *cursor & 255;
-        mcp_session *s;
-        if (i >= h->count) return NULL;
-        s = h->sessions[i];
-        if (k == 0) {
-            if (!mcp_prov_ref(s)) { *cursor = (i + 1) << 8; continue; }
-            *hold = s;
+    int at = 0, i, k, wrote = 0;
+    char s[8];
+    if (cursor >= 0) {
+        long n = mcp_json_str_copy(d, cursor, s, sizeof s);
+        if (n < 1) return 0;
+        for (i = 0; i < n; i++) {
+            if (s[i] < '0' || s[i] > '9') return 0;
+            at = at * 10 + (s[i] - '0');
         }
-        if (k < s->ntools) {
-            ++*cursor;
-            return &s->tools[k];
-        }
-        mcp_prov_unref(s);
-        *hold = NULL;
-        *cursor = (i + 1) << 8;
+        if (at >> 8 >= h->count) return 0;
     }
+    if (w->err) return 1;
+    if (w->cap - w->len < TAIL) {       /* the server's own tools filled the page */
+        sprintf(more, "%d", at);
+        return 1;
+    }
+    w->cap -= TAIL;
+    k = at & 255;
+    for (i = at >> 8; i < h->count && !more[0] && !w->err; i++, k = 0) {
+        mcp_session *q = h->sessions[i];
+        if (!mcp_prov_ref(q)) continue;
+        for (; k < q->ntools && !w->err; k++) {
+            mcp_writer before = *w;
+            mcp_server_list_tool(w, &q->tools[k]);
+            if (w->err && (wrote || cursor < 0)) {
+                *w = before;
+                sprintf(more, "%d", i << 8 | k);
+                break;
+            }
+            if (w->len != before.len) wrote = 1;
+        }
+        mcp_prov_unref(q);
+    }
+    w->cap += TAIL;
+    return 1;
 }
 
 static void drop(void *ctx, void *hold)
@@ -75,18 +97,26 @@ void mcp_host_init(mcp_host *h, mcp_server *server, mcp_session **sessions, int 
         sessions[i]->state = MCP_P_UNUSED;
         sessions[i]->charged = sessions[i]->unproven = 0;
     }
+    h->page = 0;
     h->assign = NULL;
     h->assign_ctx = NULL;
     h->server = server;
     h->sessions = sessions;
     h->count = count;
     h->dir.find = find;
-    h->dir.next = next;
+    h->dir.list = list;
     h->dir.drop = drop;
     h->dir.defer = defer;
     h->dir.complete = complete;
     h->dir.ctx = h;
     server->dir = &h->dir;
+}
+
+/* At most this many bytes in a list. */
+static size_t listed(const mcp_tool *t)
+{
+    size_t n = strlen(t->name) + strlen(t->description) + (t->title ? strlen(t->title) : 0);
+    return n * 6 + strlen(t->input_schema) + 128;
 }
 
 const char *mcp_host_open(mcp_host *h, mcp_session *s, const void *evidence)
@@ -102,6 +132,7 @@ const char *mcp_host_open(mcp_host *h, mcp_session *s, const void *evidence)
         const char *why = mcp_tool_check(&s->tools[k]);
         if (why) return why;
         if (s->tools[k].fn) return "a session tool has no callback";
+        if (h->page && listed(&s->tools[k]) > h->page) return "a tool does not fit a page of the list";
         for (j = 0; j < k; j++)
             if (!strcmp(s->tools[j].name, s->tools[k].name)) return "duplicate tool name";
         for (j = 0; j < h->server->tool_count; j++)

@@ -6,13 +6,23 @@ out=$1; mkdir -p "$out"; out=$(realpath "$out")
 cd "$(dirname "$0")/.."
 : "${AROS_CC:?}" "${AROS_SDK:?}"
 cc="$AROS_CC --sysroot=$AROS_SDK -I$AROS_SDK/include -L$AROS_SDK/lib -std=gnu99 -O2 -Wall -Wno-pointer-sign -Wno-volatile-register-var -fno-common ${AROS_CFLAGS:-}"
-core=$(ls src/core/*.c)
+# An archive, so that a program gets only the parts it uses: one with plain callbacks gets
+# nothing of sessions, accounts and quarantine.
+obj=$out/obj; rm -rf "$obj"; mkdir -p "$obj"
+for f in src/core/*.c; do $cc -c -o "$obj/$(basename "$f" .c).o" "$f"; done
+${AROS_CC%gcc}ar rcs "$obj/libmcp.a" "$obj"/*.o
+core=$obj/libmcp.a
 $cc -o "$out/mcpserver" src/app/mcpserver.c src/app/mcp_publish.c src/net/mcp_loop.c src/net/plat_aros.c $core
 $cc -o "$out/mcpcall" src/app/mcpcall.c src/net/mcp_call.c src/net/plat_aros.c $core
 $cc -o "$out/mcpdiscover" src/app/mcpdiscover.c
 $cc -o "$out/mcpcamd" tests/poc/camd/mcpcamd.c src/net/mcp_loop.c src/net/plat_aros.c $core
+$cc -o "$out/memhog" tests/aros/memhog.c
 $cc -o "$out/holdmidi" tests/aros/holdmidi.c
 $cc -o "$out/modhost" tests/aros/modhost.c src/net/mcp_loop.c src/net/plat_aros.c $core
 $cc -fno-tree-loop-distribute-patterns -nostartfiles -nostdlib -o "$out/modasync" tests/aros/modasync.c
 $cc -o "$out/provtest" tests/aros/provtest.c src/net/mcp_loop.c src/net/plat_aros.c $core
+$cc -o "$out/twoprov" tests/poc/providers/twoprov.c src/net/mcp_loop.c src/net/plat_aros.c $core
+$cc -o "$out/rexxhost" tests/poc/providers/rexxhost.c
+$cc -o "$out/sendmidi" tests/poc/providers/sendmidi.c
+rm -rf "$obj"
 ls -l "$out"

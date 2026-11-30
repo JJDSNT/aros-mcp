@@ -21,7 +21,8 @@ provider in another process.
 ## Architecture
 
 ADR 011 is **adopted**: [adr-011.md](../docs/adr-011.md). No ABI; models A, C and D open.
-Two stages of the refactor done: [function and cost](research/2026-11-30-provider-cost.md).
+Four stages of the refactor done: [function and cost](research/2026-11-30-provider-cost.md);
+what was learned, apart from MCP: [principles](../docs/operation-lifecycle.md).
 
 ## Issues
 
@@ -63,10 +64,10 @@ Two stages of the refactor done: [function and cost](research/2026-11-30-provide
 
 ## Next
 
-1. ISSUE-0017: trim the plain path, one-worker fairness, review whether A, C and D have had
-   the trial ADR 011 asks for.
+1. ISSUE-0017: what is left is real hardware, injected allocation failures, list cursors in the
+   client; then its review, and whether the trial ADR 011 asks for is complete.
 2. ISSUE-0016: the other native mechanisms, without deciding registration or activation.
 3. Beside it: TLS in the client (0013), DNS-SD gaps (0014), MRTR (0011).
 
 AROS-wide findings live in aros-matter (ISSUE-0010 application.library, 0011
-entropy.resource, 0012 TCP keys, 0013 TIME_WAIT) and do not gate this project.
+entropy.resource, 0012 TCP keys, 0013 TIME_WAIT, two causes confirmed) and do not gate this project.

@@ -238,8 +238,90 @@ static void *provider(void *v)
 }
 #endif
 
+static int wakes;
+static void count_wake(void *v) { (void)v; wakes++; }
+/* A provider that waits for something must learn that nobody waits for it any more. */
+static void told(void)
+{
+    static st s;
+    mcp_pcall *c;
+    mcp_req *r;
+    uint64_t ser;
+    int how, i;
+    for (how = 0; how < 6; how++) {
+        memset(&s, 0, sizeof s);
+        static const mcp_pool_ops none = { nop, nop, nop, nop, NULL };
+        mcp_pool_init(&s.p, &none, s.r, NR);
+        s.led.total = s.led.max_quarantined = s.ac.max = s.ac.max_quarantined = 1000; s.led.count = 1; s.led.accounts = &s.ac;
+        s.s.ledger = &s.led; s.s.block = 100; s.s.calls = s.c; s.s.ncalls = NC; s.s.max_quarantine = 9; s.s.max_failures = 9; s.s.wake = count_wake;
+        for (i = 0; i < NC; i++) s.c[i].cap = 10;
+        CHECK(mcp_prov_open(&s.s, &s.p) == NULL);
+        r = mcp_pool_create(&s.p);
+        mcp_req_submit(r); CHECK(mcp_pool_take(&s.p) == r);
+        c = mcp_prov_reserve(&s.s);
+        wakes = 0;
+        CHECK(mcp_prov_post(c, r) && wakes == 1);
+        if (how == 5) { mcp_req_cancel(r, MCP_O_CANCELLED); CHECK(wakes == 1); continue; }     /* not taken: nothing to tell */
+        CHECK(mcp_prov_take(&s.s, s.s.gen) == c);
+        ser = c->serial;
+        CHECK(mcp_prov_wanted(c, ser) && !mcp_prov_wanted(c, ser - 1) && !mcp_prov_wanted(c, ser + 1));
+        wakes = 0;
+        if (how == 0) mcp_req_cancel(r, MCP_O_CANCELLED);
+        if (how == 1) mcp_req_cancel(r, MCP_O_TIMEOUT);
+        if (how == 2) mcp_pool_stop(&s.p);
+        if (how == 3) { mcp_prov_close(&s.s, s.s.gen); CHECK(wakes == 0 && mcp_prov_wanted(c, ser)); mcp_req_cancel(r, MCP_O_CANCELLED); }
+        if (how == 4) { mcp_prov_gone(&s.s, 0); CHECK(wakes == 0); }    /* whom to wake is unknown */
+        else CHECK(wakes == 1);
+        CHECK(!mcp_prov_wanted(c, ser));
+        CHECK(mcp_req_cancel(r, MCP_O_TIMEOUT) == 0 && (how == 4 || wakes == 1));   /* once */
+        CHECK(mcp_prov_answer(c, ser, 1, 0) == 0 && s.s.lent == 0 && !mcp_prov_wanted(c, ser));
+        if (how == 4) {                                         /* nor later, by the end of another request */
+            mcp_req_release(r);
+            r = mcp_pool_create(&s.p);
+            CHECK(mcp_req_cancel(r, MCP_O_CANCELLED) && wakes == 0);
+        }
+        if (how > 1) continue;
+        mcp_req_release(r);                                     /* and the next time too */
+        r = mcp_pool_create(&s.p);
+        mcp_req_submit(r); CHECK(mcp_pool_take(&s.p) == r);
+        c = mcp_prov_reserve(&s.s); mcp_prov_post(c, r); mcp_prov_take(&s.s, s.s.gen);
+        wakes = 0;
+        CHECK(mcp_req_cancel(r, MCP_O_CANCELLED) && wakes == 1);
+    }
+}
+
+/* One worker. A deferred call waited for its turn when it was dispatched: its answer does
+ * not wait for the queue again. And answers cannot keep the rest out for good, because
+ * each needs a dispatch, which is in the queue with the rest. */
+static void turns(void)
+{
+    static const mcp_pool_ops none = { nop, nop, nop, nop, NULL };
+    static st s;
+    static mcp_req four[4];
+    mcp_req *d[2], *a, *b;
+    mcp_pcall *c[2];
+    int i;
+    memset(&s, 0, sizeof s);
+    mcp_pool_init(&s.p, &none, four, 4);
+    s.led.total = s.led.max_quarantined = s.ac.max = s.ac.max_quarantined = 1000; s.led.count = 1; s.led.accounts = &s.ac;
+    s.s.ledger = &s.led; s.s.block = 100; s.s.calls = s.c; s.s.ncalls = NC; s.s.max_quarantine = 9; s.s.max_failures = 9; s.s.wake = nop;
+    for (i = 0; i < NC; i++) s.c[i].cap = 10;
+    CHECK(mcp_prov_open(&s.s, &s.p) == NULL);
+    for (i = 0; i < 2; i++) { d[i] = mcp_pool_create(&s.p); mcp_req_submit(d[i]); CHECK(mcp_pool_take(&s.p) == d[i]); c[i] = mcp_prov_reserve(&s.s); mcp_prov_post(c[i], d[i]); mcp_prov_take(&s.s, s.s.gen); }
+    a = mcp_pool_create(&s.p); mcp_req_submit(a);
+    b = mcp_pool_create(&s.p); mcp_req_submit(b);
+    mcp_prov_answer(c[0], c[0]->serial, 1, 0);
+    CHECK(mcp_pool_take(&s.p) == d[0]);
+    CHECK(mcp_pool_take(&s.p) == a);
+    mcp_prov_answer(c[1], c[1]->serial, 1, 0);
+    CHECK(mcp_pool_take(&s.p) == d[1] && mcp_pool_take(&s.p) == b && mcp_pool_take(&s.p) == NULL);
+    CHECK(s.p.head < 0 && s.p.tail < 0);
+}
+
 int main(void)
 {
+    told();
+    turns();
     static const mcp_pool_ops ops = { nop, nop, nop, nop, NULL };
     st s;
     int i;

@@ -2,6 +2,7 @@
  * authorization, argument checks, result, errors, limits and the one conclusion. */
 #include "../../src/core/mcp_host.h"
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 static long checks, fails;
 #define CHECK(x) do { checks++; if (!(x)) { fails++; printf("FAIL %d %s: %.*s / %.*s\n", __LINE__, #x, (int)on[0], out[0], (int)on[1], out[1]); } } while (0)
@@ -93,6 +94,122 @@ static void both(const char *body, int *st)
 }
 
 #define BODY "{\"jsonrpc\":\"2.0\",\"id\":\"k\\\"1\",\"method\":\"%s\",\"params\":{\"_meta\":{\"io.modelcontextprotocol/protocolVersion\":\"2026-07-28\",\"io.modelcontextprotocol/clientCapabilities\":{}}%s}}"
+/* Many tools of many sessions: the list goes in pages, all of it, each once, and a page
+ * that fails for some is not possible. */
+#define PS 5
+#define PT 20
+static int memmem_(const char *b, size_t n, const char *w)
+{
+    size_t i, k = strlen(w);
+    for (i = 0; i + k <= n; i++) if (!memcmp(b + i, w, k)) return 1;
+    return 0;
+}
+
+static void pages(void)
+{
+    static const mcp_pool_ops ops = { nop, nop, nop, nop, NULL };
+    static mcp_session q[PS];
+    static mcp_session *qs[PS];
+    static mcp_pcall qc[PS];
+    static char qb[PS][16], nm[PS][PT][8], o[4096], big[3000], full[4200];
+    static mcp_tool qt[PS][PT], *own[1], one;
+    static mcp_node qn[PS][PT][8], on_[8];
+    static mcp_node ln[2000];
+    static mcp_account a2[1];
+    mcp_ledger l2 = { 100000, 100000, 0, 0, a2, 1 };
+    mcp_host h;
+    mcp_server s;
+    size_t cap, n;
+    int i, k, page, seen[PS * PT + 1];
+    char body[700], cur[40];
+    mcp_tool hello = { "own", NULL, "d", "{\"type\":\"object\"}", on_, 8, 1, 1, plain, NULL, { 0, 0, 0 } };
+    static const char *const bad[] = { "\"\"", "\"x\"", "\"-1\"", "\"1280\"", "\"9999999999\"", "1", "null", "\"1 \"", "{}" };
+    a2[0].max = a2[0].max_quarantined = 100000;
+    one = hello;
+    for (cap = 1400; cap <= 4096; cap += 173) {
+        memset(&s, 0, sizeof s);
+        memset(q, 0, sizeof q);
+        a2[0].used = 0; l2.used = 0;
+        s.name = "p"; s.version = "0"; s.nodes = nodes[0]; s.node_cap = 256; s.tools = own; s.tool_cap = 1;
+        CHECK(mcp_server_add_tool(&s, &one) == NULL);
+        /* its own tool may leave no room for any other on the first page */
+        memset(full, 'z', sizeof full);
+        for (k = (int)cap; ; k--) {
+            full[k] = 0;
+            one.description = full;
+            if (!((cap / 173) & 1)) one.description = "d";
+            if (mcp_server_fits(&s, o, cap)) break;
+        }
+        mcp_pool_init(&pool, &ops, reqs, 2);
+        for (i = 0; i < PS; i++) {
+            qs[i] = &q[i];
+            qc[i].buf = qb[i]; qc[i].cap = 16;
+            q[i].calls = &qc[i]; q[i].ncalls = 1; q[i].max_quarantine = q[i].max_failures = 1; q[i].tools = qt[i]; q[i].ntools = PT; q[i].wake = nop; q[i].ledger = &l2; q[i].block = 100;
+            for (k = 0; k < PT; k++) {
+                mcp_tool t = { nm[i][k], NULL, "d", "{\"type\":\"object\"}", qn[i][k], 8, 1, (i * 7 + k) % 9 != 0, NULL, NULL, { 0, 0, 0 } };
+                sprintf(nm[i][k], "t%d_%d", i, k);
+                qt[i][k] = t;
+            }
+        }
+        mcp_host_init(&h, &s, qs, PS, &pool);
+        h.page = cap - MCP_LIST_HEAD;
+        for (i = 0; i < PS; i++) if (i != 2) CHECK(mcp_host_open(&h, qs[i], NULL) == NULL);
+        memset(seen, 0, sizeof seen);
+        cur[0] = 0;
+        /* with the longest id, in a buffer of exactly that size, there may be no room at all */
+        for (k = 1; k < 255; k += 11) {
+            char *tight = malloc(cap);
+            char id[255], lb[900];
+            memset(id, 'i', sizeof id); id[k] = 0;
+            sprintf(lb, "{\"jsonrpc\":\"2.0\",\"id\":\"%s\",\"method\":\"tools/list\",\"params\":{\"_meta\":{\"io.modelcontextprotocol/protocolVersion\":\"2026-07-28\",\"io.modelcontextprotocol/clientCapabilities\":{}}}}", id);
+            CHECK(mcp_server_handle(&s, NULL, NULL, lb, strlen(lb), tight, cap, &n) == 200 && n <= cap);
+            CHECK(memmem_(tight, n, "nextCursor"));
+            free(tight);
+        }
+        for (page = 0; page < 200; page++) {
+            mcp_doc d;
+            int res, arr, e, m;
+            sprintf(body, BODY, "tools/list", cur);
+            CHECK(mcp_server_handle(&s, NULL, NULL, body, strlen(body), o, cap, &n) == 200);
+            CHECK(n <= cap && mcp_json_parse(o, n, ln, 2000, &d) >= 0);
+            res = mcp_json_get(&d, 0, "result");
+            CHECK(res >= 0);
+            if (res < 0) break;
+            arr = mcp_json_get(&d, res, "tools");
+            for (e = arr + 1, m = 0; arr >= 0 && e < d.nodes[arr].end; e = d.nodes[e].end, m++) {
+                char name[16];
+                long z = mcp_json_str_copy(&d, mcp_json_get(&d, e, "name"), name, 15);
+                name[z > 0 ? z : 0] = 0;
+                if (!strcmp(name, "own")) seen[PS * PT]++;
+                else if (sscanf(name, "t%d_%d", &i, &k) == 2) seen[i * PT + k]++;
+            }
+            CHECK(m > 0);
+            e = mcp_json_get(&d, res, "nextCursor");
+            if (e < 0) break;
+            strcpy(cur, ",\"cursor\":\"");
+            k = (int)mcp_json_str_copy(&d, e, cur + 11, 16);
+            strcpy(cur + 11 + k, "\"");
+        }
+        CHECK(page > 0 && page < 200);
+        for (i = 0; i < PS; i++) for (k = 0; k < PT; k++) CHECK(seen[i * PT + k] == (i != 2 && (i * 7 + k) % 9 != 0));
+        CHECK(seen[PS * PT] == 1);
+        for (i = 0; i < PS; i++) CHECK(q[i].refs == 0);
+        for (i = 0; i < (int)(sizeof bad / sizeof *bad); i++) {
+            char arg[40];
+            sprintf(arg, ",\"cursor\":%s", bad[i]);
+            sprintf(body, BODY, "tools/list", arg);
+            CHECK(mcp_server_handle(&s, NULL, NULL, body, strlen(body), o, cap, &n) == 200 && strstr(o, "-32602"));
+        }
+        /* one that would not fit a page alone is refused when it comes */
+        memset(big, 'x', sizeof big - 1);
+        big[cap / 6] = 0;
+        qt[2][3].description = big;
+        CHECK(mcp_host_open(&h, qs[2], NULL) != NULL);
+        qt[2][3].description = "d";
+        CHECK(mcp_host_open(&h, qs[2], NULL) == NULL);
+    }
+}
+
 int main(void)
 {
     static const mcp_pool_ops ops = { nop, nop, nop, nop, NULL };
@@ -100,6 +217,8 @@ int main(void)
     char body[1024], p[512];
     int k, st[2];
     size_t a;
+    pages();
+    memset(&sess, 0, sizeof sess);
     mcp_pool_init(&pool, &ops, reqs, 2);
     for (k = 0; k <= N; k++) {
         mcp_tool t = { k < N ? names[k] : "hidden", NULL, "d", SCHEMA, sn[0][k], 32, 1, k < N, plain, &kinds[k], { 0, 0, 0 } };

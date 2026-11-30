@@ -13,6 +13,8 @@ void mcp_pool_init(mcp_pool *p, const mcp_pool_ops *ops, mcp_req *reqs, int coun
     p->sync = p->max_sync = 0;
     p->live = p->stopping = 0;
     p->detach = NULL;
+    p->told = NULL;
+    p->nudge = NULL;
     for (i = 0; i < count; i++) {
         reqs[i].pool = p;
         reqs[i].state = MCP_R_FREE;
@@ -104,6 +106,7 @@ int mcp_req_cancel(mcp_req *r, int outcome)
     won = live(r);
     if (won) mcp_req_end(r, outcome);   /* if queued it stays linked; take() drops it */
     UNLOCK(p);
+    if (won && p->nudge) p->told(p);
     return won;
 }
 
@@ -234,6 +237,7 @@ void mcp_pool_stop(mcp_pool *p)
     }
     unpark(p);
     UNLOCK(p);
+    if (p->nudge) p->told(p);
     p->ops.wake_workers(p->ops.ctx);
     p->ops.wake_owner(p->ops.ctx);
 }

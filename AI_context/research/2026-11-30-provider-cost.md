@@ -156,3 +156,119 @@ patience, so the bytes are what protects.
 The models stay open. The same session contract served a task (C) and a module (D), and the
 plain tool is the same in a program, a module and a separate server (A). Whether that is
 the trial ADR 011 asks for is for its review to say.
+
+# Fourth stage: lifecycle, real providers, one worker, memory, load
+
+## Recovery and identity
+
+The review asked that a success should not settle other operations' responsibilities. Two
+places did: an answer in time reset the failures of the session although other calls were
+out, and a *late* return erased them. Now: one answer takes one failure off, never below
+what is still out; a late return gives memory back and, when nothing is out, leaves one
+chance; strikes of an account never go below what its ended sessions still have out.
+Serials and generations are 64 bits. Ledger model: 3937170 states, 466597928 checks, the same
+nine configurations. Checked apart: duplicates before and after consumption, a slot posted
+again and not taken, a former generation, an ended-declared provider that answers, serials
+equal in the low 32 bits.
+
+**Progress of a healthy unknown in a shared account.** Demonstrated: while it is in and has
+nothing out, it is served, whatever others did. Demonstrated *not* to hold: that it finds
+room; the test has it refused for as long as the others stay, and admitted once the
+endpoint gives it an account. No more can be had without trusting identities.
+
+## Real providers: `tests/poc/providers`
+
+Hosted x86_64, and emulated m68k (68030, MIDI drivers removed, see below): same results.
+
+| Case | Result |
+|---|---|
+| CAMD clusters, 107 of them | paged by 8 |
+| note sent while a call waits | `note 60 velocity 64` |
+| client times out on a call that waits 600 s | provider told, gave it back, next call served |
+| ARexx command, return code 10, command not described | result, error, refused before the provider |
+| command answered after the deadline | effect unknown; memory came back; next call served |
+| two commands kept | refused from then on; **CAMD served meanwhile**; served again once they came back |
+| endpoint stopped with a command kept | provider could not end, the program stayed and said so; ended when released |
+| application gone without replying | the program stays for good; a second one runs beside it |
+| AROSTCP's own port | `QUERY HOSTNAME` answered, bad variable error 5, `KILL` not described: refused |
+
+What they changed: **a provider could not learn that its call was cancelled.** `wake()` now
+comes after that too, outside the lock, and `mcp_prov_wanted()` says so. Targeted test,
+eight mutants. What they showed and was not changed:
+
+- The provider does not know the deadline of a call, so one that waits cannot answer "nothing
+  yet" in time by itself; here the client's argument bounds it.
+- A read-only wait that times out reports its effect unknown.
+- A program cannot leave while an ARexx message is out. That is right, and it is a cost: code
+  and memory stay. For an endpoint meant to be restarted, such a provider belongs in a
+  program of its own (not decided here).
+
+Semantic generality, as far as two small providers show it: no special case for either in the
+contract, the one addition serves both. **Not shown:** a module (D) or a separate server (A)
+of these domains; sound or bulk data; application.library or MIDI-CI.
+
+In the m68k image used (`aros-build-hist-m68k`), opening `camd.library` crashes with
+`applemidi` or with `networkmidi2` in DEVS:Midi, each alone, also with a program that uses
+nothing of ours (`holdmidi`). Cause not looked for.
+
+## One worker
+
+`tests/bench/load.py`, host, 3 clients of a 200 ms plain tool, median:
+
+| workers | list | deferred, before | deferred, now | plain |
+|---|---|---|---|---|
+| 1 | 400 to 600 ms | 1008 ms | 801 ms | 600 ms |
+| 2 | 2 ms | 3 ms | 2 ms | 600 ms |
+
+A deferred call queued twice, for its dispatch and for its answer. Answers now go first; what
+is left above the plain tool is the one running then (200 ms). With one worker that is the
+bound and no policy removes it; two workers, one for plain tools, do. The small profile
+keeps one worker: a server with slow plain tools should not use it, or should defer them.
+
+## Many providers
+
+Host, 2 workers: 1 to 128 sessions, list 1.4 to 2.0 ms, call 1.5 to 1.8 ms (noise), 64 with 24
+hung the same; opening 128 took 2 ms. Found: **the list was refused whole (500) once it did
+not fit**, so one provider could blind all. It now goes in pages, and a tool that would not
+fit a page alone is refused when it comes. `mcpcall` and the client do not follow cursors
+yet. The first version of this wrote past the buffer when the server's own tools filled the
+page and the id was long; found through a surviving mutant, reproduced with ASan, fixed.
+
+## Memory pressure
+
+`memhog`, with a host calling every 0.25 s over the tap.
+
+| Left | x86_64 hosted | m68k emulated |
+|---|---|---|
+| about 700 KB | all served | all served |
+| about 120 KB (largest 7 to 14 KB) | reset by the stack, none reached the server; served again after | not inside the window of the calls |
+| start of another server at 700 KB | "no memory", clean | the same |
+
+The server allocates nothing after it starts (by construction; `memory before/after` at exit
+and 0 bytes a round in provtest are consistent with it). Allocation failing inside
+plat_init, DNS-SD or a process start under pressure was not injected.
+
+## m68k text (-m68000 -Os)
+
+| | before ADR 011 | third stage | now |
+|---|---|---|---|
+| pool | 1112 | 1786 | 1832 |
+| server | 6509 | 7858 | 7911 |
+| loop | 2682 | 3744 | 3744 |
+| plain path in all, with json, schema, http | 22360 | 25451 | 25550 |
+| prov, host (only where used) | 0 | 2951, 1541 | 3439, 1947 |
+
+- `mcpserver` linked all of it: the build named every object. From an archive: text 52132 to
+  **40284** bytes, and no symbol of providers in it.
+- `--gc-sections`: the AROS link has no entry symbol; refused by the linker. `-flto`: larger.
+  `-m68020`: 340 bytes less.
+- What is left (3190 bytes): turns (about 350), effects in errors (about 260), completion of
+  deferred calls (216, could move to a file of its own), profiles in the loop (about 1060).
+  Judged worth it: 8% of a 40 KB program, for limits and fairness it uses itself.
+
+## Verification of this stage
+
+`make test`, sanitizers, `make check-plain`; wire 64 checks under ASan and TSan; provtest hosted,
+8 rounds twice, balance 4096 once and then 0; hosted wire 37 checks; mutants: 179 of 179 killed, all
+files, on this code.
+Not repeated: conformance tool, m68k latencies.

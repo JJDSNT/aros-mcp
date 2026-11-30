@@ -110,6 +110,11 @@ static void detach(mcp_req *r)
         quarantine(s, c, 1);
         if (r->outcome == MCP_O_TIMEOUT) s->failures++;
         health(s);
+        if (!s->nudged && (s->state == MCP_P_OPEN || s->state == MCP_P_CLOSING)) {
+            s->nudged = 1;
+            s->link = s->pool->nudge;
+            s->pool->nudge = s;
+        }
         r->effect = MCP_E_UNKNOWN;
         break;
     case MCP_K_ANSWERED:
@@ -118,6 +123,27 @@ static void detach(mcp_req *r)
         break;
     }
     settle(s);
+}
+
+/* Not locked: the session blocks are the endpoint's and stay; wake() only signals. */
+static void told(mcp_pool *p)
+{
+    for (;;) {
+        mcp_session *s;
+        void (*wake)(void *) = NULL;
+        void *ctx = NULL;
+        LOCK(p);
+        s = p->nudge;
+        if (s) {
+            p->nudge = s->link;
+            s->nudged = 0;
+            wake = s->wake;
+            ctx = s->wake_ctx;
+        }
+        UNLOCK(p);
+        if (!s) return;
+        wake(ctx);
+    }
 }
 
 const char *mcp_prov_open(mcp_session *s, mcp_pool *pool)
@@ -143,6 +169,7 @@ const char *mcp_prov_open(mcp_session *s, mcp_pool *pool)
         s->ledger->used += s->block;
         s->gen++;
         pool->detach = detach;
+        pool->told = told;
         s->state = MCP_P_OPEN;
     }
     UNLOCK(pool);
@@ -245,6 +272,26 @@ int mcp_prov_over(mcp_session *s, uint64_t gen)
     return o;
 }
 
+int mcp_prov_wanted(mcp_pcall *c, uint64_t serial)
+{
+    mcp_pool *p = c->s->pool;
+    int w;
+    LOCK(p);
+    w = c->serial == serial && c->state == MCP_K_TAKEN;
+    UNLOCK(p);
+    return w;
+}
+
+/* Locked. First in the queue, with the call's reference: it waited for a worker when it
+ * was dispatched, and only its answer is left to write. */
+static void answered(mcp_pool *p, mcp_req *r)
+{
+    r->state = MCP_R_QUEUED;
+    r->next = p->head;
+    p->head = (int)(r - p->reqs);
+    if (p->tail < 0) p->tail = p->head;
+}
+
 /* A call that is out keeps its block, so c cannot have been given to anybody else. */
 int mcp_prov_answer(mcp_pcall *c, uint64_t serial, size_t len, int is_error)
 {
@@ -265,7 +312,7 @@ int mcp_prov_answer(mcp_pcall *c, uint64_t serial, size_t len, int is_error)
         if (s->failures > s->quarantined) s->failures--;
         if (acct(s)->strikes > acct(s)->owed) acct(s)->strikes--;
         health(s);
-        mcp_pool_enqueue(c->req);       /* with the call's reference */
+        answered(p, c->req);
         delivered = 1;
     } else if (c->state == MCP_K_DETACHED) {
         s->lent--;

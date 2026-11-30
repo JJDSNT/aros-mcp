@@ -48,7 +48,9 @@ struct mcp_server;
  * which then links none of it. hold keeps what was found until drop(). */
 typedef struct {
     const mcp_tool *(*find)(void *ctx, const mcp_doc *d, int name, void **hold);
-    const mcp_tool *(*next)(void *ctx, int *cursor, void **hold);
+    /* Writes one page of tools from the cursor (node -1: the first page). more: the next
+     * cursor, or empty. 0: not a cursor. */
+    int (*list)(void *ctx, const mcp_doc *d, int cursor, mcp_writer *w, char more[16]);
     void (*drop)(void *ctx, void *hold);
     /* 1: deferred, the caller must not touch the request again */
     int (*defer)(void *ctx, void *hold, const mcp_tool *t, mcp_span args, void *req);
@@ -70,6 +72,9 @@ typedef struct mcp_server {
 /* NULL on success, else a static reason. */
 const char *mcp_tool_check(mcp_tool *t);        /* parses the schema into t */
 const char *mcp_server_add_tool(mcp_server *s, mcp_tool *t);
+
+/* For mcp_host.c: the entry of t in a list. */
+void mcp_server_list_tool(mcp_writer *w, const mcp_tool *t);
 
 /* Mirrored transport headers; p == NULL when absent. */
 typedef struct { mcp_span version, method, name; } mcp_meta;

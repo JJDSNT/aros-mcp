@@ -90,7 +90,7 @@ never a reason to trust it.
 | Provide | server over Streamable HTTP, several endpoints in one program, tools | resources, prompts, change notifications |
 | Consume | native client, checked against an official test tool | multi round-trip requests, TLS |
 | Discover | publish, browse and follow changes over DNS-SD | secure endpoints, several interfaces |
-| Providers | plain callbacks, another task, loaded module with deferred answers | one contract proven for all models, registration and activation |
+| Providers | plain callbacks, another task, loaded module with deferred answers; small CAMD and ARexx providers | one contract proven for all models, registration and activation |
 | Trust | per-tool exposure, bounded resources, strict input checking | TLS, authentication, policy by declared effects |
 | Form | programs and internal code | shared `mcp.library`, application SDK, system provider |
 
@@ -99,7 +99,7 @@ Evidence, limits and open work are in [AI_context](AI_context/current_state.md).
 ## Documentation
 
 - [Decisions](docs/decisions.md) and [ADR 011](docs/adr-011.md): provider, endpoint, transport
-- [Provider model](docs/provider-model.md) and [exercises](docs/provider-exercises.md)
+- [Provider model](docs/provider-model.md), [exercises](docs/provider-exercises.md), [lifecycle principles](docs/operation-lifecycle.md)
 - [Architecture](docs/architecture.md), [native library](docs/mcp-library.md), [system integration](docs/system-mcp.md)
 - [Discovery](docs/discovery.md), [security](docs/security.md), [portability](docs/portability.md)
 - [Use cases](docs/use-cases.md), [validation](docs/validation.md), [research](docs/research.md), [roadmap](docs/roadmap.md)

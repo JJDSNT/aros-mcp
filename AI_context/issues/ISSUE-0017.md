@@ -36,9 +36,17 @@ marks, in a module that plain programs do not link. Models A, C and D stay open;
 - [x] accounts assigned by the endpoint, serial of each taking, explicit recovery, collective exhaustion
 - [x] plain programs link none of it (`make check-plain`)
 - [x] plain and deferred tools mean the same (parity test)
-- [ ] trim what a plain program pays (+3085 bytes of text on m68k since before ADR 011)
-- [ ] fairness where there is one worker
-- [ ] low-memory machine and real hardware
+- [x] resources, failures, quarantine and past apart; identity of an operation over its whole life
+- [x] CAMD and ARexx providers, small and real, one contract (hosted, m68k emulated)
+- [x] plain program: +3190 bytes examined and accepted; programs link from an archive (-11.8 KB)
+- [x] one worker: measured, deferred calls no longer queue twice; the bound that stays is stated
+- [x] many providers: 128; the list goes in pages
+- [x] memory pressure: 700 KB left, hosted and m68k emulated
+- [x] principles: [operation-lifecycle.md](../../docs/operation-lifecycle.md)
+- [ ] real hardware (68000, true low memory)
+- [ ] allocation failures injected at start
+- [ ] client follows list cursors
+- [ ] a deadline for the provider?
 
 # Success / failure criterion
 
@@ -55,3 +63,4 @@ marks, in a module that plain programs do not link. Models A, C and D stay open;
   claimed names; all unrecognised providers share one.
 - 2026-11-30: third stage: serial per taking, recovery policy, assignment by the endpoint without any
   registry (how evidence is gathered is left to ISSUE-0016).
+- 2026-11-30: fourth stage; evidence in the last part of the same note.

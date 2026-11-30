@@ -1,0 +1,18 @@
+; A client on the host calls without pause (lowmem_peer.py) while memory is taken away.
+Execute SYS:System/Network/AROSTCP/S/startnet
+Wait 8
+Run >SYS:out/srv.log C:mcpserver EXPOSE list_volumes SMALL LISTEN 0.0.0.0 HOST 192.168.166.2
+Wait 2
+Echo >SYS:out/go go
+Wait 4
+Run >SYS:out/hog1.log C:memhog 700 10
+Wait 2
+C:mcpserver >SYS:out/nostart.log PORT 8800
+Wait 10
+Run >SYS:out/hog2.log C:memhog 120 10
+Wait 12
+Run >SYS:out/hog3.log C:memhog 40 10
+Wait 12
+Status >ENV:pid COMMAND=C:mcpserver
+Break $pid C
+Wait 2

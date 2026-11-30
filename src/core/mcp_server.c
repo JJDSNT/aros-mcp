@@ -173,7 +173,7 @@ static int do_discover(call *c)
     return result_end(c, &w);
 }
 
-static void list_tool(mcp_writer *w, const mcp_tool *t)
+void mcp_server_list_tool(mcp_writer *w, const mcp_tool *t)
 {
     if (!t->exposed) return;
     mcp_w_obj(w);
@@ -198,22 +198,22 @@ static void list_tool(mcp_writer *w, const mcp_tool *t)
 static int do_list(call *c, int params)
 {
     mcp_writer w;
-    int i;
-    /* The whole list always fits one page, so no cursor was ever issued. */
-    if (mcp_json_get(&c->d, params, "cursor") >= 0)
-        return fail(c, 200, MCP_E_PARAMS, "Invalid cursor");
+    const mcp_dir *dir = c->s->dir;
+    char more[16];
+    int i, cursor = mcp_json_get(&c->d, params, "cursor");
+    more[0] = 0;
     result_begin(c, &w);
     mcp_w_key(&w, "tools");
     mcp_w_arr(&w);
-    for (i = 0; i < c->s->tool_count; i++) list_tool(&w, c->s->tools[i]);
-    if (c->s->dir) {
-        const mcp_dir *dir = c->s->dir;
-        const mcp_tool *t;
-        void *hold = NULL;
-        int cur = 0;
-        while ((t = dir->next(dir->ctx, &cur, &hold)) != NULL) list_tool(&w, t);
-    }
+    /* A server's own tools always fit the first page, so only a directory issues cursors. */
+    for (i = 0; cursor < 0 && i < c->s->tool_count; i++) mcp_server_list_tool(&w, c->s->tools[i]);
+    if (dir ? !dir->list(dir->ctx, &c->d, cursor, &w, more) : cursor >= 0)
+        return fail(c, 200, MCP_E_PARAMS, "Invalid cursor");
     mcp_w_arr_end(&w);
+    if (more[0]) {
+        mcp_w_key(&w, "nextCursor");
+        mcp_w_cstr(&w, more);
+    }
     cache_hints(&w);
     return result_end(c, &w);
 }
@@ -583,7 +583,7 @@ int mcp_server_fits(mcp_server *s, char *out, size_t cap)
     c.id.p = id;
     c.id.n = sizeof id;
     c.out = out;
-    c.cap = cap;
+    c.cap = cap - 32;                   /* a nextCursor */
     c.out_len = &n;
     return cap >= MCP_MIN_OUT && do_discover(&c) == 200 && do_list(&c, -1) == 200;
 }

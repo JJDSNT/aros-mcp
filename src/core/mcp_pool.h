@@ -44,6 +44,8 @@ struct mcp_pool {
     /* Locked: r, with a call and not running, just became terminal. NULL when
      * no provider module is in use. */
     void (*detach)(mcp_req *r);
+    void *nudge;                    /* sessions whose provider must hear of it */
+    void (*told)(mcp_pool *p);      /* and unlocked, after such: wakes them */
 };
 
 void mcp_pool_init(mcp_pool *p, const mcp_pool_ops *ops, mcp_req *reqs, int count);

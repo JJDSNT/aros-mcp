@@ -3,11 +3,16 @@
 #define MCP_HOST_H
 #include "mcp_prov.h"
 
+#define MCP_LIST_HEAD 1024              /* envelope, largest id, server name, end */
+
 typedef struct {
     mcp_server *server;             /* for its static names */
     mcp_session **sessions;         /* caller's table; entries set before use, fixed */
     int count;
     mcp_dir dir;
+    /* Bytes a tool may take in a list; 0: not checked. Below the loop's out less MCP_LIST_HEAD,
+     * so that any tool fits a page of its own and no provider can break the list for others. */
+    size_t page;
     /* The endpoint's policy: the account for a session about to open, from evidence the
      * endpoint gathered itself (how the provider came, its task, a user's choice...). NULL:
      * account 0, the unrecognised. Out of range: 0 too. s->account is not consulted. */

@@ -93,6 +93,8 @@ struct mcp_session {
     uint8_t state, refusing, dirty;
     uint8_t charged;                /* the block counts in the ledger */
     uint8_t unproven;               /* declared gone, may still call in */
+    uint8_t nudged;                 /* linked in pool->nudge */
+    mcp_session *link;
     uint64_t gen;                   /* of the session that uses the block */
     mcp_ledger *ledger;
     int account;
@@ -133,6 +135,9 @@ int mcp_prov_changed(mcp_session *s);       /* takes the change mark (R7) */
 /* Provider, from its own task. */
 mcp_pcall *mcp_prov_take(mcp_session *s, uint64_t gen);     /* NULL: nothing posted, or over */
 int mcp_prov_over(mcp_session *s, uint64_t gen);            /* the session is closing or gone */
+/* Is the answer still awaited? wake() comes when this may have become false, so a provider
+ * that waits for something can stop and give the call back. Giving it back is still due. */
+int mcp_prov_wanted(mcp_pcall *c, uint64_t serial);
 /* serial as it was when taken: anything else is not the answer that is due, and has no
  * effect. 0: nobody waited, or not due. */
 int mcp_prov_answer(mcp_pcall *c, uint64_t serial, size_t len, int is_error);

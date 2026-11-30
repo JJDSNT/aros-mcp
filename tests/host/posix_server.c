@@ -151,6 +151,7 @@ int main(int argc, char **argv)
     if (!err) err = mcp_loop_init(mem, mcp_loop_size(&prof), &prof, &cfg, &fx, &loop);
     if (err) { fprintf(stderr, "%s\n", err); return 1; }
     mcp_host_init(&host, &fx, sessions, 1, &loop->pool);
+    host.page = prof.out - MCP_LIST_HEAD;
     pthread_create(&pt, NULL, provider, NULL);
     if (!plat_init(&net)) { fprintf(stderr, "%s\n", err ? err : "plat"); return 1; }
     rc = mcp_loop_run(loop, &net, ready, NULL);
