@@ -1,0 +1,79 @@
+/* mcpcall IP PORT PATH METHOD [TOOL [ARGS-JSON]] - one MCP request; prints the
+ * result. Exit 0 result, 5 error answer, 10 transport or protocol failure. */
+#include "../net/mcp_call.h"
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+#ifdef __AROS__
+static const char version[] __attribute__((used)) = "\0$VER: mcpcall 0.1 (30.11.2026)";
+#endif
+
+static int parse_ip(const char *s, uint32_t *ip)
+{
+    unsigned a, b, c, d;
+    if (sscanf(s, "%u.%u.%u.%u", &a, &b, &c, &d) != 4 || a > 255 || b > 255 || c > 255 || d > 255) return 0;
+    *ip = (uint32_t)a << 24 | (uint32_t)b << 16 | (uint32_t)c << 8 | (uint32_t)d;
+    return 1;
+}
+
+int main(int argc, char **argv)
+{
+    static const char *why[] = { "ok", "cannot connect", "send failed", "timeout", "break", "connection closed",
+                                 "protocol error", "answer too large" };
+    static char req[8192], buf[65536];
+    static mcp_node nodes[2048], sn[2048];
+    static char sbuf_[65536];
+    char host[64];
+    mcp_peer peer = { "mcpcall", "0.1", host, NULL };
+    mcp_rx rx, lrx;
+    mcp_doc d, ld;
+    const mcp_doc *schema = NULL;
+    int node, snode = -1, rc, kind, tool_ok = 1;
+    const char *tool, *args;
+    size_t n;
+    uint32_t ip;
+    long timeout = 35000;
+
+    if (argc < 5 || !parse_ip(argv[1], &ip)) {
+        printf("usage: mcpcall IP PORT PATH METHOD [TOOL [ARGS]]\n");
+        return 20;
+    }
+    if (getenv("MCP_TIMEOUT")) timeout = atol(getenv("MCP_TIMEOUT"));
+    sprintf(host, "%.20s:%.5s", argv[1], argv[2]);
+    peer.path = argv[3];
+    tool = argc > 5 ? argv[5] : NULL;
+    args = argc > 6 ? argv[6] : NULL;
+    if (!plat_init()) { printf("no network\n"); return 20; }
+
+    if (tool) {
+        /* The schema says which parameters must be mirrored into headers. */
+        n = mcp_client_request(&peer, 1, "tools/list", NULL, NULL, NULL, -1, req, sizeof req);
+        mcp_rx_init(&lrx, 1, sbuf_, sizeof sbuf_, sn, 2048);
+        rc = mcp_call(ip, (uint16_t)atoi(argv[2]), req, n, &lrx, timeout);
+        if (rc == MCP_CALL_OK && mcp_rx_answer(&lrx, &ld, &node) == MCP_C_RESULT) {
+            int list = mcp_json_get(&ld, node, "tools"), t;
+            if (list >= 0 && ld.nodes[list].type == MCP_J_ARR)
+                for (t = list + 1; t < ld.nodes[list].end; t = ld.nodes[t].end)
+                    if (mcp_json_str_eq(&ld, mcp_json_get(&ld, t, "name"), tool, strlen(tool))) {
+                        tool_ok = mcp_client_tool_ok(&ld, t);
+                        schema = &ld;
+                        snode = mcp_json_get(&ld, t, "inputSchema");
+                    }
+        }
+        if (!tool_ok) { printf("tool definition rejected\n"); plat_done(); return 10; }
+    }
+    n = mcp_client_request(&peer, 2, argv[4], tool, args, schema, snode, req, sizeof req);
+    if (!n) { printf("bad arguments\n"); plat_done(); return 20; }
+    mcp_rx_init(&rx, 2, buf, sizeof buf, nodes, 2048);
+    rc = mcp_call(ip, (uint16_t)atoi(argv[2]), req, n, &rx, timeout);
+    plat_done();
+    if (rc != MCP_CALL_OK) { printf("FAILED: %s (HTTP %d)\n", why[rc], rx.status); return 10; }
+    kind = mcp_rx_answer(&rx, &d, &node);
+    if (kind == MCP_C_INVALID) { printf("FAILED: invalid answer (HTTP %d)\n", rx.status); return 10; }
+    {
+        mcp_span s = mcp_json_raw(&d, node);
+        printf("%s: %.*s\n", kind == MCP_C_RESULT ? "RESULT" : "ERROR", (int)s.n, s.p);
+    }
+    return kind == MCP_C_RESULT ? 0 : 5;
+}

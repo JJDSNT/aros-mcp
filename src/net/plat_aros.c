@@ -151,11 +151,29 @@ uint32_t plat_ms(void)
 
 void plat_sleep(int ms) { Delay(ms / 20 + 1); }
 
+static unsigned long tick_mask;
+static long (*tick_fn)(void *);
+static void *tick_arg;
+
+void plat_set_tick(unsigned long mask, long (*fn)(void *), void *arg)
+{
+    tick_mask = mask;
+    tick_fn = fn;
+    tick_arg = arg;
+}
+
+static long tick(long ms)
+{
+    long t = tick_fn ? tick_fn(tick_arg) : -1;
+    return t >= 0 && (ms < 0 || t < ms) ? t : ms;
+}
+
 int plat_select(int nfds, fd_set *r, fd_set *w, long ms)
 {
     struct timeval tv;
-    ULONG mask = wake_mask | SIGBREAKF_CTRL_C;
+    ULONG mask = wake_mask | SIGBREAKF_CTRL_C | tick_mask;
     LONG n;
+    ms = tick(ms);
     tv.tv_sec = ms / 1000;
     tv.tv_usec = (ms % 1000) * 1000;
     n = WaitSelect(nfds, r, w, NULL, ms < 0 ? NULL : &tv, &mask);

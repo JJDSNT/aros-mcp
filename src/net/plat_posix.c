@@ -84,11 +84,32 @@ uint32_t plat_ms(void)
 
 void plat_sleep(int ms) { usleep((useconds_t)ms * 1000); }
 
+static unsigned long tick_mask;
+static long (*tick_fn)(void *);
+static void *tick_arg;
+
+void plat_set_tick(unsigned long mask, long (*fn)(void *), void *arg)
+{
+    tick_mask = mask;
+    tick_fn = fn;
+    tick_arg = arg;
+}
+
+static long tick(long ms)
+{
+    long t = tick_fn ? tick_fn(tick_arg) : -1;
+    return t >= 0 && (ms < 0 || t < ms) ? t : ms;
+}
+
 int plat_select(int nfds, fd_set *r, fd_set *w, long ms)
 {
-    struct timeval tv = { ms / 1000, (ms % 1000) * 1000 };
+    struct timeval tv;
     char buf[64];
     int n, bits = 0;
+    (void)tick_mask;
+    ms = tick(ms);
+    tv.tv_sec = ms / 1000;
+    tv.tv_usec = (ms % 1000) * 1000;
     FD_SET(wake_fd[0], r);
     if (wake_fd[0] >= nfds) nfds = wake_fd[0] + 1;
     n = select(nfds, r, w, NULL, ms < 0 ? NULL : &tv);

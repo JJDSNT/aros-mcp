@@ -1,0 +1,186 @@
+#include "../../src/core/mcp_client.h"
+#include "../../src/core/mcp_http.h"
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+static int checks, failures;
+#define CHECK(x) do { checks++; if (!(x)) { failures++; printf("FAIL %d %s\n", __LINE__, #x); } } while (0)
+
+static mcp_node N[512];
+static mcp_doc D;
+static int node, st;
+static mcp_rx rx;
+
+/* Every split size must agree. Returns the answer kind, or -status of feed. */
+static int feed(const char *s, size_t cap, int eof)
+{
+    size_t n = strlen(s), step, first = 1;
+    int prev = 0, k = 0;
+    for (step = 1; step <= n; step += step < 8 ? 1 : 37) {
+        size_t i;
+        static char *buf;
+        free(buf);
+        buf = malloc(cap);
+        mcp_rx_init(&rx, 7, buf, cap, N, 512);
+        st = MCP_RX_MORE;
+        for (i = 0; i < n && st == MCP_RX_MORE; i += step) st = mcp_rx_feed(&rx, s + i, n - i < step ? n - i : step);
+        if (eof && st == MCP_RX_MORE) st = mcp_rx_feed(&rx, NULL, 0);
+        k = st == MCP_RX_DONE ? mcp_rx_answer(&rx, &D, &node) : -10 - st;
+        if (!first && k != prev) { CHECK(!"split-dependent"); }
+        first = 0;
+        prev = k;
+    }
+    return k;
+}
+
+#define OKR "{\"jsonrpc\":\"2.0\",\"id\":7,\"result\":{\"resultType\":\"complete\"}}"     /* 59 bytes */
+#define J "Content-Type: application/json\r\n"
+#define S "HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\n"
+#define H "HTTP/1.1 200 OK\r\n" J
+#define CLOSE(b) H "\r\n" b
+#define R(b) feed(CLOSE(b), 4096, 1)
+
+static void t_rx(void)
+{
+    char b[512];
+    sprintf(b, H "Content-Length: %d\r\n\r\n" OKR, (int)strlen(OKR));
+    CHECK(feed(b, 4096, 0) == MCP_C_RESULT);
+    b[strlen(b) - 1] = 0;
+    CHECK(feed(b, 4096, 1) == -10 - MCP_RX_BAD);
+    CHECK(R(OKR) == MCP_C_RESULT);
+    CHECK(feed("HTTP/1.1 100 Continue\r\n\r\n" CLOSE(OKR), 4096, 1) == MCP_C_RESULT);
+    sprintf(b, H "Transfer-Encoding: chunked\r\n\r\n5;x=y\r\n%.5s\r\n%x\r\n%s\r\n0\r\nT: x\r\n\r\n", OKR, (unsigned)strlen(OKR) - 5, OKR + 5);
+    CHECK(feed(b, 4096, 0) == MCP_C_RESULT);
+    CHECK(feed(H "Transfer-Encoding: chunked\r\n\r\n\r\n", 4096, 1) == -10 - MCP_RX_BAD);
+    CHECK(feed(H "Transfer-Encoding: chunked\r\n\r\nffffffffffffffff\r\n", 4096, 1) == -10 - MCP_RX_LIMIT);
+    CHECK(feed(H "Transfer-Encoding: chunked\r\nContent-Length: 1\r\n\r\n", 4096, 1) == -10 - MCP_RX_BAD);
+    CHECK(feed(H "Transfer-Encoding: gzip\r\n\r\n", 4096, 1) == -10 - MCP_RX_BAD);
+    CHECK(feed(H "Content-Length: 1\r\nContent-Length: 1\r\n\r\n", 4096, 1) == -10 - MCP_RX_BAD);
+    CHECK(feed(H "Content-Length: 99999999999999999999\r\n\r\n", 4096, 1) == -10 - MCP_RX_LIMIT);
+    CHECK(feed("HTTP/1.1 200 OK\r\nContent-Type: text/html\r\n\r\n" OKR, 4096, 1) == -10 - MCP_RX_BAD);
+    CHECK(feed("HTTP/1.1 200 OK\r\nContent-Type: application/jsonx\r\n\r\n" OKR, 4096, 1) == -10 - MCP_RX_BAD);
+    CHECK(feed("ICY 200 OK\r\n\r\n", 4096, 1) == -10 - MCP_RX_BAD);
+    CHECK(feed(CLOSE(OKR), 100, 1) == MCP_C_RESULT);
+    CHECK(feed(CLOSE(OKR), 58, 1) == -10 - MCP_RX_LIMIT);
+    CHECK(feed("HTTP/1.1 200 OK\r\nX: aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\r\n\r\n", 64, 1) == -10 - MCP_RX_LIMIT);
+    /* event streams */
+    CHECK(feed(S "\r\n: hi\n\nevent: message\ndata: " OKR "\n\n", 4096, 0) == MCP_C_RESULT);
+    CHECK(feed(S "\r\ndata:" OKR "\r\n\r\n", 4096, 0) == MCP_C_RESULT);
+    CHECK(feed(S "\r\ndata: {\"jsonrpc\":\"2.0\",\r\rdata: " OKR "\r\r", 4096, 0) == MCP_C_RESULT);
+    CHECK(feed(S "\r\ndata: {\"jsonrpc\":\"2.0\",\ndata: \"id\":7,\"result\":{}}\n\n", 4096, 0) == MCP_C_RESULT);
+    CHECK(feed(S "\r\ndata: {\"jsonrpc\":\"2.0\",\"method\":\"notifications/progress\",\"params\":{}}\n\n"
+               "data: {\"jsonrpc\":\"2.0\",\"id\":7,\"method\":\"x\"}\n\ndata: {\"jsonrpc\":\"2.0\",\"id\":8,\"result\":{}}\n\nid: 3\ndata: " OKR "\n\n", 4096, 0) == MCP_C_RESULT);
+    CHECK(feed(S "\r\ndata: " OKR "\n", 4096, 1) == -10 - MCP_RX_BAD);
+    CHECK(feed(S "\r\n: a very long comment that does not fit in the buffer at all, it is dropped as it comes, being a comment\n\ndata: " OKR "\n\n", 100, 1) == MCP_C_RESULT);
+    {
+        char c[512];
+        sprintf(c, S "Transfer-Encoding: chunked\r\n\r\n%x\r\ndata: " OKR "\n\n\r\n", (unsigned)strlen(OKR) + 8);
+        CHECK(feed(c, 4096, 0) == MCP_C_RESULT);
+    }
+    /* answers */
+    CHECK(R("{\"jsonrpc\":\"2.0\",\"id\":7,\"error\":{\"code\":-32601,\"message\":\"x\"}}") == MCP_C_ERROR);
+    CHECK(feed("HTTP/1.1 404 Not Found\r\n" J "\r\n{\"jsonrpc\":\"2.0\",\"error\":{\"code\":-1,\"message\":\"x\"}}", 4096, 1) == MCP_C_ERROR);
+    CHECK(R("{\"jsonrpc\":\"2.0\",\"id\":8,\"error\":{\"code\":-1,\"message\":\"x\"}}") == MCP_C_INVALID);
+    CHECK(R("{\"jsonrpc\":\"2.0\",\"id\":7,\"error\":{\"code\":1.5,\"message\":\"x\"}}") == MCP_C_INVALID);
+    CHECK(R("{\"jsonrpc\":\"2.0\",\"id\":8,\"result\":{}}") == MCP_C_INVALID);
+    CHECK(R("{\"jsonrpc\":\"2.0\",\"id\":\"7\",\"result\":{}}") == MCP_C_INVALID);
+    CHECK(R("{\"jsonrpc\":\"2.0\",\"id\":7,\"result\":[]}") == MCP_C_INVALID);
+    CHECK(R("{\"jsonrpc\":\"2.0\",\"id\":7,\"result\":{},\"error\":{\"code\":1,\"message\":\"\"}}") == MCP_C_INVALID);
+    CHECK(R("{\"jsonrpc\":\"2.0\",\"id\":7,\"result\":{}}") == MCP_C_RESULT);
+    CHECK(R("{\"jsonrpc\":\"2.0\",\"id\":7,\"result\":{\"resultType\":\"input_required\"}}") == MCP_C_INVALID);
+    CHECK(R("{\"jsonrpc\":\"2.0\",\"id\":7,\"result\":{\"resultType\":\"other\"}}") == MCP_C_INVALID);
+    CHECK(R("[1]") == MCP_C_INVALID);
+    CHECK(R("garbage") == MCP_C_INVALID);
+    CHECK(feed("HTTP/1.1 500 X\r\n" J "\r\n" OKR, 4096, 1) == MCP_C_INVALID);
+}
+
+static char out[4096];
+static size_t n;
+static int has(const char *s)
+{
+    size_t k = strlen(s), i;
+    for (i = 0; i + k <= n; i++) if (!memcmp(out + i, s, k)) return 1;
+    return 0;
+}
+
+static void t_request(void)
+{
+    static const char *hosts[] = { "h:1", NULL };
+    static const mcp_http_config cfg = { "/mcp", NULL, hosts, 4096 };
+    const mcp_peer p = { "c", "1", "h:1", "/mcp" };
+    static const char *schema = "{\"type\":\"object\",\"properties\":{\"a\":{\"type\":\"string\",\"x-mcp-header\":\"A\"},"
+        "\"b\":{\"type\":\"object\",\"properties\":{\"n\":{\"type\":\"integer\",\"x-mcp-header\":\"N\"},\"t\":{\"type\":\"boolean\",\"x-mcp-header\":\"T\"}}}}}";
+    mcp_node sn[64];
+    mcp_doc sd;
+    mcp_http_req q;
+    size_t cap;
+    long e;
+    CHECK(mcp_json_parse(schema, strlen(schema), sn, 64, &sd) == 0);
+    n = mcp_client_request(&p, 1, "tools/list", NULL, NULL, NULL, -1, out, sizeof out);
+    e = mcp_http_head_end(out, n);
+    CHECK(e > 0 && mcp_http_parse(&cfg, out, (size_t)e, &q) == 0 && (size_t)e + q.content_length == n);
+    n = mcp_client_request(&p, 1, "tools/call", "t", "{\"a\":\"Hello, \\u4e16\\u754c\",\"b\":{\"n\":-7.0,\"t\":false}}", &sd, 0, out, sizeof out);
+    CHECK(has("Mcp-Name: t\r\n") && has("Mcp-Param-A: =?base64?SGVsbG8sIOS4lueVjA==?=\r\n") && has("Mcp-Param-N: -7\r\n") && has("Mcp-Param-T: false\r\n"));
+    n = mcp_client_request(&p, 1, "tools/call", "t", "{\"a\":\" padded \"}", &sd, 0, out, sizeof out);
+    CHECK(has("Mcp-Param-A: =?base64?IHBhZGRlZCA=?=\r\n") && !has("Mcp-Param-N"));
+    n = mcp_client_request(&p, 1, "tools/call", "t", "{\"a\":\"line1\\nline2\"}", &sd, 0, out, sizeof out);
+    CHECK(has("=?base64?bGluZTEKbGluZTI=?="));
+    n = mcp_client_request(&p, 1, "tools/call", "t", "{\"a\":\"=?base64?literal?=\"}", &sd, 0, out, sizeof out);
+    CHECK(has("=?base64?PT9iYXNlNjQ/bGl0ZXJhbD89?="));
+    n = mcp_client_request(&p, 1, "tools/call", "t", "{\"a\":null}", &sd, 0, out, sizeof out);
+    CHECK(n && !has("Mcp-Param"));
+    CHECK(mcp_client_request(&p, 1, "tools/call", "t", "{\"b\":{\"n\":9007199254740992}}", &sd, 0, out, sizeof out) == 0);
+    CHECK(mcp_client_request(&p, 1, "tools/call", "t", "[]", &sd, 0, out, sizeof out) == 0);
+    CHECK(mcp_client_request(&p, 1, "tools/call", "t", "{", &sd, 0, out, sizeof out) == 0);
+    n = mcp_client_request(&p, 1, "tools/call", "t", "{\"a\":\"x\"}", &sd, 0, out, sizeof out);
+    for (cap = 0; cap < n + 5; cap++) {
+        char *h = malloc(cap ? cap : 1);
+        size_t k = mcp_client_request(&p, 1, "tools/call", "t", "{\"a\":\"x\"}", &sd, 0, h, cap);
+        CHECK(k == (cap >= n ? n : 0) && (!k || !memcmp(h, out, n)));
+        free(h);
+    }
+}
+
+static void t_tools(void)
+{
+    static const struct { const char *s; int ok; } k[] = {
+        { "{}", 1 }, { "{\"a\":{\"type\":\"string\",\"x-mcp-header\":\"A\"}}", 1 }, { "{\"a\":{\"type\":\"string\",\"x-mcp-header\":\"\"}}", 0 },
+        { "{\"a\":{\"type\":\"string\",\"x-mcp-header\":\"A B\"}}", 0 }, { "{\"a\":{\"type\":\"string\",\"x-mcp-header\":\"A\\r\\nX\"}}", 0 },
+        { "{\"a\":{\"type\":\"number\",\"x-mcp-header\":\"A\"}}", 0 }, { "{\"a\":{\"type\":\"string\",\"x-mcp-header\":1}}", 0 },
+        { "{\"a\":{\"type\":\"string\",\"x-mcp-header\":\"A\"},\"b\":{\"type\":\"string\",\"x-mcp-header\":\"a\"}}", 0 },
+        { "{\"a\":{\"type\":\"object\",\"properties\":{\"b\":{\"type\":\"boolean\",\"x-mcp-header\":\"B\"}}}}", 1 },
+        { "{\"a\":{\"type\":\"array\",\"items\":{\"type\":\"string\",\"x-mcp-header\":\"B\"}}}", 0 },
+        { "{\"a\":{\"anyOf\":[{\"type\":\"string\",\"x-mcp-header\":\"B\"}]}}", 0 } };
+    size_t i;
+    for (i = 0; i < sizeof k / sizeof *k; i++) {
+        char b[512];
+        sprintf(b, "{\"name\":\"t\",\"inputSchema\":{\"type\":\"object\",\"properties\":%s}}", k[i].s);
+        CHECK(mcp_json_parse(b, strlen(b), N, 512, &D) == 0);
+        if (mcp_client_tool_ok(&D, 0) != k[i].ok) printf("tool %s\n", k[i].s);
+        CHECK(mcp_client_tool_ok(&D, 0) == k[i].ok);
+    }
+}
+
+int main(void)
+{
+    t_rx(); t_request(); t_tools();
+    /* noise: no crash, no hang */
+    {
+        unsigned s = 1;
+        long i;
+        static const char *seed = S "Transfer-Encoding: chunked\r\n\r\n10\r\ndata: {\"id\":7,\r\n4\r\n\"a\":\r\n0\r\n\r\n";
+        for (i = 0; i < 100000; i++) {
+            char b[256], rb[128];
+            size_t len = strlen(seed), j;
+            memcpy(b, seed, len);
+            for (j = 0; j < 4; j++) { s = s * 1103515245u + 12345u; b[(s >> 16) % len] = (char)(s >> 8); }
+            mcp_rx_init(&rx, 7, rb, sizeof rb, N, 512);
+            mcp_rx_feed(&rx, b, len);
+            if (mcp_rx_feed(&rx, NULL, 0) == MCP_RX_MORE) CHECK(0);
+            mcp_rx_answer(&rx, &D, &node);
+        }
+    }
+    printf("client: %d checks, %d failures\n", checks, failures);
+    return failures != 0;
+}

@@ -37,6 +37,11 @@ void plat_sleep(int ms);
  * the sets are cleared when nothing is ready. */
 int plat_select(int nfds, fd_set *r, fd_set *w, long ms);
 
+/* Optional work in the owner task: called before every wait, after signals or
+ * time may have passed; returns the longest wait it allows, ms, or -1. mask
+ * holds extra exec signals to wake for (AROS only). */
+void plat_set_tick(unsigned long mask, long (*fn)(void *), void *arg);
+
 /* Sockets are non-blocking. ip is host order. */
 int plat_listen(uint32_t ip, uint16_t port);
 int plat_accept(int ls);
