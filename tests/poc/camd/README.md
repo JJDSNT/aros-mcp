@@ -1,4 +1,9 @@
-# CAMD adapter
+# CAMD proof of concept
+
+**Not an architectural precedent (ADR 011).** It includes internal headers, runs
+in the same process and answers synchronously, so it shows that the core can be
+used by another program. It says nothing about how independent components should
+provide capabilities, nor where such code should live.
 
 Standalone program: one read-only tool, `list_midi_clusters`, read through the
 public `camd.library` API. It needs neither MidiHub nor any MidiHub header, and

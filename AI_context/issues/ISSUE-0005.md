@@ -35,3 +35,5 @@ Decide: implement a minimal listen stream, or document the deviation. Refs: `bas
 
 - 2026-11-30: created.
 - 2026-11-30: the official tool marks the subscription checks SKIPPED ("not applicable") when no subscription-delivered capability is advertised. Evidence, not a ruling on the text of the specification.
+- 2026-11-30: also architectural: providers that come and go need change notification, or
+  clients that ask again (item 7 of docs/provider-model.md).

@@ -14,6 +14,7 @@ These ADRs govern M0/M1, not a frozen ABI. Supersede them explicitly when experi
 | 008 | Authorization is exposure policy, consent and audit, not memory isolation | Adopted; threat model and denial tests |
 | 009 | Internal prototype before public ABI | Adopted; M0/M1 evidence and review before publishing vectors |
 | 010 | mcp.library and MidiHub are mutually independent: neither builds, links, opens, ships or gates on the other | Adopted (maintainer, 2026-11-30); any integration is a separate optional adapter using only public interfaces of each side, owned by neither core; each must build, run and pass its tests with the other absent |
+| 011 | Provider, endpoint and transport are separate concepts; aggregation in an endpoint is not semantic composition; no provider model is chosen yet | **Proposed** (2026-11-30), see [provider-model.md](provider-model.md); closes when AI_context/issues/ISSUE-0015.md and ISSUE-0016.md have evidence, before any public API or ABI |
 
 ## Open decisions
 - ADR 004 versus the specification: "All implementations MUST support ... the message patterns" includes subscribe and notify, which needs SSE over HTTP. Unresolved; see AI_context/issues/ISSUE-0005.md. No conformance claim until settled.

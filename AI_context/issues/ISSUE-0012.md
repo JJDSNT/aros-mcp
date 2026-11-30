@@ -1,7 +1,7 @@
 ---
 id: ISSUE-0012
 title: "Shared mcp.library and expunge"
-status: ready
+status: backlog
 priority: high
 type: feature
 owner: jaime
@@ -9,7 +9,7 @@ milestone: M2
 created_at: 2026-11-30
 updated_at: 2026-11-30
 blockers: []
-depends_on: []
+depends_on: [ISSUE-0015, ISSUE-0016]
 ---
 
 # Why
@@ -34,3 +34,4 @@ Internal, unstable library over the same core: open, close, expunge refused whil
 # Log
 
 - 2026-11-30: created.
+- 2026-11-30: waits for proposed ADR 011; items 1 to 3 of docs/provider-model.md come first.

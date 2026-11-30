@@ -7,7 +7,7 @@ The native mcp.library provides reusable client and server protocol infrastructu
 | Core | Protocol, JSON/RPC/schema, transport abstraction, tool/resource registry, bounded request lifecycle |
 | Complementary infrastructure | DNS-SD via dnssd.library/mdnsd; optional daemon, registry, activation and gateway |
 | Project deliverables | Native library, application SDK, optional System MCP Server using public OS APIs |
-| Validation/integration | Optional adapters outside the library: CAMD/MidiHub (ADR 010), ARexx, OpenPets |
+| Validation/integration | Outside the library, in a form still open (ADR 010, proposed ADR 011): CAMD/MidiHub, ARexx, OpenPets |
 | Future/outside core | VideoBridge, OpenAL, A2A, independent agent.library/agentd, inference and agent orchestration |
 
 Applications own tool semantics; the library owns protocol mechanics. Compare direct library operation with optional daemon mediation; no mandatory daemon, kernel change or boot dependency. Exec ports, signals, DOS and timer.device are native mechanisms to evaluate. A local Exec IPC transport would be a nonstandard extension; stdio compatibility remains open. External TLS gateway is an option, not a security boundary for local tasks.

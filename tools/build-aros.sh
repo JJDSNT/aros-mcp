@@ -10,6 +10,6 @@ core=$(ls src/core/*.c)
 $cc -o "$out/mcpserver" src/app/mcpserver.c src/app/mcp_publish.c src/net/mcp_loop.c src/net/plat_aros.c $core
 $cc -o "$out/mcpcall" src/app/mcpcall.c src/net/mcp_call.c src/net/plat_aros.c $core
 $cc -o "$out/mcpdiscover" src/app/mcpdiscover.c
-$cc -o "$out/mcpcamd" adapters/camd/mcpcamd.c src/net/mcp_loop.c src/net/plat_aros.c $core
+$cc -o "$out/mcpcamd" tests/poc/camd/mcpcamd.c src/net/mcp_loop.c src/net/plat_aros.c $core
 $cc -o "$out/holdmidi" tests/aros/holdmidi.c
 ls -l "$out"

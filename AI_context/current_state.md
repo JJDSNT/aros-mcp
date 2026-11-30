@@ -17,6 +17,11 @@ below. No MCP conformance is claimed. m68k compiles but has not run.
 | M2 | native client, 50 official client checks | MRTR (0011), library and expunge (0012) |
 | M3 | publish, browse, change, remove, conflict, restart | https (0013), reconfiguration, IPv6, expiry (0014) |
 
+## Architecture
+
+ADR 011 is **proposed**, not adopted: [provider-model.md](../docs/provider-model.md).
+The library is generic; how AROS components provide capabilities is open.
+
 ## Issues
 
 | ID | Title | Milestone | Status | Priority |
@@ -29,12 +34,14 @@ below. No MCP conformance is claimed. m68k compiles but has not run.
 | [0006](issues/ISSUE-0006.md) | Choose a project license | none | done | high |
 | [0007](issues/ISSUE-0007.md) | Compare with cMCP modules | M0 | backlog | medium |
 | [0008](issues/ISSUE-0008.md) | m68k run-time cost | M1 | backlog | medium |
-| [0009](issues/ISSUE-0009.md) | Standalone read-only CAMD adapter | none | review | low |
+| [0009](issues/ISSUE-0009.md) | CAMD proof of concept | none | review | low |
 | [0010](issues/ISSUE-0010.md) | Tool security MUSTs | M1 | review | high |
 | [0011](issues/ISSUE-0011.md) | Client multi round-trip requests | M2 | ready | medium |
-| [0012](issues/ISSUE-0012.md) | Shared mcp.library and expunge | M2 | ready | high |
+| [0012](issues/ISSUE-0012.md) | Shared mcp.library and expunge | M2 | backlog | high |
 | [0013](issues/ISSUE-0013.md) | TLS for advertised endpoints | M3 | ready | critical |
 | [0014](issues/ISSUE-0014.md) | DNS-SD gaps | M3 | ready | medium |
+| [0015](issues/ISSUE-0015.md) | Architectural exercises for the provider contracts | none | ready | high |
+| [0016](issues/ISSUE-0016.md) | Evaluate application.library before any new registry | none | ready | high |
 
 ## Pinned revisions
 
@@ -53,5 +60,7 @@ below. No MCP conformance is claimed. m68k compiles but has not run.
 
 ## Next
 
-1. TLS (0013): without it a published endpoint does not match the draft.
-2. DNS-SD gaps (0014), then MRTR (0011) and the library with expunge (0012).
+1. Provider contracts on paper: exercises (0015) and native registry (0016). They
+   gate the public API and the shared library (0012), not the prototypes.
+2. In parallel, TLS (0013): client first, the AROS mbedTLS port has no server side.
+3. DNS-SD gaps (0014) and MRTR (0011).

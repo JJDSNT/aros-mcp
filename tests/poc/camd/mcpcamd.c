@@ -1,5 +1,5 @@
 /* mcpcamd [PORT] - CAMD clusters as a read-only MCP tool; see README.md. */
-#include "../../src/net/mcp_loop.h"
+#include "../../../src/net/mcp_loop.h"
 #include <midi/camd.h>
 #include <exec/memory.h>
 #include <proto/exec.h>

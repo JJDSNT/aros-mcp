@@ -34,3 +34,11 @@ Evaluate the mbedTLS port in the AROS tree for server and client; cost on m68k; 
 # Log
 
 - 2026-11-30: created.
+- 2026-11-30: may advance in parallel (maintainer). Desk audit, upstream 83004d5cc9:
+  mbedTLS 3.6.7, TLS 1.2 and 1.3, entropy from entropy.resource. The configuration
+  defines `MBEDTLS_SSL_CLI_C` and not `MBEDTLS_SSL_SRV_C`; the built libmbedtls.a of
+  the bench SDK has the client handshake steps and no server ones. So the **client**
+  can start with what is there, while the **server** needs a change of the AROS
+  configuration (upstream, coordinate), a private build, or the gateway.
+  `MBEDTLS_THREADING_C` is off: contexts must stay in the owner task. No user of
+  mbedtls/ssl.h was found in the tree beyond the port itself.

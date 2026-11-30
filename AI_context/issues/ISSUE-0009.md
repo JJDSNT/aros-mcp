@@ -1,6 +1,6 @@
 ---
 id: ISSUE-0009
-title: "Standalone read-only CAMD adapter"
+title: "CAMD proof of concept"
 status: review
 priority: low
 type: feature
@@ -46,3 +46,6 @@ MidiHub. Where it lives (own repository or an examples directory) is open.
   here to MIDI, nor to MCP as a word or prefix in the tracked text files of
   aros-midihub `85553db9d5`.
 - 2026-11-30: adapter in adapters/camd; hosted run: 106, 107, 106 clusters as a link came and went. First version overflowed the answer limit, so it pages. MidiHub was not run.
+- 2026-11-30: moved to tests/poc/camd as a proof of concept without precedent (proposed
+  ADR 011). It did not validate provider independence: internal headers, same
+  process, synchronous.
