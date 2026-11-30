@@ -81,3 +81,8 @@ Written before the last runs, except where a number was already known; those are
   registry (how evidence is gathered is left to ISSUE-0016).
 - 2026-11-30: fourth stage; evidence in the last part of the same note.
 - 2026-11-30: fifth stage and closing criteria.
+- 2026-11-30: `limit_ms` became `left_ms` (what is left, the queue deducted, plain tools too); trial of 28 calls with
+  time bounds of its own, 28 of 28 in C, D and A **hosted**; the m68k runs of 27 calls were before that and on an
+  AROS without #2305.
+- 2026-11-30: closed by the maintainer, within its documented coverage, then the project was **suspended**. To be repeated on
+  a current AROS before L1: see [environments](../research/2026-11-30-environments.md).

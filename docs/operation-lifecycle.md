@@ -75,7 +75,8 @@ they on this.
     from a monotonic clock, always.
 19. **Who waits for events must know how long the other side waits.** A limit that is enforced
     and not told turns "nothing yet" into a failure with unknown effect. Told, it is an
-    ordinary answer.
+    ordinary answer. Tell what is *left*: what the queue took is gone, and a limit told whole is
+    wrong by just that.
 
 ## Identity in time
 

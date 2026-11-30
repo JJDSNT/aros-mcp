@@ -2,6 +2,28 @@
 
 Updated: 2026-11-30
 
+## SUSPENDED
+
+Suspended by the maintainer on 2026-11-30, to be resumed later. Nothing is running. Code and
+documents are in `main`; nothing of the project is only local.
+
+- Closed by the maintainer: the trial of ADR 011 and ISSUE-0017, within their documented coverage.
+- Agreed, not begun: L1 of ISSUE-0012 (the internal mcp.library), with the guidelines in that issue.
+- What was tested on what, and what must be repeated: [environments](research/2026-11-30-environments.md).
+- Not to be begun without being asked: L1, builds, AROSTCP issues.
+
+### To resume, in this order
+
+1. Environments of the then current AROS master (hosted, m68k with `~/aros-toolchain-b35`); write the
+   commits down first; check that binaries match sources.
+2. On m68k: `uptime` (GetUpTime never back, cost), `trial.py` C, D, A (28 calls), `starttest`, `lowmem.script`,
+   latencies (`tools/build-bench.sh`), with nothing else running. On hosted: `trial.py`, `starttest`, `pubtest`,
+   `clock.script`, wire 37, `modhost`.
+3. The 72 bytes, the call that never connected, the CAMD drivers on m68k: look again there.
+4. `plat_ms()`: `GetUpTime()`, what AROSTCP, mdnsd and posixc use, is the candidate and in use; confirm it
+   on m68k with #2305.
+5. L1.
+
 ## Summary
 
 M0 to M3 have working prototypes on hosted AROS x86_64: server, client and DNS-SD

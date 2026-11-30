@@ -53,7 +53,8 @@ commands are untyped strings; and a consumer, scripts calling MCP tools.
 
 ## What the code of 2026-11-30 (`d3fba0c`) would prevent
 
-Items 2 and 3 were worked on since; see AI_context/issues/ISSUE-0017.md.
+Items 1, 2, 3 and 6 were worked on since; see AI_context/issues/ISSUE-0017.md. What else ties
+capabilities to the protocol: [capability-layer.md](capability-layer.md).
 
 | # | Limit | Where |
 |---|---|---|

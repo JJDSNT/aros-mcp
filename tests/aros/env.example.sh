@@ -1,0 +1,4 @@
+# The environment of 2026-11-30 (see AI_context/research/2026-11-30-environments.md): out of date, an example.
+S=/tmp/claude-1000/-home-jaime-aros-mcp/cc473a9f-6a9c-4896-bdb0-59d1957877c9/scratchpad SRC=/home/jaime/aros-build-ipv6-m68k-claude/bin/amiga-m68k/Ports/mbedtls/mbedtls-3.6.7 H=/home/jaime/aros-build-ipv6-hosted-claude/bin/linux-x86_64/AROS/Developer HCC=/home/jaime/aros-midihub/build-aros-linux/bin/linux-x86_64/tools/crosstools/x86_64-aros M=/home/jaime/aros-build-ipv6-m68k-claude/bin/amiga-m68k/AROS/Developer MCC=/home/jaime/aros-build-emu68-m68k/bin/linux-x86_64/tools/crosstools/m68k-aros
+A=/home/jaime/aros-build-hist-m68k/bin/amiga-m68k
+export AMIGA_ROM=$A/gen/boot/aros-amiga-m68k-rom.bin AMIGA_EXTROM=$A/gen/boot/aros-amiga-m68k-ext.bin AMIBERRY=/home/jaime/emu/amiberry-dl/squashfs-root/AppRun AMIGA_A2065=/home/jaime/emu/drivers/SANA/SANA/dev/devs/networks/a2065.device

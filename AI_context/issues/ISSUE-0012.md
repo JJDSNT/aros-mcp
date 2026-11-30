@@ -67,6 +67,23 @@ included; the library must refuse expunge then, and not guess.
 5. *Provider wake-up:* task and signal mask, not a callback into the provider's code; it is
    what both real providers do. To be tried in L3.
 
+# Guidelines of the maintainer (2026-11-30)
+
+1. *Execution:* a process for each endpoint to begin with; it must not become a lasting restriction of the public API.
+   Endpoint, transport and provider stay apart.
+2. *Memory:* allocated beforehand for each endpoint, configurable, in proportion to what is used; a simple application does not pay
+   for a complex configuration. "Nothing later" is about **the library**: the transport (bsdsocket), the system
+   (processes, DNS-SD) and providers allocate on their own, and that is to be said.
+3. *Providers:* task and signal for asynchronous ones; the plain callback path stays, with its proportion.
+4. *Expunge:* never while something is in use. References **abandoned by a task that died** are told apart from those of
+   **operations not yet quiescent**: the first can be recovered, the second cannot. Evaluate `task.resource`
+   (`AddTaskNotifyHook`, `FindTaskByPID`) as dnssd.library and CAMD 43 use it. Neither unsafe nor resident for ever.
+5. *Regressions:* the tests and mutants of ISSUE-0017 stay as such. Kept on record: the 72 bytes, the call that never connected,
+   real hardware, the conformance tool.
+6. *ABI:* none; judged from real consumers over L1 to L6.
+7. What is neutral inside (pool, sessions, accounts) gets no MCP name in a vector
+   ([capability-layer.md](../../docs/capability-layer.md)).
+
 # Success / failure criterion
 
 - Success: no expunge while referenced, zero balance, the trial's answers unchanged.
@@ -77,3 +94,4 @@ included; the library must refuse expunge then, and not guess.
 
 - 2026-11-30: created; waited for ADR 011 and the refactor.
 - 2026-11-30: unblocked; plan written.
+- 2026-11-30: design agreed with the guidelines above; **suspended before L1**.
