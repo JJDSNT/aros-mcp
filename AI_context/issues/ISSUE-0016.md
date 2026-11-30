@@ -65,3 +65,8 @@ exchange, death of the owner. **Out:** choosing or implementing.
   So far: fit to announce presence of well-behaved applications; presence listed here
   is no proof of life, and a message must not be sent on that basis alone. It is not
   assumed to take the registration of MCP capabilities.
+- 2026-11-30: a fix in the library looks possible (maintainer's question). `FindTaskByPID()`
+  on `et_UniqueID` tells an ended owner from a new task at the same address, and is what
+  `dnssd_server.c` uses for its sessions. See aros-matter ISSUE-0010. It also suits the
+  "provider gone" outcome of exercise E2, whatever the mechanism. A task that crashed
+  but is left suspended still exists, so it is not covered.

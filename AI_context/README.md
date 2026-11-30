@@ -44,6 +44,8 @@ Issues are numbered sequentially and numbers are never reused.
 
 ## Rules for agents
 
+- Development happens on `main`, without pull requests, while there is no stable
+  version in production (maintainer, 2026-11-30).
 - Never state that something works on AROS without running it there. Host
   results are host results; a cross-compile is only a cross-compile.
 - Cite revision and path for every claim about upstream code or the spec.

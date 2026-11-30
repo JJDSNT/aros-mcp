@@ -77,6 +77,34 @@ libmbedcrypto.a on m68k.
   jitter. Its comment says it does not pretend to be strong. How good it is on an
   Amiga that boots alike every time must be answered **before** keys are made there.
 
+### Who depends on it (maintainer's remark)
+
+AROSTCP does use this entropy, but not directly: `kern_random()` calls the C
+runtime's `arc4random_buf()`. Read in upstream `83004d5cc9`, not run:
+
+| Consumer | Path | Without `entropy.resource` |
+|---|---|---|
+| AROSTCP (ISN key, SYN cookies, ports, IP IDs, temporary IIDs) | `arc4random_buf()` | **silent** fallback |
+| mdnsd | `arc4random()` | silent fallback |
+| timesyncd nonce | `GetEntropy()` | own fallback |
+| `getentropy()` | `GetEntropy()` | EIO |
+| mbedTLS | `GetEntropy()` | fails |
+
+The fallback (`compiler/crt/stdc/__arc4random.c`) is a xorshift128 built anew at
+**each call** from `time()` in seconds, a stack address, the library base, the task
+and a per-base counter. It cannot report failure. So where the resource is absent,
+as in the m68k image, the stack's "unpredictable" values rest on it. That is a wider
+matter than TLS. Not shown: an actual prediction of a value.
+
+Consequences for mbedTLS: it must not move to `arc4random_buf()`, which would turn a
+loud failure into weak keys. `getentropy()` is the indirect path that still fails.
+
+The resource is small: its C files are 1968 bytes of text for m68k (`-m68000 -Os`,
+without the module glue), and the two 512 KB ROM images have blank runs of 29724 and
+41268 bytes. Presence alone is not quality: the software collector reads no fine
+clock, and outside its test nobody calls `AddEntropy()`, though it exists to be fed.
+Packet arrival, keyboard, disk and fine timer readings are candidates to study.
+
 ## Certificates and clock
 
 A certificate made moments earlier was "in the future": the image has no time zone
@@ -99,9 +127,10 @@ are safe. Consequences in a running program were not tested.
 | U1 | `MBEDTLS_SSL_SRV_C` | above | is +11 KB for client-only programs acceptable on m68k |
 | U2 | `MBEDTLS_ECP_NIST_OPTIM` | 2.8 to 4 times faster ECDSA client | side effects on libssh and FIDO, which use these curves |
 | U3 | install the configuration the libraries use | sizes above | how: as the default header, or a wrapper |
-| U4 | `entropy.resource` on m68k | absent, TLS impossible | quality on machines without a hardware source; ROM space |
+| U4a | `entropy.resource` in the m68k boot | absent; TLS impossible, AROSTCP on a silent fallback; about 2 KB | module glue size; only `arch/m68k-amiga` was read |
+| U4b | feed `AddEntropy()` and a finer clock | no caller found; collector read | how much entropy it really gives; U4a without it is presence, not quality |
 
-Each is independent of this project. None is proposed yet. U1 without U4 gives
+Each is independent of this project. None is proposed yet. U1 without U4a gives
 m68k nothing.
 
 ## Not done
