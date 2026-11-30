@@ -38,10 +38,10 @@ The library is generic; how AROS components provide capabilities is open.
 | [0010](issues/ISSUE-0010.md) | Tool security MUSTs | M1 | review | high |
 | [0011](issues/ISSUE-0011.md) | Client multi round-trip requests | M2 | ready | medium |
 | [0012](issues/ISSUE-0012.md) | Shared mcp.library and expunge | M2 | backlog | high |
-| [0013](issues/ISSUE-0013.md) | TLS for advertised endpoints | M3 | ready | critical |
+| [0013](issues/ISSUE-0013.md) | TLS for advertised endpoints | M3 | doing | critical |
 | [0014](issues/ISSUE-0014.md) | DNS-SD gaps | M3 | ready | medium |
 | [0015](issues/ISSUE-0015.md) | Architectural exercises for the provider contracts | none | ready | high |
-| [0016](issues/ISSUE-0016.md) | Evaluate application.library before any new registry | none | ready | high |
+| [0016](issues/ISSUE-0016.md) | Evaluate application.library before any new registry | none | doing | high |
 
 ## Pinned revisions
 
@@ -56,11 +56,13 @@ The library is generic; how AROS components provide capabilities is open.
 ## Evidence
 
 - [M0a](research/2026-11-30-m0a-evidence.md), [M0b to M3](research/2026-11-30-m1-m3-evidence.md)
+- [TLS evaluation](research/2026-11-30-tls-evaluation.md)
 - [Upstream desk audit](research/2026-11-30-upstream-desk-audit.md)
 
 ## Next
 
-1. Provider contracts on paper: exercises (0015) and native registry (0016). They
-   gate the public API and the shared library (0012), not the prototypes.
-2. In parallel, TLS (0013): client first, the AROS mbedTLS port has no server side.
-3. DNS-SD gaps (0014) and MRTR (0011).
+1. Maintainer: which of U1 to U4 (TLS evaluation) to take upstream, and how.
+2. TLS in the client, then the server, behind the same core.
+3. Provider contracts on paper: 0015, and the other mechanisms of 0016. They gate
+   the public API and the shared library (0012), not the prototypes.
+4. DNS-SD gaps (0014) and MRTR (0011).

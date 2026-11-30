@@ -1,0 +1,12 @@
+Execute SYS:System/Network/AROSTCP/S/startnet
+Wait 7
+Run >SYS:out/server-ec.log C:tlsnet server 8443 3 ec
+Run >SYS:out/server-rsa.log C:tlsnet server 8444 2 rsa
+Wait 1
+Echo >SYS:out/go go
+Wait 14
+C:tlsnet >SYS:out/client-ec-13.log client 192.168.166.1 9443 ec
+C:tlsnet >SYS:out/client-rsa-12.log client 192.168.166.1 9444 rsa
+C:tlsnet >SYS:out/client-rsa-auto.log client 192.168.166.1 9445 rsa
+C:tlsnet >SYS:out/client-wrong-ca.log client 192.168.166.1 9445 ec
+Echo >SYS:out/clients-done x

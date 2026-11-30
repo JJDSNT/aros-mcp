@@ -1,7 +1,7 @@
 ---
 id: ISSUE-0016
 title: "Evaluate application.library before any new registry"
-status: ready
+status: doing
 priority: high
 type: research
 owner: jaime
@@ -56,3 +56,12 @@ exchange, death of the owner. **Out:** choosing or implementing.
 # Log
 
 - 2026-11-30: created at the maintainer's request.
+- 2026-11-30: run on hosted AROS (`tests/aros/apppresence`, library 1.0): register, list,
+  notification of arrival and departure, instance names (`Holder`, `Holder_1`) work. **A
+  registration outlives its owner**: a process that ends normally without
+  unregistering stays listed, its port too, its task gone; a flush does not help, no
+  departure is announced, the name stays taken. Seen in 2 of 2 runs. Crashes not tested.
+  Any task can remove it by id. Recorded independently as aros-matter ISSUE-0010.
+  So far: fit to announce presence of well-behaved applications; presence listed here
+  is no proof of life, and a message must not be sent on that basis alone. It is not
+  assumed to take the registration of MCP capabilities.

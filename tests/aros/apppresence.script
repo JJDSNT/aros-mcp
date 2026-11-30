@@ -1,0 +1,19 @@
+C:apppresence >SYS:out/1-before.log list
+Run >SYS:out/2-watch.log C:apppresence watch 14
+Wait 1
+Run >SYS:out/3-hold.log C:apppresence hold Holder 4
+Run >SYS:out/3b-hold.log C:apppresence hold Holder 4
+Wait 1
+C:apppresence >SYS:out/4-during.log list
+Wait 5
+C:apppresence >SYS:out/5-after-hold.log list
+; own process, which ends normally without unregistering
+Run >SYS:out/6-orphan.log C:apppresence orphan Orphan
+Wait 2
+C:apppresence >SYS:out/7-after-orphan.log list
+Run >SYS:out/8-orphan2.log C:apppresence orphan Orphan
+Wait 5
+Avail >NIL: FLUSH
+C:apppresence >SYS:out/9-after-flush.log list
+C:apppresence >SYS:out/a-remove.log remove 4
+C:apppresence >SYS:out/b-after-remove.log list

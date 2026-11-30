@@ -1,7 +1,7 @@
 ---
 id: ISSUE-0013
 title: "TLS for advertised endpoints"
-status: ready
+status: doing
 priority: critical
 type: feature
 owner: jaime
@@ -22,9 +22,9 @@ Evaluate the mbedTLS port in the AROS tree for server and client; cost on m68k; 
 
 # Validation steps
 
-- [ ] handshake hosted
+- [x] handshake hosted
 - [ ] certificate policy decided
-- [ ] memory and time measured
+- [x] memory and time measured (no low-memory machine)
 
 # Success / failure criterion
 
@@ -42,3 +42,7 @@ Evaluate the mbedTLS port in the AROS tree for server and client; cost on m68k; 
   configuration (upstream, coordinate), a private build, or the gateway.
   `MBEDTLS_THREADING_C` is off: contexts must stay in the owner task. No user of
   mbedtls/ssl.h was found in the tree beyond the port itself.
+- 2026-11-30: [evaluation](../research/2026-11-30-tls-evaluation.md). Server and client work on
+  hosted AROS against OpenSSL. Treated as a generic AROS matter, four upstream candidates
+  (U1 to U4). m68k: no entropy source in the image, seconds per handshake in the
+  emulator; the external gateway stays the realistic path for small machines.

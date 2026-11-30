@@ -1,0 +1,63 @@
+#!/usr/bin/env python3
+"""The m68k counterpart of run_hosted.py: an emulated A3000 (Amiberry) in a
+private network namespace with a tap link; same arguments.
+
+Environment: AROS_IMAGE (amiga-m68k .../AROS), AMIGA_ROM, AMIGA_EXTROM, AMIBERRY,
+AMIGA_A2065 (SANA-II driver file), AMIGA_CPU (68030), AMIGA_FAST_MB (8),
+AMIGA_MB_MB (motherboard RAM, 8), AMIGA_SPEED (max or real)."""
+import os, sys, shutil, subprocess, time, signal
+
+if os.environ.get("AROS_NS") != "1":
+    os.environ["AROS_NS"] = "1"
+    os.execvp("unshare", ["unshare", "-Urn", sys.executable] + sys.argv)
+argv, host = sys.argv[1:], []
+if "--" in argv:
+    k = argv.index("--"); argv, host = argv[:k], argv[k + 1:]
+def opt(name, d):
+    if name in argv:
+        k = argv.index(name); v = argv[k + 1]; del argv[k:k + 2]; return v
+    return d
+timeout, trigger = float(opt("--timeout", 300)), opt("--trigger", "go")
+work, script, bins = argv
+E = os.environ.get
+for c in (["ip", "tuntap", "add", "dev", "aros0", "mode", "tap"], ["ip", "addr", "add", "192.168.166.1/24", "dev", "aros0"],
+          ["ip", "link", "set", "aros0", "up"], ["ip", "link", "set", "lo", "up"],
+          ["ip", "route", "add", "224.0.0.0/4", "dev", "aros0"]):
+    subprocess.run(c, check=True)
+shutil.rmtree(work, ignore_errors=True)
+os.makedirs(work)
+sysd = os.path.abspath(work) + "/AROS"
+subprocess.run(["cp", "-a", "--reflink=auto", os.environ["AROS_IMAGE"], sysd], check=True)
+out = sysd + "/out"; os.makedirs(out)
+for f in os.listdir(bins): shutil.copy2(os.path.join(bins, f), sysd + "/C/" + f)
+os.makedirs(sysd + "/Devs/Networks", exist_ok=True)
+shutil.copy2(os.environ["AMIGA_A2065"], sysd + "/Devs/Networks/a2065.device")
+with open(sysd + "/System/Network/AROSTCP/db/interfaces", "a") as f:
+    f.write("\neth0 DEV=DEVS:Networks/a2065.device UNIT=0 IP=192.168.166.2 NETMASK=255.255.255.0 UP\n")
+open(sysd + "/S/mcp-run", "wb").write(b"FailAt 21\n" + open(script, "rb").read() + b"\nEcho >SYS:out/done.log done\n")
+open(sysd + "/S/User-Startup", "w").write("Run >NIL: Execute S:mcp-run\n")
+fast, cpu, speed = int(E("AMIGA_FAST_MB", "8")), E("AMIGA_CPU", "68030"), E("AMIGA_SPEED", "max")
+cmd = ["xvfb-run", "-a", os.environ["AMIBERRY"], "--log", "-G", "-r", os.environ["AMIGA_ROM"], "-K", os.environ["AMIGA_EXTROM"],
+       "--model", "A3000", "-s", f"cpu_type={cpu}", "-s", f"cpu_model={cpu}", "-s", f"cpu_speed={speed}",
+       "-s", "cpu_compatible=" + ("true" if speed == "real" else "false"), "-s", "chipmem_size=4",
+       "-s", f"fastmem_size={fast}" if fast <= 8 else f"z3mem_size={fast}", "-s", f"a3000mem_size={E('AMIGA_MB_MB', '8')}",
+       "-s", "a2065=aros0", "-s", "sound_output=none", "-s", f"filesystem2=rw,DH0:System:{sysd},10"]
+home = os.path.abspath(work) + "/home"; os.makedirs(home)
+p = subprocess.Popen(cmd, stdout=open(work + "/amiberry.log", "wb"), stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL,
+                     start_new_session=True, env={**os.environ, "HOME": home})
+t0, hostrc, hp = time.time(), None, None
+while time.time() - t0 < timeout and p.poll() is None and not os.path.exists(out + "/done.log"):
+    if host and hp is None and os.path.exists(f"{out}/{trigger}"):
+        hp = subprocess.Popen(host, env={**os.environ, "AROS_OUT": out}, stdout=open(work + "/host.log", "wb"), stderr=subprocess.STDOUT)
+    if hp and hostrc is None:
+        hostrc = hp.poll()
+        if hostrc is not None: open(out + "/host-done", "w").write("x")
+    time.sleep(.3)
+done = os.path.exists(out + "/done.log")
+time.sleep(1)
+subprocess.run(["pkill", "-KILL", "-s", str(p.pid)])
+if hp and hp.poll() is None: hp.kill()
+shutil.copytree(out, work + "/out")
+shutil.rmtree(sysd); shutil.rmtree(home, ignore_errors=True)
+print("AROS script", "finished" if done else "DID NOT FINISH", f"after {time.time() - t0:.0f} s; host rc {hostrc}")
+sys.exit(0 if done and (not host or hostrc == 0) else 1)
