@@ -30,6 +30,7 @@ static void put(char *b, const char *t) { while (*t) *b++ = *t++; }
 static void run(void)
 {
     mcp_pcall *c, *held[4] = { 0, 0, 0, 0 };
+    uint32_t serial, hserial[4];
     BYTE sig = AllocSignal(-1);
     int i;
     mask = 1UL << sig;
@@ -39,14 +40,15 @@ static void run(void)
     while (!stopping) {
         while ((c = api->take(session, gen)) != 0) {
             char k = c->tool->name[2];
-            if (k == 'h') { for (i = 0; i < 4 && held[i]; i++) ; if (i < 4) { held[i] = c; continue; } }
+            serial = c->serial;
+            if (k == 'h') { for (i = 0; i < 4 && held[i]; i++) ; if (i < 4) { held[i] = c; hserial[i] = serial; continue; } }
             if (k == 's') Delay(50);
             put(c->buf, k == 'n' ? "\"now\"" : "\"slow\"");
-            api->answer(c, k == 'n' ? 5 : 6, 0);
+            api->answer(c, serial, k == 'n' ? 5 : 6, 0);
         }
         if (!stopping) Wait(mask);
     }
-    for (i = 0; i < 4; i++) if (held[i]) { put(held[i]->buf, "module stopping"); api->answer(held[i], 15, 1); }
+    for (i = 0; i < 4; i++) if (held[i]) { put(held[i]->buf, "module stopping"); api->answer(held[i], hserial[i], 15, 1); }
     while (!api->close(session, gen)) Delay(1);
     Forbid();                       /* until the process is gone: then nobody is in this code */
     task = 0;

@@ -8,12 +8,17 @@ typedef struct {
     mcp_session **sessions;         /* caller's table; entries set before use, fixed */
     int count;
     mcp_dir dir;
+    /* The endpoint's policy: the account for a session about to open, from evidence the
+     * endpoint gathered itself (how the provider came, its task, a user's choice...). NULL:
+     * account 0, the unrecognised. Out of range: 0 too. s->account is not consulted. */
+    int (*assign)(void *ctx, const mcp_session *s, const void *evidence);
+    void *assign_ctx;
 } mcp_host;
 
 void mcp_host_init(mcp_host *h, mcp_server *server, mcp_session **sessions, int count, mcp_pool *pool);
 /* Sessions are known from here on, none open; pool may be initialised later. */
 /* Checks tools and names, then opens an unused or idle session. NULL or a static reason. Owner task. */
-const char *mcp_host_open(mcp_host *h, mcp_session *s);
+const char *mcp_host_open(mcp_host *h, mcp_session *s, const void *evidence);
 /* The server forgets the directory. Before the loop's memory or the sessions go; 0 and
  * no change while a session is open or anything of one is in use. */
 int mcp_host_done(mcp_host *h);

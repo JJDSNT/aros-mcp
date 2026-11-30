@@ -6,7 +6,7 @@
 typedef struct {
     void *sysbase, *dosbase;
     mcp_pcall *(*take)(mcp_session *, uint32_t);
-    int (*answer)(mcp_pcall *, size_t, int);
+    int (*answer)(mcp_pcall *, uint32_t, size_t, int);
     int (*close)(mcp_session *, uint32_t);
     int (*over)(mcp_session *, uint32_t);
 } mod_api;

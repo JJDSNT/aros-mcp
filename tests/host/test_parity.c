@@ -56,11 +56,13 @@ static mcp_session sess;
 static mcp_session *sessions[1] = { &sess };
 static mcp_pcall pc[1];
 static char buf[4000];
-static mcp_account ac[1] = { { 9000, 0, 9000, 0, 0, 0 } };
-static mcp_ledger led = { 9000, 9000, 0, 0, ac, 1 };
+static mcp_account ac[2] = { { 9000, 0, 9000, 0, 0, 0 }, { 9000, 0, 9000, 0, 0, 0 } };
+static mcp_ledger led = { 9000, 9000, 0, 0, ac, 2 };
 static mcp_host host;
 static mcp_span idspan;
 static void got(void *c, mcp_span id) { (void)c; idspan = id; }
+
+static int assign(void *c, const mcp_session *s, const void *e) { (void)c; (void)s; return *(const char *)e - '0'; }
 
 static void both(const char *body, int *st)
 {
@@ -79,7 +81,7 @@ static void both(const char *body, int *st)
         int err;
         calls++;
         answer((int)(c->tool - ptools), c->buf, c->len, c->buf, c->cap, &len, &err);
-        CHECK(mcp_prov_answer(c, len, err) == 1);
+        CHECK(mcp_prov_answer(c, c->serial, len, err) == 1);
         t = mcp_pool_take(&pool);
         CHECK(t == r);
         st[1] = mcp_host_complete(&sv[1], t, idspan, out[1], sizeof out[1], &on[1]);
@@ -115,7 +117,7 @@ int main(void)
     sess.calls = pc; sess.ncalls = 1; sess.max_quarantine = 1; sess.max_timeouts = 1; sess.tools = ptools; sess.ntools = N + 1;
     sess.wake = nop; sess.ledger = &led; sess.block = 4000;
     mcp_host_init(&host, &sv[1], sessions, 1, &pool);
-    CHECK(mcp_host_open(&host, &sess) == NULL);
+    CHECK(mcp_host_open(&host, &sess, NULL) == NULL);
 
     for (k = 0; k <= N; k++)
         for (a = 0; a < sizeof args / sizeof *args; a++) {
@@ -158,12 +160,20 @@ int main(void)
             s2.state = MCP_P_UNUSED; s2.charged = 0; s2.calls = pc2; s2.tools = &t2; s2.ntools = 1;
             pc2[0].buf = b2; pc2[0].cap = sizeof b2;
             h2.sessions = both_s; h2.count = 2;
-            CHECK(mcp_host_open(&h2, &s2) != NULL);
+            CHECK(mcp_host_open(&h2, &s2, NULL) != NULL);
             t2.name = "fresh";
             t2.fn = plain;
-            CHECK(mcp_host_open(&h2, &s2) != NULL);
+            CHECK(mcp_host_open(&h2, &s2, NULL) != NULL);
             t2.fn = NULL;
-            CHECK(mcp_host_open(&h2, &s2) == NULL);
+            s2.account = 1;                 /* what the session says of itself is not asked */
+            CHECK(mcp_host_open(&h2, &s2, NULL) == NULL && s2.account == 0);
+            CHECK(mcp_prov_close(&s2, s2.gen) == 1);
+            h2.assign = assign;
+            CHECK(mcp_host_open(&h2, &s2, "1") == NULL && s2.account == 1 && ac[1].used == 4000 && mcp_prov_close(&s2, s2.gen) == 1 && ac[1].used == 0);
+            CHECK(mcp_host_open(&h2, &s2, "0") == NULL && s2.account == 0 && mcp_prov_close(&s2, s2.gen) == 1);
+            CHECK(mcp_host_open(&h2, &s2, "9") == NULL && s2.account == 0 && mcp_prov_close(&s2, s2.gen) == 1);
+            h2.assign = NULL;
+            CHECK(mcp_host_open(&h2, &s2, NULL) == NULL);
             /* larger than the slot: refused before the provider, as a tool error */
             {
                 mcp_req *r = mcp_pool_create(&pool), *t;
@@ -182,7 +192,7 @@ int main(void)
                 sprintf(body, BODY, "tools/call", ",\"name\":\"fresh\",\"arguments\":{\"n\":1}");
                 c = mcp_server_handle(&sv[1], NULL, &tok, body, strlen(body), out[0], sizeof out[0], &on[0]);
                 CHECK(c == MCP_DEFERRED);
-                mcp_prov_answer(mcp_prov_take(&s2, s2.gen), 1000, 0);
+                { mcp_pcall *pcx = mcp_prov_take(&s2, s2.gen); mcp_prov_answer(pcx, pcx->serial, 1000, 0); }
                 t = mcp_pool_take(&pool);
                 CHECK(mcp_host_complete(&sv[1], t, id, out[0], sizeof out[0], &on[0]) == 500);
                 CHECK(t->call == NULL);

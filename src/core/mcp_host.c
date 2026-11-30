@@ -75,6 +75,8 @@ void mcp_host_init(mcp_host *h, mcp_server *server, mcp_session **sessions, int 
         sessions[i]->state = MCP_P_UNUSED;
         sessions[i]->charged = sessions[i]->unproven = 0;
     }
+    h->assign = NULL;
+    h->assign_ctx = NULL;
     h->server = server;
     h->sessions = sessions;
     h->count = count;
@@ -87,11 +89,13 @@ void mcp_host_init(mcp_host *h, mcp_server *server, mcp_session **sessions, int 
     server->dir = &h->dir;
 }
 
-const char *mcp_host_open(mcp_host *h, mcp_session *s)
+const char *mcp_host_open(mcp_host *h, mcp_session *s, const void *evidence)
 {
     int i, j, k;
     if (!mcp_prov_idle(s)) return "the former session still holds the block";
-    if (!s->ledger || s->account < 0 || s->account >= s->ledger->count || !s->block) return "no account";
+    if (!s->ledger || !s->ledger->count || !s->block) return "no account";
+    s->account = h->assign ? h->assign(h->assign_ctx, s, evidence) : 0;
+    if (s->account < 0 || s->account >= s->ledger->count) s->account = 0;
     if (s->ntools < 1 || s->ntools > 255 || s->ncalls < 1 || s->max_quarantine < 1 || s->max_timeouts < 1)
         return "bad session limits";
     for (k = 0; k < s->ntools; k++) {

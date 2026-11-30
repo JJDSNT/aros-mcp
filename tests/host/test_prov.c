@@ -4,6 +4,7 @@
  * remembered, so each is expanded once. */
 #include "../../src/core/mcp_prov.h"
 #include <stdio.h>
+#include <unistd.h>
 #include <stdlib.h>
 #include <string.h>
 #ifdef THREADS
@@ -14,7 +15,7 @@
 static long checks, fails, states;
 static char trace[128];
 static int tlen, deepest;
-#define CHECK(x) do { checks++; if (!(x)) { fails++; if (fails < 12) printf("FAIL %d %s [%.*s]\n", __LINE__, #x, tlen, trace); } } while (0)
+#define CHECK(x) do { checks++; if (!(x)) { fails++; if (fails < 12) printf("FAIL %d %s [%.*s]\n", __LINE__, #x, tlen, trace); if (fails >= 12) (fflush(stdout), _exit(1)); } } while (0)
 static void nop(void *c) { (void)c; }
 
 enum { NR = 2, NC = 2 };
@@ -187,7 +188,7 @@ static void explore(const st *in)
     if (!s.dead) {
         if (s.s.head >= 0) { any = 1; STEP('1', { mcp_pcall *c = mcp_prov_take(&n.s, n.s.gen); n.pc[c - n.c] = 1; n.taken[c->req - n.r] = 1; }); }
         for (i = 0; i < NC; i++) if (s.pc[i]) { any = 1; STEP((char)('3' + i), {
-            mcp_req *r = n.c[i].state == MCP_K_TAKEN ? n.c[i].req : NULL; int d = mcp_prov_answer(&n.c[i], 7, 0); n.pc[i] = 0;
+            mcp_req *r = n.c[i].state == MCP_K_TAKEN ? n.c[i].req : NULL; int d = mcp_prov_answer(&n.c[i], n.c[i].serial, 7, 0); n.pc[i] = 0;
             CHECK(d == (r != NULL)); if (r) n.answered[r - n.r] = 1;
             if (r || n.s.quarantined == 0) n.tmo = 0;
             if (s.s.refusing && n.s.quarantined > 0) CHECK(n.s.refusing); /* no early healing */ }); }
@@ -231,7 +232,7 @@ static void *provider(void *v)
 {
     mcp_pcall *c;
     (void)v;
-    while (!__atomic_load_n(&stop, __ATOMIC_ACQUIRE)) { if ((c = mcp_prov_take(&S, 1)) != NULL) { plain[c - C]++; mcp_prov_answer(c, 7, 0); } else sched_yield(); }
+    while (!__atomic_load_n(&stop, __ATOMIC_ACQUIRE)) { if ((c = mcp_prov_take(&S, 1)) != NULL) { plain[c - C]++; mcp_prov_answer(c, c->serial, 7, 0); } else sched_yield(); }
     while (!mcp_prov_close(&S, 1)) ;
     return NULL;
 }

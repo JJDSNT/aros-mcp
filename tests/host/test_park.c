@@ -2,10 +2,11 @@
  * request cancelled at any point, shutdown at any point. */
 #include "../../src/core/mcp_pool.h"
 #include <stdio.h>
+#include <unistd.h>
 #include <string.h>
 static long checks, fails, ends;
 static char trace[96];
-#define CHECK(x) do { checks++; if (!(x)) { fails++; if (fails < 12) printf("FAIL %d %s [%s]\n", __LINE__, #x, trace); } } while (0)
+#define CHECK(x) do { checks++; if (!(x)) { fails++; if (fails < 12) printf("FAIL %d %s [%s]\n", __LINE__, #x, trace); if (fails >= 12) (fflush(stdout), _exit(1)); } } while (0)
 static void nop(void *c) { (void)c; }
 enum { NR = 3, NW = 2 };
 typedef struct { mcp_pool p; mcp_req r[NR]; int own[NR], w[NW], pc[NW], cancels, stopped; } st;

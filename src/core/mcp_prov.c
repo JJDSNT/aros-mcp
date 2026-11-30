@@ -60,7 +60,10 @@ static void settle(mcp_session *s)
 /* Locked. What the session leaves behind for the next of its account. */
 static void ending(mcp_session *s)
 {
-    if (s->state == MCP_P_OPEN && s->timeouts > acct(s)->strikes) acct(s)->strikes = s->timeouts;
+    mcp_account *a = acct(s);
+    if (s->state != MCP_P_OPEN) return;
+    a->strikes += s->timeouts;
+    if (a->strikes > MCP_STRIKES_MAX) a->strikes = MCP_STRIKES_MAX;
 }
 
 static const char *admit(mcp_session *s)
@@ -223,6 +226,7 @@ mcp_pcall *mcp_prov_take(mcp_session *s, uint32_t gen)
         if (s->head < 0) s->tail = -1;
         c->next = -1;
         c->state = MCP_K_TAKEN;
+        c->serial++;
         s->lent++;
     }
     UNLOCK(s->pool);
@@ -239,19 +243,22 @@ int mcp_prov_over(mcp_session *s, uint32_t gen)
 }
 
 /* A call that is out keeps its block, so c cannot have been given to anybody else. */
-int mcp_prov_answer(mcp_pcall *c, size_t len, int is_error)
+int mcp_prov_answer(mcp_pcall *c, uint32_t serial, size_t len, int is_error)
 {
+
     mcp_session *s = c->s;
     mcp_pool *p = s->pool;
     int delivered = 0;
     LOCK(p);
-    if (c->state == MCP_K_TAKEN) {
+    if (c->serial != serial) {
+        /* repeated, late or of an earlier user of the slot: not due */
+    } else if (c->state == MCP_K_TAKEN) {
         c->state = MCP_K_ANSWERED;
         c->len = len;
         c->is_error = (uint8_t)is_error;
         s->lent--;
         s->timeouts = 0;
-        acct(s)->strikes = 0;
+        if (acct(s)->strikes) acct(s)->strikes--;
         health(s);
         mcp_pool_enqueue(c->req);       /* with the call's reference */
         delivered = 1;
@@ -340,6 +347,16 @@ void mcp_prov_gone(mcp_session *s, int ended)
     settle(s);
     UNLOCK(p);
     p->ops.wake_owner(p->ops.ctx);
+}
+
+void mcp_prov_limits(mcp_session *any, int account, size_t max, size_t reserved, size_t max_quarantined)
+{
+    mcp_account *a = &any->ledger->accounts[account];
+    LOCK(any->pool);
+    a->max = max;
+    a->reserved = reserved;
+    a->max_quarantined = max_quarantined;
+    UNLOCK(any->pool);
 }
 
 int mcp_prov_idle(mcp_session *s)

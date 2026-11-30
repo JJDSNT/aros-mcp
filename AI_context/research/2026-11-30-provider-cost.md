@@ -74,7 +74,7 @@ used.
 ## Second stage (same day)
 
 Cumulative limits, generations, no static state, profiles, turns for plain tools,
-module unloading, hook. Host: 128 mutants, 0 survived; models of sessions (408356
+module unloading, hook. Host: 128 mutants then, 0 survived; models of sessions (408356
 states), ledger (2928266 states, seven configurations) and turns (618856 schedules), parity
 of plain and deferred tools (447 checks), two endpoints in one program, ASan and TSan.
 
@@ -119,6 +119,32 @@ distinguishable.
 
 One m68k run of the whole bench did not finish within 540 s, stopped in provtest; twelve
 rounds run apart finished, so it is put down to the time limit and was not reproduced.
+
+## Accounts, reserves, generations (third stage)
+
+| Requirement | Where it is held to |
+|---|---|
+| endpoint assigns accounts, whatever the session says of itself | `mcp_host.assign`; parity test; mutants |
+| budget by account and for the endpoint | ledger model, nine configurations |
+| reconnection, new name, new generation do not erase quarantine | ledger model: charge and quarantine at every state |
+| reserve protects the recognised from the rest | ledger model: at every state the known provider is served and can leave and come back, also when it was away from the start |
+| late or repeated answers do not touch another session | serial per taking; at every state, every wrong serial on every slot changes nothing |
+| recovery of health, neither evaded nor permanent without cause | policy written in `mcp_prov.h`; strikes bounded, one answer takes one off, one chance always left; permanent loss leaves only by an explicit act |
+| collective exhaustion by several unknown | configurations with three strangers; a stranger that did nothing wrong is served too |
+| plain programs pay nothing for it | `make check-plain`: no symbol of sessions, accounts or hosts in pool, server, loop or a plain program |
+
+Ledger model: 3749454 states, 434226883 checks, 0 failures. Before the change the same tests
+failed. The gap they showed: an answer repeated, or from a provider wrongly declared ended,
+could complete a call of another session that had the slot.
+
+m68k text: prov 2823 to 2951, host 1489 to 1541; pool, server and loop unchanged. C 13.2 ms,
+W 10.7, S 6.46, as before within noise. Call slot 34 bytes.
+
+Limits: the model bounds openings to 3, dispatches to 2 or 3 and client timeouts to 1 for each
+configuration; larger combinations are not covered. A provider that writes into a buffer
+after its time corrupts whoever has it now: accounting does not prevent that. Strikes of the
+shared account can be worked off by an accomplice that answers well; they only shorten
+patience, so the bytes are what protects.
 
 ## What was not tried
 

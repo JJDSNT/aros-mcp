@@ -62,7 +62,7 @@ static void load(void)
     sess.tools = mod->tools;
     sess.ntools = mod->ntools;
     sess.wake = mod->wake;
-    e = mcp_host_open(&host, &sess);
+    e = mcp_host_open(&host, &sess, NULL);
     if (!e) mod->start(&sess, sess.gen);
     printf("loaded: %s\n", e ? e : "ok");
 }

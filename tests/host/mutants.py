@@ -59,7 +59,7 @@ M = [
  ("prov", "if (s->head < 0) s->tail = -1;", ""),
  ("prov", "    } else if (c->state == MCP_K_DETACHED) {", "    } else if (0) {"),
  ("prov", "if (s->quarantined == 0) s->timeouts = 0;", ""),
- ("prov", "s->timeouts = 0;\n        acct(s)", "acct(s)"),
+ ("prov", "s->timeouts = 0;\n        if (acct(s)", "if (acct(s)"),
  ("prov", "s->lent--;\n        s->timeouts = 0;", "s->timeouts = 0;"),
  ("prov", "if (r->state == MCP_R_RUNNING) r->effect = MCP_E_DONE;", ""),
  ("prov", "(taken_too && c->state == MCP_K_TAKEN)", "(c->state == MCP_K_TAKEN)"),
@@ -77,7 +77,17 @@ M = [
  ("prov", "s->state == MCP_P_OPEN || !all_free(s)", "s->state == MCP_P_OPEN"),
  ("prov", "if (!s->charged || s->state == MCP_P_OPEN || !all_free(s)) return;", "if (!s->charged || !all_free(s)) return;"),
  ("prov", "    acct(s)->used -= s->block;", ""),
- ("prov", "if (s->state == MCP_P_OPEN && s->timeouts > acct(s)->strikes) acct(s)->strikes = s->timeouts;", ""),
+ ("prov", "    a->strikes += s->timeouts;", ""),
+ ("prov", "    a->strikes += s->timeouts;", "    a->strikes = s->timeouts;"),
+ ("prov", "if (a->strikes > MCP_STRIKES_MAX) a->strikes = MCP_STRIKES_MAX;", ""),
+ ("prov", "if (s->state != MCP_P_OPEN) return;\n    a->strikes", "a->strikes"),
+ ("prov", "if (c->serial != serial) {", "if (0) {"),
+ ("prov", "        c->serial++;", ""),
+ ("prov", "    a->max_quarantined = max_quarantined;", ""),
+ ("prov", "    a->max = max;", "    a->max = 0;"),
+ ("host", "s->account = h->assign ? h->assign(h->assign_ctx, s, evidence) : 0;", "if (h->assign) s->account = h->assign(h->assign_ctx, s, evidence);"),
+ ("host", "if (s->account < 0 || s->account >= s->ledger->count) s->account = 0;", ""),
+ ("host", "!mcp_prov_idle(h->sessions[i]) || mcp_prov_pinned(h->sessions[i])", "0"),
  ("prov", "if (a->quarantined >= a->max_quarantined) return", "if (0) return"),
  ("prov", "if (l->quarantined >= l->max_quarantined && a->used + s->block > a->reserved)", "if (0)"),
  ("prov", "if (l->quarantined >= l->max_quarantined && a->used + s->block > a->reserved)", "if (l->quarantined >= l->max_quarantined)"),
@@ -101,7 +111,8 @@ M = [
  ("prov", "pin = s->charged || s->unproven;", "pin = s->charged;"),
  ("prov", "pin = s->charged || s->unproven;", "pin = s->unproven;"),
  ("prov", "o = s->gen != gen || s->state", "o = s->state"),
- ("prov", "acct(s)->strikes = 0;", ""),
+ ("prov", "if (acct(s)->strikes) acct(s)->strikes--;", "acct(s)->strikes = 0;"),
+ ("prov", "if (acct(s)->strikes) acct(s)->strikes--;", ""),
  ("prov", "        health(s);\n        settle(s);", "        health(s);"),
  ("pool", "!p->max_sync || p->sync < p->max_sync || p->stopping", "1"),
  ("pool", "p->sync < p->max_sync || p->stopping", "p->sync < p->max_sync"),
@@ -143,7 +154,7 @@ def run(item):
         if a not in s: return "STALE", f, a, b
         open(p, "w").write(s.replace(a, b, 1))
         src = [f"{t}/src/core/mcp_{x}.c" for x in ("json", "schema", "server", "http", "pool", "prov", "host")]
-        for test in (["pool", "prov", "ledger", "park"] if f in ("pool", "prov") else ["core", "parity"]):
+        for test in (["pool", "prov", "ledger", "park"] if f in ("pool", "prov") else ["parity"] if f == "host" else ["core", "parity"]):
             # the models find by invariant; sanitizers only slow them down
             san = [] if f in ("pool", "prov") else ["-g", "-fsanitize=address,undefined", "-fno-sanitize-recover=all"]
             subprocess.run(["cc", "-std=gnu99", "-w", "-O2", *san,

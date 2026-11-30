@@ -70,10 +70,10 @@ static void *provider(void *v)
         pthread_mutex_unlock(&pm);
         while ((c = mcp_prov_take(&sess, __atomic_load_n(&pgen, __ATOMIC_ACQUIRE))) != NULL) {
             if (!strcmp(c->tool->name, "p_hang")) { for (i = 0; i < 2 && held[i]; i++) ; held[i] = c; continue; }
-            mcp_prov_answer(c, c->len, 0);      /* the arguments are the answer */
+            mcp_prov_answer(c, c->serial, c->len, 0);      /* the arguments are the answer */
         }
         for (i = 0; i < 2 && (rel || stop); i++)
-            if (held[i]) { memcpy(held[i]->buf, "\"late\"", 6); mcp_prov_answer(held[i], 6, 0); held[i] = NULL; }
+            if (held[i]) { memcpy(held[i]->buf, "\"late\"", 6); mcp_prov_answer(held[i], held[i]->serial, 6, 0); held[i] = NULL; }
     }
     return NULL;
 }
@@ -101,7 +101,7 @@ static long tick(void *v)
     want_gone = want_open = want_signal = 0;
     pthread_mutex_unlock(&pm);
     if (g) mcp_prov_gone(&sess, 0);
-    if (o) { last_open = mcp_host_open(&host, &sess); __atomic_store_n(&pgen, sess.gen, __ATOMIC_RELEASE); fprintf(stderr, "open: %s\n", last_open ? last_open : "ok"); }
+    if (o) { last_open = mcp_host_open(&host, &sess, NULL); __atomic_store_n(&pgen, sess.gen, __ATOMIC_RELEASE); fprintf(stderr, "open: %s\n", last_open ? last_open : "ok"); }
     if (sg) { mcp_prov_signal(&sess, sess.gen); mcp_prov_signal(&sess, sess.gen); }
     changes += mcp_host_changed(&host);
     return 20;

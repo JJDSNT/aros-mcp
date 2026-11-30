@@ -66,12 +66,12 @@ static void provider(void)
         while (!quit && (c = mcp_prov_take(&sess, gen)) != NULL) {
             if (!strcmp(c->tool->name, "p_hang")) { held = c; continue; }
             if (!strcmp(c->tool->name, "p_quit")) { quit = 1; break; }
-            mcp_prov_answer(c, c->len, 0);
+            mcp_prov_answer(c, c->serial, c->len, 0);
         }
         if (!quit) Wait(pmask);
     }
     (void)held;
-    if (!quit) { if (held) mcp_prov_answer(held, 2, 1); while (!mcp_prov_close(&sess, gen)) Delay(1); }
+    if (!quit) { if (held) mcp_prov_answer(held, held->serial, 2, 1); while (!mcp_prov_close(&sess, gen)) Delay(1); }
     if (quit) GetSysTime(&t_quit);
     Forbid();
     ptask = NULL;
@@ -121,7 +121,7 @@ static long tick(void *v)
         mcp_prov_gone(&sess, 1);        /* it passed nothing on: what it had comes back */
         printf("provider ended: idle %d, lent %d\n", mcp_prov_idle(&sess), sess.lent);
         if (!reopened) {
-            const char *e = mcp_host_open(&host, &sess);
+            const char *e = mcp_host_open(&host, &sess, NULL);
             reopened = 1;
             printf("reopen: %s\n", e ? e : "ok");
             if (!e) start();
@@ -133,7 +133,7 @@ static long tick(void *v)
 
 static void ready(void *v)
 {
-    const char *e = mcp_host_open(&host, &sess);
+    const char *e = mcp_host_open(&host, &sess, NULL);
     (void)v;
     printf("open: %s\n", e ? e : "ok");
     if (!e) start();

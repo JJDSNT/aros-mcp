@@ -33,6 +33,8 @@ marks, in a module that plain programs do not link. Models A, C and D stay open;
 - [x] workers shared fairly with synchronous providers
 - [x] buffers per endpoint configurable, with profiles and refusal to start when the lists do not fit
 - [x] cumulative limits by session, account and endpoint; reconnection, late answers, endpoint stop with memory lent, healthy providers served
+- [x] accounts assigned by the endpoint, serial of each taking, explicit recovery, collective exhaustion
+- [x] plain programs link none of it (`make check-plain`)
 - [x] plain and deferred tools mean the same (parity test)
 - [ ] trim what a plain program pays (+3085 bytes of text on m68k since before ADR 011)
 - [ ] fairness where there is one worker
@@ -51,3 +53,5 @@ marks, in a module that plain programs do not link. Models A, C and D stay open;
   unknown although it was known.
 - 2026-11-30: second stage; see the second half of the evidence. Limits are charged to accounts, not to
   claimed names; all unrecognised providers share one.
+- 2026-11-30: third stage: serial per taking, recovery policy, assignment by the endpoint without any
+  registry (how evidence is gathered is left to ISSUE-0016).

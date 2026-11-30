@@ -7,7 +7,7 @@ CORE = $(wildcard src/core/*.c)
 DEPS = $(CORE) $(wildcard src/core/*.h) tests/host/fixture.h
 B = build
 
-.PHONY: all test fuzz size-m68k clean
+.PHONY: check-plain all test fuzz size-m68k clean
 NET = src/net/mcp_loop.c src/net/plat_posix.c
 all: $(B)/mcpcall $(B)/test_client $(B)/test_core $(B)/test_pool $(B)/test_prov $(B)/test_ledger $(B)/test_park $(B)/test_parity $(B)/two_loops $(B)/two_loops_tsan $(B)/fuzz $(B)/json_cli $(B)/posix_server $(B)/posix_server_tsan
 
@@ -28,6 +28,11 @@ $(B)/two_loops: tests/host/two_loops.c $(DEPS) $(NET) src/net/mcp_call.c $(wildc
 $(B)/two_loops_tsan: tests/host/two_loops.c $(DEPS) $(NET) src/net/mcp_call.c $(wildcard src/net/*.h)
 	$(CC) $(WARN) -g -O1 -fsanitize=thread -o $@ $< $(CORE) $(NET) src/net/mcp_call.c -lpthread
 
+# The models find by invariant: optimised, no sanitizers.
+$(B)/test_prov $(B)/test_ledger $(B)/test_park: $(B)/%: tests/host/%.c $(DEPS)
+	@mkdir -p $(B)
+	$(CC) $(WARN) -O2 -o $@ $< $(CORE)
+
 $(B)/%: tests/host/%.c $(DEPS)
 	@mkdir -p $(B)
 	$(CC) $(WARN) $(SAN) -o $@ $< $(CORE) -lpthread
@@ -41,6 +46,16 @@ test: $(B)/test_core $(B)/test_client $(B)/test_pool $(B)/test_prov $(B)/test_le
 	$(B)/test_park
 	$(B)/test_parity
 	$(B)/two_loops
+
+# A program of plain callbacks must not link sessions, accounts or quarantine.
+check-plain:
+	@mkdir -p $(B)
+	$(CC) -std=gnu99 -O2 -c -o $(B)/pl_loop.o src/net/mcp_loop.c
+	$(CC) -std=gnu99 -O2 -c -o $(B)/pl_server.o src/core/mcp_server.c
+	$(CC) -std=gnu99 -O2 -c -o $(B)/pl_pool.o src/core/mcp_pool.c
+	! nm -u $(B)/pl_loop.o $(B)/pl_server.o $(B)/pl_pool.o | grep -E 'mcp_(prov|host)_'
+	$(CC) -std=gnu99 -O2 -w -DPLAIN -o $(B)/plainbench tests/bench/provbench.c src/net/plat_posix.c src/core/mcp_json.c src/core/mcp_schema.c src/core/mcp_server.c src/core/mcp_pool.c -lpthread
+	! nm $(B)/plainbench | grep -E 'mcp_(prov|host)_'
 
 fuzz: $(B)/fuzz
 	$(B)/fuzz 300000

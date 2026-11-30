@@ -103,7 +103,7 @@ static void __attribute__((noinline)) provide(void)
     mcp_pcall *c;
     while ((c = mcp_prov_take(&sess, 1)) != NULL) {
         memcpy(c->buf, "\"hello\"", 7);
-        mcp_prov_answer(c, 7, 0);
+        mcp_prov_answer(c, c->serial, 7, 0);
     }
 }
 #endif
@@ -178,7 +178,7 @@ int main(int argc, char **argv)
     sess.wake_ctx = &net;
     mcp_host_init(&host, &srv, sessions, 1, &pool);
     wsrv.dir = srv.dir;
-    if (mcp_host_open(&host, &sess)) { printf("no session\n"); return 20; }
+    if (mcp_host_open(&host, &sess, NULL)) { printf("no session\n"); return 20; }
     direct("S+", n);
     printf("sizes: session %lu, call slot %lu, host %lu, req %lu, tool %lu, pool %lu, server %lu\n", (unsigned long)sizeof(mcp_session), (unsigned long)sizeof(mcp_pcall),
            (unsigned long)sizeof(mcp_host), (unsigned long)sizeof(mcp_req), (unsigned long)sizeof(mcp_tool), (unsigned long)sizeof(mcp_pool), (unsigned long)sizeof(mcp_server));
