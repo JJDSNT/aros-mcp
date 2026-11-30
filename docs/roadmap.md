@@ -7,3 +7,6 @@
 6. Prototype scoped MIDIHub adapter and ARexx bridge; validate native ownership and real-time separation.
 7. Review portability, security, upstream integration and documentation before stabilization.
 Gates are candidate research sequence, not committed delivery schedule. No implementation-ready claims.
+
+## Additional system integration gate
+Inventory OS-facing read-only tools and public APIs; audit AmiMCP source, licensing and AROS compatibility; prototype an optional System MCP Server only after core lifecycle and security contracts are validated. Validate application SDK separately. Record agent.library/agentd as future independent orchestration research, not a prerequisite or committed MCP implementation.
