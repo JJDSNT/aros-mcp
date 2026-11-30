@@ -20,3 +20,6 @@ References are candidates, not selected dependencies. Prior discussions reviewed
 | [osc-bridge](https://github.com/roomi-fields/osc-bridge), [mcp-midi-controller](https://github.com/teemow/mcp-midi-controller) | Hardware control and semantic adapters |
 | [Windows MIDI Services](https://github.com/microsoft/MIDI), [ALSA sequencer](https://www.alsa-project.org/alsa-doc/alsa-lib/seq.html) | Native endpoint and scheduling boundaries |
 Audit exact revisions, licenses, dependencies, protocol coverage and source before adoption. Project-reported metrics are not independently verified.
+
+## Desktop agent integration
+[OpenPets](https://github.com/OpenPetsHQ/openpets) (MIT upstream): desktop companion, plugin SDK, provider abstraction, agent events, MCP server and separate remote-control protocol. Study upstream architecture and agent integration documentation for native adapters, leases, nonblocking events and privacy. AROS port source and feature parity remain unverified. [Ollama](https://github.com/ollama/ollama), [llama.cpp](https://github.com/ggml-org/llama.cpp), [LM Studio](https://lmstudio.ai/) and [vLLM](https://github.com/vllm-project/vllm) are external inference ecosystem references, not dependencies.
