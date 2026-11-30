@@ -1,7 +1,7 @@
 ---
 id: ISSUE-0015
 title: "Architectural exercises for the provider contracts"
-status: ready
+status: review
 priority: high
 type: research
 owner: jaime
@@ -70,12 +70,12 @@ none knowing the others. It connects with the musical references in
 
 # Validation steps
 
-- [ ] E1 written for A, C and D
+- [x] E1 written for A, C and D
 - [ ] E2 written for A, C and D, with the ownership trace of the interrupted call
-- [ ] E3 written, with and without SSE
-- [ ] E4 written, with a timeline that separates agent, endpoint, provider and
+- [x] E3 written, with and without SSE
+- [x] E4 written, with a timeline that separates agent, endpoint, provider and
       real-time work
-- [ ] API requirements extracted and compared with the limits in provider-model.md
+- [x] API requirements extracted and compared with the limits in provider-model.md
 - [ ] review by the maintainer
 
 # Success / failure criterion
@@ -88,3 +88,6 @@ none knowing the others. It connects with the musical references in
 # Log
 
 - 2026-11-30: created at the maintainer's request.
+- 2026-11-30: first version in [docs/provider-exercises.md](../../docs/provider-exercises.md), 16
+  requirements. E2 has the ownership trace of the interrupted call but no separate
+  treatment of A and D, so its step stays open. Waits for review.

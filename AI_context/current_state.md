@@ -40,7 +40,7 @@ The library is generic; how AROS components provide capabilities is open.
 | [0012](issues/ISSUE-0012.md) | Shared mcp.library and expunge | M2 | backlog | high |
 | [0013](issues/ISSUE-0013.md) | TLS for advertised endpoints | M3 | doing | critical |
 | [0014](issues/ISSUE-0014.md) | DNS-SD gaps | M3 | ready | medium |
-| [0015](issues/ISSUE-0015.md) | Architectural exercises for the provider contracts | none | ready | high |
+| [0015](issues/ISSUE-0015.md) | Architectural exercises for the provider contracts | none | review | high |
 | [0016](issues/ISSUE-0016.md) | Evaluate application.library before any new registry | none | doing | high |
 
 ## Pinned revisions
@@ -61,8 +61,10 @@ The library is generic; how AROS components provide capabilities is open.
 
 ## Next
 
-1. Maintainer: which of U1 to U4 (TLS evaluation) to take upstream, and how.
-2. TLS in the client, then the server, behind the same core.
-3. Provider contracts on paper: 0015, and the other mechanisms of 0016. They gate
-   the public API and the shared library (0012), not the prototypes.
-4. DNS-SD gaps (0014) and MRTR (0011).
+1. **Priority:** review of the provider exercises (0015, in review) and of ADR 011, then the
+   rest of 0016. They gate the public API and the shared library (0012).
+2. Refactor for requirements R1 to R5 and R7 once ADR 011 is decided.
+3. Beside it: TLS in the client (0013), DNS-SD gaps (0014), MRTR (0011).
+
+AROS-wide findings live in aros-matter (ISSUE-0010 application.library, ISSUE-0011
+entropy.resource) and do not gate this project.

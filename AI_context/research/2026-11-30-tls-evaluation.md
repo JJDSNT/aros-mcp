@@ -130,6 +130,10 @@ are safe. Consequences in a running program were not tested.
 | U4a | `entropy.resource` in the m68k boot | absent; TLS impossible, AROSTCP on a silent fallback; about 2 KB | module glue size; only `arch/m68k-amiga` was read |
 | U4b | feed `AddEntropy()` and a finer clock | no caller found; collector read | how much entropy it really gives; U4a without it is presence, not quality |
 
+U4a must not be proposed alone: it would turn the refusals of mbedTLS and
+security.library into successes without shown entropy. Its contract, consumers and
+sources are studied independently in aros-matter ISSUE-0011.
+
 Each is independent of this project. None is proposed yet. U1 without U4a gives
 m68k nothing.
 

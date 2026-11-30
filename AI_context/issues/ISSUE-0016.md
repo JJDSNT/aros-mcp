@@ -70,3 +70,5 @@ exchange, death of the owner. **Out:** choosing or implementing.
   `dnssd_server.c` uses for its sessions. See aros-matter ISSUE-0010. It also suits the
   "provider gone" outcome of exercise E2, whatever the mechanism. A task that crashed
   but is left suspended still exists, so it is not covered.
+- 2026-11-30: correction: `dnssd_server.c` uses the end-of-task hook of task.resource first and
+  the search by id as recovery. The cleanup design is in aros-matter ISSUE-0010.
