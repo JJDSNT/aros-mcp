@@ -7,12 +7,9 @@
 #define META_CLIENT  "io.modelcontextprotocol/clientInfo"
 #define META_SERVER  "io.modelcontextprotocol/serverInfo"
 
-const char *mcp_server_add_tool(mcp_server *s, mcp_tool *t)
+const char *mcp_tool_check(mcp_tool *t)
 {
-    const char *why;
     size_t i, n = t->name ? strlen(t->name) : 0;
-    int j;
-
     if (n < 1 || n > 128) return "tool name length";
     for (i = 0; i < n; i++) {
         char c = t->name[i];
@@ -21,14 +18,22 @@ const char *mcp_server_add_tool(mcp_server *s, mcp_tool *t)
             return "tool name character";
     }
     if (!t->description || !*t->description) return "tool needs a description";
-    if (!t->fn || !t->input_schema) return "tool needs a handler and a schema";
-    if (s->tool_count >= s->tool_cap) return "tool table full";
-    for (j = 0; j < s->tool_count; j++)
-        if (!strcmp(s->tools[j]->name, t->name)) return "duplicate tool name";
+    if (!t->input_schema) return "tool needs a schema";
     if (mcp_json_parse(t->input_schema, strlen(t->input_schema),
                        t->schema_nodes, t->schema_cap, &t->schema) != MCP_JSON_OK)
         return "schema is not valid JSON within limits";
-    if ((why = mcp_schema_check(&t->schema)) != NULL) return why;
+    return mcp_schema_check(&t->schema);
+}
+
+const char *mcp_server_add_tool(mcp_server *s, mcp_tool *t)
+{
+    const char *why = mcp_tool_check(t);
+    int j;
+    if (why) return why;
+    if (!t->fn) return "tool needs a handler";
+    if (s->tool_count >= s->tool_cap) return "tool table full";
+    for (j = 0; j < s->tool_count; j++)
+        if (!strcmp(s->tools[j]->name, t->name)) return "duplicate tool name";
     s->tools[s->tool_count++] = t;
     return NULL;
 }
@@ -168,6 +173,28 @@ static int do_discover(call *c)
     return result_end(c, &w);
 }
 
+static void list_tool(mcp_writer *w, const mcp_tool *t)
+{
+    if (!t->exposed) return;
+    mcp_w_obj(w);
+    mcp_w_key(w, "name");
+    mcp_w_cstr(w, t->name);
+    if (t->title) {
+        mcp_w_key(w, "title");
+        mcp_w_cstr(w, t->title);
+    }
+    mcp_w_key(w, "description");
+    mcp_w_cstr(w, t->description);
+    mcp_w_key(w, "inputSchema");
+    mcp_w_raw(w, cs(t->input_schema));
+    mcp_w_key(w, "annotations");
+    mcp_w_obj(w);
+    mcp_w_key(w, "readOnlyHint");
+    mcp_w_bool(w, t->read_only);
+    mcp_w_obj_end(w);
+    mcp_w_obj_end(w);
+}
+
 static int do_list(call *c, int params)
 {
     mcp_writer w;
@@ -178,26 +205,13 @@ static int do_list(call *c, int params)
     result_begin(c, &w);
     mcp_w_key(&w, "tools");
     mcp_w_arr(&w);
-    for (i = 0; i < c->s->tool_count; i++) {
-        const mcp_tool *t = c->s->tools[i];
-        if (!t->exposed) continue;
-        mcp_w_obj(&w);
-        mcp_w_key(&w, "name");
-        mcp_w_cstr(&w, t->name);
-        if (t->title) {
-            mcp_w_key(&w, "title");
-            mcp_w_cstr(&w, t->title);
-        }
-        mcp_w_key(&w, "description");
-        mcp_w_cstr(&w, t->description);
-        mcp_w_key(&w, "inputSchema");
-        mcp_w_raw(&w, cs(t->input_schema));
-        mcp_w_key(&w, "annotations");
-        mcp_w_obj(&w);
-        mcp_w_key(&w, "readOnlyHint");
-        mcp_w_bool(&w, t->read_only);
-        mcp_w_obj_end(&w);
-        mcp_w_obj_end(&w);
+    for (i = 0; i < c->s->tool_count; i++) list_tool(&w, c->s->tools[i]);
+    if (c->s->dir) {
+        const mcp_dir *dir = c->s->dir;
+        const mcp_tool *t;
+        void *hold = NULL;
+        int cur = 0;
+        while ((t = dir->next(dir->ctx, &cur, &hold)) != NULL) list_tool(&w, t);
     }
     mcp_w_arr_end(&w);
     cache_hints(&w);
@@ -279,56 +293,12 @@ static int header_eq(const call *c, mcp_span h, int node)
     return mcp_json_str_eq(&c->d, node, buf, n);
 }
 
-static int do_call(call *c, const mcp_meta *meta, int params)
+/* Runs fn and turns the one value it writes into the result. */
+static int emit(call *c, mcp_tool_fn fn, void *user, const mcp_doc *ad, int args)
 {
-    static const mcp_node empty_node = { 0, 2, 1, MCP_J_OBJ };
-    mcp_doc empty;
-    const mcp_doc *ad = &c->d;
-    const mcp_tool *t = NULL;
     mcp_writer w, plain, inner;
     const char *why;
     size_t start;
-    int name = mcp_json_get(&c->d, params, "name");
-    int args = mcp_json_get(&c->d, params, "arguments");
-    int i, key;
-
-    if (meta && !meta->name.p)
-        return fail(c, 400, MCP_E_HEADER, "Missing required header: Mcp-Name");
-    if (!is(c, name, MCP_J_STR))
-        return fail(c, 400, MCP_E_PARAMS, "params.name must be a string");
-    if (meta && !header_eq(c, meta->name, name))
-        return fail(c, 400, MCP_E_HEADER, "Mcp-Name header does not match params.name");
-    if (args >= 0 && !is(c, args, MCP_J_OBJ))
-        return fail(c, 400, MCP_E_PARAMS, "params.arguments must be an object");
-
-    for (i = 0; i < c->s->tool_count && !t; i++)
-        if (mcp_json_str_eq(&c->d, name, c->s->tools[i]->name, strlen(c->s->tools[i]->name)))
-            t = c->s->tools[i];
-    if (!t || !t->exposed) return fail(c, 200, MCP_E_PARAMS, "Unknown tool");
-
-    if (args < 0) {
-        empty.text = "{}";
-        empty.nodes = &empty_node;
-        empty.count = 1;
-        ad = &empty;
-        args = 0;
-    }
-    if ((why = mcp_schema_validate(&t->schema, ad, args, &key)) != NULL) {
-        char msg[160];
-        size_t n = 0;
-        append(msg, sizeof msg, &n, "Invalid arguments: ");
-        append(msg, sizeof msg, &n, why);
-        if (key >= 0) {
-            char kb[64];
-            long kn = mcp_json_str_copy(&t->schema, key, kb, sizeof kb - 1);
-            if (kn >= 0) {
-                kb[kn] = 0;
-                append(msg, sizeof msg, &n, ": ");
-                append(msg, sizeof msg, &n, kb);
-            }
-        }
-        return tool_error(c, msg, n);
-    }
 
     result_begin(c, &w);
     plain = w;
@@ -337,7 +307,7 @@ static int do_call(call *c, const mcp_meta *meta, int params)
     /* The handler gets its own root, so it cannot touch the envelope. */
     mcp_w_init(&inner, w.buf + w.len, w.err ? 0 : w.cap - w.len);
     why = NULL;
-    if (t->fn(t->user, c->tok, ad, args, &inner, &why) != 0) {
+    if (fn(user, c->tok, ad, args, &inner, &why) != 0) {
         if (!why) why = "Tool failed";
         return tool_error(c, why, strlen(why));
     }
@@ -371,6 +341,73 @@ static int do_call(call *c, const mcp_meta *meta, int params)
     mcp_w_key(&w, "isError");
     mcp_w_bool(&w, 0);
     return result_end(c, &w);
+}
+
+static int do_call(call *c, const mcp_meta *meta, int params)
+{
+    static const mcp_node empty_node = { 0, 2, 1, MCP_J_OBJ };
+    mcp_doc empty;
+    const mcp_doc *ad = &c->d;
+    const mcp_tool *t = NULL;
+    const char *why;
+    mcp_span args_raw;
+    void *hold = NULL;
+    int name = mcp_json_get(&c->d, params, "name");
+    int args = mcp_json_get(&c->d, params, "arguments");
+    int i, key;
+
+    if (meta && !meta->name.p)
+        return fail(c, 400, MCP_E_HEADER, "Missing required header: Mcp-Name");
+    if (!is(c, name, MCP_J_STR))
+        return fail(c, 400, MCP_E_PARAMS, "params.name must be a string");
+    if (meta && !header_eq(c, meta->name, name))
+        return fail(c, 400, MCP_E_HEADER, "Mcp-Name header does not match params.name");
+    if (args >= 0 && !is(c, args, MCP_J_OBJ))
+        return fail(c, 400, MCP_E_PARAMS, "params.arguments must be an object");
+
+    for (i = 0; i < c->s->tool_count && !t; i++)
+        if (mcp_json_str_eq(&c->d, name, c->s->tools[i]->name, strlen(c->s->tools[i]->name)))
+            t = c->s->tools[i];
+    if (!t && c->s->dir) t = c->s->dir->find(c->s->dir->ctx, &c->d, name, &hold);
+    if (!t || !t->exposed) {
+        if (hold) c->s->dir->drop(c->s->dir->ctx, hold);
+        return fail(c, 200, MCP_E_PARAMS, "Unknown tool");
+    }
+
+    if (args < 0) {
+        empty.text = "{}";
+        empty.nodes = &empty_node;
+        empty.count = 1;
+        ad = &empty;
+        args = 0;
+    }
+    args_raw = mcp_json_raw(ad, args);
+    if ((why = mcp_schema_validate(&t->schema, ad, args, &key)) != NULL) {
+        char msg[160];
+        const mcp_doc *sd = &t->schema;
+        size_t n = 0;
+        append(msg, sizeof msg, &n, "Invalid arguments: ");
+        append(msg, sizeof msg, &n, why);
+        if (key >= 0) {
+            char kb[64];
+            long kn = mcp_json_str_copy(sd, key, kb, sizeof kb - 1);
+            if (kn >= 0) {
+                kb[kn] = 0;
+                append(msg, sizeof msg, &n, ": ");
+                append(msg, sizeof msg, &n, kb);
+            }
+        }
+        if (hold) c->s->dir->drop(c->s->dir->ctx, hold);
+        return tool_error(c, msg, n);
+    }
+
+    if (!t->fn) {
+        int d = c->s->dir->defer(c->s->dir->ctx, hold, t, args_raw, c->tok->ctx);
+        c->s->dir->drop(c->s->dir->ctx, hold);
+        if (d) return MCP_DEFERRED;
+        return tool_error(c, "The provider is not accepting calls now", 39);
+    }
+    return emit(c, t->fn, t->user, ad, args);
 }
 
 static int starts(const call *c, int node, const char *pfx)
@@ -412,6 +449,7 @@ int mcp_server_handle(mcp_server *s, const mcp_meta *meta, const mcp_token *tok,
             return fail(&c, 400, MCP_E_REQUEST, "id must be a string or integer");
         if (raw.n > MCP_MAX_ID) return fail(&c, 400, MCP_E_REQUEST, "id too long");
         c.id = raw;
+        if (tok && tok->id) tok->id(tok->ctx, raw);
     }
     v = mcp_json_get(&c.d, 0, "jsonrpc");
     if (!mcp_json_str_eq(&c.d, v, "2.0", 3))
@@ -471,4 +509,57 @@ int mcp_server_handle(mcp_server *s, const mcp_meta *meta, const mcp_token *tok,
     return fail(&c, 404, MCP_E_METHOD, init
         ? "initialize is not supported; this server implements " MCP_PROTOCOL_VERSION
         : "Method not found");
+}
+
+static int copy_value(void *user, const mcp_token *tok, const mcp_doc *a, int n, mcp_writer *w, const char **e)
+{
+    (void)tok; (void)a; (void)n; (void)e;
+    mcp_w_raw(w, *(const mcp_span *)user);
+    return 0;
+}
+
+int mcp_server_complete(mcp_server *s, mcp_span id, mcp_span answer, int is_error,
+                        char *out, size_t cap, size_t *out_len)
+{
+    call c;
+    memset(&c, 0, sizeof c);
+    c.s = s;
+    c.id = id;
+    c.out = out;
+    c.cap = cap;
+    c.out_len = out_len;
+    *out_len = 0;
+    if (is_error) return tool_error(&c, answer.p, answer.n);
+    if (mcp_json_parse(answer.p, answer.n, s->nodes, s->node_cap, &c.d) != MCP_JSON_OK)
+        return fail(&c, 500, MCP_E_INTERNAL, "Tool produced invalid output");
+    /* the value alone, without surrounding blanks */
+    answer = mcp_json_raw(&c.d, 0);
+    return emit(&c, copy_value, &answer, NULL, 0);
+}
+
+int mcp_server_failure(mcp_span id, const char *msg, int effect, char *out, size_t cap, size_t *out_len)
+{
+    static const char *const known[] = { "none", "unknown", "happened" };
+    call c;
+    mcp_writer w;
+    memset(&c, 0, sizeof c);
+    c.id = id;
+    c.out = out;
+    c.cap = cap;
+    c.out_len = out_len;
+    envelope(&c, &w);
+    mcp_w_key(&w, "error");
+    mcp_w_obj(&w);
+    mcp_w_key(&w, "code");
+    mcp_w_int(&w, MCP_E_INTERNAL);
+    mcp_w_key(&w, "message");
+    mcp_w_cstr(&w, msg);
+    mcp_w_key(&w, "data");
+    mcp_w_obj(&w);
+    mcp_w_key(&w, "effect");
+    mcp_w_cstr(&w, known[effect]);
+    mcp_w_obj_end(&w);
+    mcp_w_obj_end(&w);
+    mcp_w_obj_end(&w);
+    return finish(&c, &w, 200);
 }

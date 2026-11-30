@@ -5,6 +5,15 @@ enum { C_FREE, C_READ, C_RUN, C_WRITE, C_LINGER };
 
 static mcp_loop *L;                 /* one loop per program */
 
+static void got_id(void *ctx, mcp_span id)
+{
+    mcp_req *r = ctx;
+    mcp_pool *p = r->pool;
+    p->ops.lock(p->ops.ctx);
+    ((mcp_job *)r->data)->id = id;
+    p->ops.unlock(p->ops.ctx);
+}
+
 static void worker(int index)
 {
     mcp_loop *l = L;
@@ -14,10 +23,20 @@ static void worker(int index)
             mcp_job *j = r->data;
             mcp_token tok;
             tok.cancelled = mcp_req_cancelled;
+            tok.id = got_id;
             tok.ctx = r;
-            j->status = mcp_server_handle(&l->wserver[index], &j->q.meta, &tok,
+            if (r->call) {
+                j->status = l->server->dir->complete(&l->wserver[index], r, j->id,
+                                                     j->out, sizeof j->out, &j->out_len);
+                mcp_req_finish(r);
+                mcp_req_release(r);
+                continue;
+            }
+            int st = mcp_server_handle(&l->wserver[index], &j->q.meta, &tok,
                                           j->in + j->head_len, j->q.content_length,
                                           j->out, sizeof j->out, &j->out_len);
+            if (st == MCP_DEFERRED) continue;   /* r may be anywhere by now */
+            j->status = st;
             mcp_req_finish(r);
             mcp_req_release(r);     /* the job is not ours from here on */
         } else if (mcp_pool_stopping(&l->pool))
@@ -60,6 +79,27 @@ static int allowed(mcp_loop *l)
     if (l->tokens < 1000) return 0;
     l->tokens -= 1000;
     return 1;
+}
+
+/* The request ended without its answer; the worker or the provider may still
+ * own the job's buffers, so this is written from the stack, once, best effort. */
+static void failed(mcp_loop *l, mcp_conn *c, int status, const char *msg)
+{
+    mcp_pool *p = &l->pool;
+    char h[MCP_HTTP_HEAD_MAX], b[MCP_MIN_OUT];
+    size_t n = 0;
+    mcp_span id;
+    p->ops.lock(p->ops.ctx);
+    id = ((mcp_job *)c->req->data)->id;
+    p->ops.unlock(p->ops.ctx);
+    if (id.p) mcp_server_failure(id, msg, mcp_req_effect(c->req), b, sizeof b, &n);
+    plat_send(c->fd, h, mcp_http_head(h, status, n));
+    if (n) plat_send(c->fd, b, n);
+    plat_shutdown_send(c->fd);
+    mcp_req_release(c->req);
+    c->req = NULL;
+    c->state = C_LINGER;
+    c->deadline = plat_ms() + 1000;
 }
 
 static void reading(mcp_loop *l, mcp_conn *c)
@@ -140,6 +180,8 @@ static void accept_one(mcp_loop *l, int ls)
         c->req = mcp_pool_create(&l->pool);
         if (!c->req) break;
         j = c->req->data;
+        j->id.p = NULL;
+        j->id.n = 0;
         j->in_len = j->head_len = j->out_len = j->rhead_len = j->sent = 0;
         c->fd = fd;
         c->state = C_READ;
@@ -215,9 +257,13 @@ int mcp_loop_run(mcp_loop *l, const mcp_loop_config *cfg, const mcp_server *s,
             else if (c->state == C_LINGER && FD_ISSET(c->fd, &r)) discard(l, c);
             else if (c->state == C_RUN) {
                 mcp_job *j = c->req->data;
-                if (mcp_req_outcome(c->req) == MCP_O_DONE) {
+                int o = mcp_req_outcome(c->req);
+                if (o == MCP_O_DONE) {
                     l->n_done++;
                     respond(l, c, j->status, j->out_len);
+                } else if (o == MCP_O_GONE) {
+                    l->n_gone++;
+                    failed(l, c, 503, "The provider went away");
                 } else if (FD_ISSET(c->fd, &r))
                     discard(l, c);      /* a disconnect cancels */
             }
@@ -225,16 +271,8 @@ int mcp_loop_run(mcp_loop *l, const mcp_loop_config *cfg, const mcp_server *s,
             if (c->state != C_FREE && (int32_t)(now - c->deadline) >= 0) {
                 if (c->state == C_READ) respond(l, c, 408, 0);
                 else if (c->state == C_RUN && mcp_req_cancel(c->req, MCP_O_TIMEOUT)) {
-                    /* The worker may still own the job's buffers: answer
-                     * from here, then drop the reference. */
-                    char h[MCP_HTTP_HEAD_MAX];
                     l->n_timeout++;
-                    plat_send(c->fd, h, mcp_http_head(h, 504, 0));
-                    plat_shutdown_send(c->fd);
-                    mcp_req_release(c->req);
-                    c->req = NULL;
-                    c->state = C_LINGER;
-                    c->deadline = now + 1000;
+                    failed(l, c, 504, "The tool did not answer in time");
                 } else if (c->state != C_RUN)
                     drop(l, c);
             }

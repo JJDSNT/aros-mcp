@@ -26,6 +26,7 @@ typedef struct {
     char head[MCP_HTTP_HEAD_MAX];
     size_t in_len, head_len, out_len, rhead_len, sent;
     int status;
+    mcp_span id;                    /* under the pool's lock; p NULL until known */
     mcp_http_req q;
 } mcp_job;
 
@@ -46,7 +47,7 @@ typedef struct {
     mcp_conn conns[MCP_LOOP_CONNS];
     long tokens;                    /* rate limiter, thousandths */
     uint32_t tokens_at;
-    unsigned long n_accepted, n_refused, n_done, n_cancelled, n_timeout;
+    unsigned long n_accepted, n_refused, n_done, n_cancelled, n_timeout, n_gone;
 } mcp_loop;
 
 /* Runs until a break. 0 on a clean end, -1 could not start, -2

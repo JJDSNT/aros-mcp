@@ -1,0 +1,21 @@
+Execute SYS:System/Network/AROSTCP/S/startnet
+Wait 6
+Run >SYS:out/prov.log C:provtest
+Wait 2
+C:mcpcall >SYS:out/1-echo.log 127.0.0.1 8767 /mcp tools/call p_echo "{*"a*":1}"
+C:mcpcall >SYS:out/2-hang.log 127.0.0.1 8767 /mcp tools/call p_hang
+C:mcpcall >SYS:out/3-refused.log 127.0.0.1 8767 /mcp tools/call p_echo
+C:mcpcall >SYS:out/4-plain.log 127.0.0.1 8767 /mcp tools/call hello
+Wait 1
+C:mcpcall >SYS:out/5-unknown.log 127.0.0.1 8767 /mcp nope
+Status >ENV:pid COMMAND=C:provtest
+Break $pid C
+Wait 3
+Run >SYS:out/prov2.log C:provtest
+Wait 2
+C:mcpcall >SYS:out/6-quit.log 127.0.0.1 8767 /mcp tools/call p_quit
+Wait 1
+C:mcpcall >SYS:out/7-echo-after.log 127.0.0.1 8767 /mcp tools/call p_echo "{*"b*":2}"
+Status >ENV:pid COMMAND=C:provtest
+Break $pid C
+Wait 3

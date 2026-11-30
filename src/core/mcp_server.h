@@ -15,7 +15,11 @@ enum {
 };
 
 /* Cooperative cancellation: long handlers poll it and may stop early. */
-typedef struct { int (*cancelled)(void *ctx); void *ctx; } mcp_token;
+typedef struct {
+    int (*cancelled)(void *ctx);
+    void (*id)(void *ctx, mcp_span id);         /* optional: told the request's id */
+    void *ctx;
+} mcp_token;
 
 /* Writes exactly one JSON value to out and returns 0, or returns nonzero and
  * sets *error to static UTF-8 text. A lone JSON string becomes text content;
@@ -36,21 +40,48 @@ typedef struct {
     mcp_doc schema;                             /* set on registration */
 } mcp_tool;
 
+struct mcp_server;
+
+/* Tools that come and go (mcp_host.c). NULL in a server of plain callbacks,
+ * which then links none of it. hold keeps what was found until drop(). */
 typedef struct {
+    const mcp_tool *(*find)(void *ctx, const mcp_doc *d, int name, void **hold);
+    const mcp_tool *(*next)(void *ctx, int *cursor, void **hold);
+    void (*drop)(void *ctx, void *hold);
+    /* 1: deferred, the caller must not touch the request again */
+    int (*defer)(void *ctx, void *hold, const mcp_tool *t, mcp_span args, void *req);
+    int (*complete)(struct mcp_server *s, void *req, mcp_span id, char *out, size_t cap, size_t *out_len);
+    void *ctx;
+} mcp_dir;
+
+#define MCP_DEFERRED 0          /* instead of an HTTP status */
+
+typedef struct mcp_server {
     const char *name, *version, *instructions;  /* instructions may be NULL */
     mcp_tool **tools;                           /* caller-owned, registration order */
     int tool_cap, tool_count;
     mcp_node *nodes;                            /* request scratch */
     int node_cap;
+    const mcp_dir *dir;                         /* optional */
 } mcp_server;
 
 /* NULL on success, else a static reason. */
+const char *mcp_tool_check(mcp_tool *t);        /* parses the schema into t */
 const char *mcp_server_add_tool(mcp_server *s, mcp_tool *t);
 
 /* Mirrored transport headers; p == NULL when absent. */
 typedef struct { mcp_span version, method, name; } mcp_meta;
 
-/* Handles one message and returns the HTTP status. *out_len is 0 when there is
+/* Answers a deferred tools/call: answer is one JSON value, or UTF-8 text when
+ * is_error. id as told through the token. */
+int mcp_server_complete(mcp_server *s, mcp_span id, mcp_span answer, int is_error,
+                        char *out, size_t cap, size_t *out_len);
+
+/* A request that ended without its tool's result: JSON-RPC error whose data says
+ * what is known of the effect (0 none, 1 unknown, 2 happened). cap >= MCP_MIN_OUT. */
+int mcp_server_failure(mcp_span id, const char *msg, int effect, char *out, size_t cap, size_t *out_len);
+
+/* Handles one message and returns the HTTP status, or MCP_DEFERRED. *out_len is 0 when there is
  * no body. meta is NULL for transports without mirrored headers.
  * cap must be at least MCP_MIN_OUT. */
 int mcp_server_handle(mcp_server *s, const mcp_meta *meta, const mcp_token *tok,

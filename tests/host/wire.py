@@ -106,6 +106,34 @@ try:
         time.sleep(.15); s.close()
     time.sleep(.2); t0 = time.time()
     check("workers free after disconnects", call(10)[0] == 200 and time.time() - t0 < .5 + SLACK)
+    if not REMOTE:
+        def tool(name, **a):
+            st, h, b = post(msg("tools/call", name=name, arguments=a), *hdr("tools/call", name))
+            return st, json.loads(b) if b else None
+        listed = lambda: [t["name"] for t in json.loads(post(msg("tools/list"), *hdr("tools/list"))[2])["result"]["tools"]]
+        bg = lambda name, out: threading.Thread(target=lambda: out.append(tool(name)))
+        check("provider listed", "p_echo" in listed())
+        st, r = tool("p_echo", x=[1, {"y": "\u00e9"}])
+        check("provider answers", st == 200 and r["result"]["structuredContent"] == {"x": [1, {"y": "\u00e9"}]}, r)
+        valid("provider schema", json.dumps(r), "CallToolResultResponse")
+        check("too large for the call slot", tool("p_echo", x="a" * 600)[1]["result"]["isError"])
+        rs = []; ts = [threading.Thread(target=lambda i=i: rs.append(tool("p_echo", i=i)[1])) for i in range(20)]
+        [t.start() for t in ts]; [t.join() for t in ts]
+        check("twenty at once, answered or refused, never mixed", all(r is None or r["result"]["isError"] or "structuredContent" in r["result"] for r in rs))
+        t0 = time.time(); st, r = tool("p_hang")
+        check("hang: 504, effect unknown", st == 504 and r["error"]["data"]["effect"] == "unknown" and r["id"] == 1, (st, r))
+        valid("failure schema", json.dumps(r), "JSONRPCErrorResponse")
+        st, r = tool("p_echo"); check("refusing while quarantined", st == 200 and r["result"]["isError"], r)
+        t0 = time.time(); check("others unaffected", tool("list_volumes")[0] == 200 and tool("test_simple_text")[0] == 200 and time.time() - t0 < .3)
+        tool("c_release"); time.sleep(.2)
+        st, r = tool("p_echo", z=1); check("heals when the call really returns", r["result"].get("structuredContent") == {"z": 1}, r)
+        out = []; a = bg("p_hang", out); a.start(); time.sleep(.3); tool("c_gone"); a.join()
+        check("gone: 503, effect unknown", out[0][0] == 503 and out[0][1]["error"]["data"]["effect"] == "unknown", out)
+        check("gone: not listed, unknown tool", "p_echo" not in listed() and tool("p_echo")[1]["error"]["code"] == -32602)
+        tool("c_open"); time.sleep(.2); check("block still lent: no new session", "p_echo" not in listed())
+        tool("c_release"); time.sleep(.2); tool("c_open"); time.sleep(.2)
+        check("new session once returned", "p_echo" in listed() and tool("p_echo", q=2)[1]["result"]["structuredContent"] == {"q": 2})
+        tool("c_signal"); time.sleep(.1)
     idle = [conn() for _ in range(8)]; time.sleep(.2)
     f = conn(); check("full", f.recv(100).startswith(b"HTTP/1.1 503")); f.close()
     st = idle[0].recv(100); check("read timeout", st.startswith(b"HTTP/1.1 408"), st)
@@ -127,6 +155,7 @@ finally:
     srv.send_signal(signal.SIGTERM)
     err = srv.stderr.read().decode()
     check("clean stop with running work", srv.wait(5) == 0 and "loop rc=0" in err, err[-300:])
+    check("session ends idle, signals coalesced", "session closed 1 idle 1 changes 1" in err, err[-300:])
     check("cancel reached the tool", err.count("sleep cancelled") == 5, err.count("sleep cancelled"))
     check("no sanitizer report", "ERROR" not in err and "WARNING" not in err and "runtime error" not in err, err[:500])
 print(checks, "checks,", fails, "failures")

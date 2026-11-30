@@ -59,7 +59,7 @@ static mcp_tool tools[] = {
       sn[1], 32, 1, 0, test_sleep, NULL, { 0, 0, 0 } },
 };
 static mcp_tool *table[4];
-static mcp_server server = { "aros-mcp", "0.1", "Read-only information about an AROS system.", table, 4, 0, NULL, 0 };
+static mcp_server server = { "aros-mcp", "0.1", "Read-only information about an AROS system.", table, 4, 0, NULL, 0, NULL };
 
 #define TEMPLATE "EXPOSE/M,LISTEN/K,PORT/K/N,HOST/K,RUNMS/K/N,PUBLISH/K"
 enum { A_EXPOSE, A_LISTEN, A_PORT, A_HOST, A_RUNMS, A_PUBLISH, A_COUNT };
