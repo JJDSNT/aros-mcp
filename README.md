@@ -23,3 +23,6 @@ Target m68k, ARM, x86 and x86-64. Select implementation and dependencies through
 
 ## Model independence
 Support local and remote LLM hosts without requiring cloud access. Fully offline operation (on-device or isolated LAN) is a validation goal. OpenPets is a candidate desktop integration; see [use cases](docs/use-cases.md). Inference and agent orchestration remain outside the MCP core.
+
+## System and application interoperability
+The native MCP infrastructure is intended for both operating-system services and applications. A candidate explicit deliverable is an optional System MCP Server exposing authorized OS capabilities through public AROS APIs. The application SDK supports both providers and consumers. Neither kernel modifications nor MCP at boot are prerequisites. See [system integration](docs/system-mcp.md). Future agent orchestration remains independent of the MCP core.
