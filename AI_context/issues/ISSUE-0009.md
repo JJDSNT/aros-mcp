@@ -43,4 +43,5 @@ MidiHub. Where it lives (own repository or an examples directory) is open.
 - 2026-11-30: created as an early MidiHub tool after M1.
 - 2026-11-30: rewritten; maintainer ruled out dependency in both directions (ADR 010).
 - 2026-11-30: text search found no reference from `src`, `tests` or `Makefile`
-  here to MIDI, nor to MCP in the tracked MidiHub sources.
+  here to MIDI, nor to MCP as a word or prefix in the tracked text files of
+  aros-midihub `85553db9d5`.
