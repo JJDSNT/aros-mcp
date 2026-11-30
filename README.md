@@ -1,0 +1,22 @@
+# AROS MCP
+
+Native Model Context Protocol infrastructure for AROS, enabling bidirectional interoperability between applications, system services and AI agents.
+
+## Status
+Research and incubation; no implementation or stable ABI yet. The preferred direction is a native `mcp.library` supporting clients and servers, with an optional service daemon and independent domain adapters. MIDIHub is an initial use case, not a dependency.
+
+## Discovery
+Reuse AROS `dnssd.library` and `mdnsd` for network discovery. RFC 6762 and RFC 6763 define mDNS and DNS-SD. The IETF [Zero-Configuration Agent Discovery Internet-Draft](https://datatracker.ietf.org/doc/draft-jakab-dawn-agent-discovery-mdns/) proposes discovery of MCP and A2A services; it is not an approved RFC. Track its revisions and validate interoperability before freezing service identifiers. Discovery does not imply trust or authorization.
+
+## Research documents
+- [Architecture](docs/architecture.md)
+- [Native library](docs/mcp-library.md)
+- [Research repertoire](docs/research.md)
+- [Discovery](docs/discovery.md)
+- [Security](docs/security.md)
+- [Portability](docs/portability.md)
+- [Validation](docs/validation.md)
+- [Use cases](docs/use-cases.md)
+- [Roadmap](docs/roadmap.md)
+
+Target m68k, ARM, x86 and x86-64. Select implementation and dependencies through measured experiments, not premature commitments.
