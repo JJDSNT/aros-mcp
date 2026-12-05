@@ -73,9 +73,11 @@ time.sleep(1)
 subprocess.run(["pkill", "-KILL", "-s", str(p.pid)])
 if hp and hp.poll() is None: hp.kill()
 shutil.copytree(out, work + "/out")
+# Invalid: Amiberry fell back to pcap, or a host command was to reach AROS and the tap was
+# never opened through the TAP backend. A script that never starts the network needs neither.
 log = open(work + "/amiberry.log", "rb").read()
-if b"via TAP backend" not in log:
-    print("BENCH INVALID: Amiberry did not open aros0 through its TAP backend (pcap fallback or no network); "
+if b"BPF filter" in log or (host and b"via TAP backend" not in log):
+    print("BENCH INVALID: Amiberry did not open aros0 through its TAP backend (pcap fallback); "
           "the host could not reach AROS")
     sys.exit(3)
 shutil.rmtree(sysd); shutil.rmtree(home, ignore_errors=True)

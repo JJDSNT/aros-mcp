@@ -78,7 +78,9 @@ again. Do not combine it with the TAP backend: the tap cannot be attached twice.
   harness prints `BENCH INVALID` and exits 3, also when the host command never started.
 - `--no-gate` only for a peer that must start before any server answers, and then the peer
   must fail on silence itself.
-- The m68k harness also exits 3 if Amiberry did not use its TAP backend.
+- The m68k harness also exits 3 if Amiberry fell back to pcap, or if a host command was given and
+  the tap was not opened through the TAP backend (a script that never starts the network needs
+  neither).
 - The peers fail on silence: `lowmem_peer.py` if no call answered 200, `clock_peer.py` if the
   server never closed, `mdns_conflict.py` if no probe from AROS was seen, `mdns_peer.py` and
   `wire.py` on any failed check.
