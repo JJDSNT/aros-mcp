@@ -20,14 +20,14 @@
 
 #define LIBNAME "mcp.library"
 #define LIBVER 0
-#define LIBREV 3
+#define LIBREV 4
 
 struct ExecBase *SysBase;
 struct DosLibrary *DOSBase;
 struct Library *UtilityBase;
 
 static const char libname[] = LIBNAME;
-static const char libid[] = "mcp.library 0.3 (5.12.2026) internal, unstable\r\n";
+static const char libid[] = "mcp.library 0.4 (5.12.2026) internal, unstable\r\n";
 
 static BPTR unload(struct McpBase *b)
 {
@@ -219,6 +219,24 @@ AROS_LH4(LONG, JStrEq, AROS_LHA(const mcp_doc *, d, A0), AROS_LHA(LONG, node, D0
 AROS_LH3(void, WInit, AROS_LHA(mcp_writer *, w, A0), AROS_LHA(char *, buf, A1), AROS_LHA(ULONG, cap, D0), struct McpBase *, b, 39, Mcp)
 { AROS_LIBFUNC_INIT (void)b; mcp_w_init(w, buf, cap); AROS_LIBFUNC_EXIT }
 
+/* Client calls (L4); nothing of the endpoint. */
+AROS_LH1(APTR, CallCreate, AROS_LHA(struct TagItem *, tags, A0), struct McpBase *, b, 40, Mcp)
+{ AROS_LIBFUNC_INIT (void)b; return call_create(tags); AROS_LIBFUNC_EXIT }
+AROS_LH4(LONG, CallRun, AROS_LHA(APTR, c, A0), AROS_LHA(const char *, method, A1), AROS_LHA(const char *, tool, A2),
+         AROS_LHA(const char *, args, A3), struct McpBase *, b, 41, Mcp)
+{ AROS_LIBFUNC_INIT (void)b; return call_run(c, method, tool, args); AROS_LIBFUNC_EXIT }
+AROS_LH2(LONG, CallCancel, AROS_LHA(APTR, c, A0), AROS_LHA(const uint64_t *, turn, A1), struct McpBase *, b, 42, Mcp)
+{ AROS_LIBFUNC_INIT (void)b; return call_cancel(c, turn); AROS_LIBFUNC_EXIT }
+AROS_LH2(IPTR, CallQuery, AROS_LHA(APTR, c, A0), AROS_LHA(ULONG, what, D0), struct McpBase *, b, 43, Mcp)
+{ AROS_LIBFUNC_INIT (void)b; return call_query(c, what); AROS_LIBFUNC_EXIT }
+AROS_LH2(LONG, CallTurn, AROS_LHA(APTR, c, A0), AROS_LHA(uint64_t *, out, A1), struct McpBase *, b, 44, Mcp)
+{ AROS_LIBFUNC_INIT (void)b; return call_turn(c, out); AROS_LIBFUNC_EXIT }
+AROS_LH3(LONG, CallAnswer, AROS_LHA(APTR, c, A0), AROS_LHA(const char **, text, A1), AROS_LHA(ULONG *, len, A2),
+         struct McpBase *, b, 45, Mcp)
+{ AROS_LIBFUNC_INIT (void)b; return call_answer(c, text, len); AROS_LIBFUNC_EXIT }
+AROS_LH1(LONG, CallDispose, AROS_LHA(APTR, c, A0), struct McpBase *, b, 46, Mcp)
+{ AROS_LIBFUNC_INIT (void)b; return call_dispose(c); AROS_LIBFUNC_EXIT }
+
 static const APTR functable[] = {
     &AROS_SLIB_ENTRY(Open, Mcp, 1),
     &AROS_SLIB_ENTRY(Close, Mcp, 2),
@@ -259,6 +277,13 @@ static const APTR functable[] = {
     &AROS_SLIB_ENTRY(JParse, Mcp, 37),
     &AROS_SLIB_ENTRY(JStrEq, Mcp, 38),
     &AROS_SLIB_ENTRY(WInit, Mcp, 39),
+    &AROS_SLIB_ENTRY(CallCreate, Mcp, 40),
+    &AROS_SLIB_ENTRY(CallRun, Mcp, 41),
+    &AROS_SLIB_ENTRY(CallCancel, Mcp, 42),
+    &AROS_SLIB_ENTRY(CallQuery, Mcp, 43),
+    &AROS_SLIB_ENTRY(CallTurn, Mcp, 44),
+    &AROS_SLIB_ENTRY(CallAnswer, Mcp, 45),
+    &AROS_SLIB_ENTRY(CallDispose, Mcp, 46),
     (APTR)-1
 };
 

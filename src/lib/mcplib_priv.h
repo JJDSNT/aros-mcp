@@ -85,6 +85,46 @@
 #define MCPX_QUARANTINED 4
 #define MCPX_SLOT     5
 
+/* CallCreate tags (L4). A call is the client's, independent of any endpoint. */
+#define MCPC_Address       (MCPA_Base + 80)  /* IPv4, host order; default loopback */
+#define MCPC_Port          (MCPA_Base + 81)  /* default 8765 */
+#define MCPC_Path          (MCPA_Base + 82)  /* default "/mcp" */
+#define MCPC_Host          (MCPA_Base + 83)  /* Host header; default "a.b.c.d:port" */
+#define MCPC_Name          (MCPA_Base + 84)  /* clientInfo */
+#define MCPC_Version       (MCPA_Base + 85)
+#define MCPC_Request       (MCPA_Base + 86)  /* bytes; default 8192 */
+#define MCPC_Answer        (MCPA_Base + 87)  /* bytes; default 65536 */
+#define MCPC_Nodes         (MCPA_Base + 88)  /* JSON nodes of the answer; default 2048 */
+#define MCPC_List          (MCPA_Base + 89)  /* bytes for a tools/list page; 0: no schema lookup */
+#define MCPC_ListNodes     (MCPA_Base + 90)
+#define MCPC_TimeoutMs     (MCPA_Base + 91)  /* the whole run; default 35000 */
+#define MCPC_Error         (MCPA_Base + 92)  /* CONST_STRPTR * */
+
+/* CallRun outcomes: exactly one per run */
+#define MCPR_NONE      0
+#define MCPR_OK        1            /* an answer: result or error, see MCPQC_KIND */
+#define MCPR_CONNECT   2            /* nothing sent */
+#define MCPR_TIMEOUT   3
+#define MCPR_CANCELLED 4
+#define MCPR_CLOSED    5
+#define MCPR_PROTOCOL  6
+#define MCPR_LIMIT     7            /* the answer does not fit MCPC_Answer */
+#define MCPR_BADARGS   8
+#define MCPR_BUSY      9            /* another task runs this call */
+#define MCPR_NONET     10           /* no bsdsocket.library, signals or timer in this task */
+#define MCPR_REJECTED  11           /* the tool's definition breaks the header rules */
+/* What is known of the effect on the server */
+#define MCPF_NONE      0            /* nothing was sent */
+#define MCPF_UNKNOWN   1
+#define MCPF_DONE      2            /* the server answered */
+/* CallQuery(call, what) */
+#define MCPQC_OUTCOME  1
+#define MCPQC_KIND     2            /* 1 result, 2 error object, 0 none */
+#define MCPQC_STATUS   3            /* HTTP */
+#define MCPQC_EFFECT   4
+#define MCPQC_ELAPSED  5            /* ms of the last run */
+#define MCPQC_RUNNING  6
+
 /* EpQuery(ep, what) */
 #define MCPE_STATE     1            /* MCPS_ below */
 #define MCPE_ACCEPTED  2
@@ -159,6 +199,24 @@ extern struct Library *McpLibBase;
 #define McpProvSetWake(s, gen, task, mask) \
     AROS_LC4(LONG, ProvSetWake, AROS_LCA(mcp_session *, (s), A0), AROS_LCA(const uint64_t *, (gen), A1), \
              AROS_LCA(struct Task *, (task), A2), AROS_LCA(ULONG, (mask), D0), struct Library *, McpLibBase, 36, Mcp)
+
+/* Client calls (L4). Run in the owner's task; Turn and Cancel from any task. */
+#define McpCallCreate(tags) \
+    AROS_LC1(APTR, CallCreate, AROS_LCA(struct TagItem *, (tags), A0), struct Library *, McpLibBase, 40, Mcp)
+#define McpCallRun(c, method, tool, args) \
+    AROS_LC4(LONG, CallRun, AROS_LCA(APTR, (c), A0), AROS_LCA(const char *, (method), A1), \
+             AROS_LCA(const char *, (tool), A2), AROS_LCA(const char *, (args), A3), struct Library *, McpLibBase, 41, Mcp)
+#define McpCallCancel(c, turn) \
+    AROS_LC2(LONG, CallCancel, AROS_LCA(APTR, (c), A0), AROS_LCA(const uint64_t *, (turn), A1), struct Library *, McpLibBase, 42, Mcp)
+#define McpCallQuery(c, what) \
+    AROS_LC2(IPTR, CallQuery, AROS_LCA(APTR, (c), A0), AROS_LCA(ULONG, (what), D0), struct Library *, McpLibBase, 43, Mcp)
+#define McpCallTurn(c, out) \
+    AROS_LC2(LONG, CallTurn, AROS_LCA(APTR, (c), A0), AROS_LCA(uint64_t *, (out), A1), struct Library *, McpLibBase, 44, Mcp)
+#define McpCallAnswer(c, text, len) \
+    AROS_LC3(LONG, CallAnswer, AROS_LCA(APTR, (c), A0), AROS_LCA(const char **, (text), A1), AROS_LCA(ULONG *, (len), A2), \
+             struct Library *, McpLibBase, 45, Mcp)
+#define McpCallDispose(c) \
+    AROS_LC1(LONG, CallDispose, AROS_LCA(APTR, (c), A0), struct Library *, McpLibBase, 46, Mcp)
 
 #define mcp_json_parse(t, n, nodes, cap, d) AROS_LC5(LONG, JParse, AROS_LCA(const char *, (t), A0), \
     AROS_LCA(ULONG, (n), D0), AROS_LCA(mcp_node *, (nodes), A1), AROS_LCA(LONG, (cap), D1), \

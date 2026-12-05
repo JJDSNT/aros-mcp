@@ -1,6 +1,11 @@
 /* mcpcall IP PORT PATH METHOD [TOOL [ARGS-JSON]] - one MCP request; prints the
  * result. Exit 0 result, 5 error answer, 10 transport or protocol failure. */
+#ifdef MCP_VIA_LIB
+#include "../lib/mcplib_priv.h"
+#include <proto/exec.h>
+#else
 #include "../net/mcp_call.h"
+#endif
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -17,6 +22,49 @@ static int parse_ip(const char *s, uint32_t *ip)
     return 1;
 }
 
+#ifdef MCP_VIA_LIB
+/* Through mcp.library (ISSUE-0012 L4): the same arguments, the same output; this program
+ * links nothing of the protocol and owns no socket of its own beyond the library's. */
+struct Library *McpLibBase;
+int main(int argc, char **argv)
+{
+    static const char *why[] = { "none", "ok", "cannot connect", "timeout", "cancelled", "connection closed",
+                                 "protocol error", "answer too large", "bad arguments", "busy", "no network",
+                                 "tool definition rejected" };
+    const char *err = NULL, *text;
+    ULONG len;
+    uint32_t ip;
+    long timeout = 35000;
+    APTR c;
+    LONG rc;
+    int kind;
+    if (argc < 5 || !parse_ip(argv[1], &ip)) {
+        printf("usage: mcpcall IP PORT PATH METHOD [TOOL [ARGS]]\n");
+        return 20;
+    }
+    if (getenv("MCP_TIMEOUT")) timeout = atol(getenv("MCP_TIMEOUT"));
+    if (!(McpLibBase = OpenLibrary("mcp.library", 0))) { printf("no mcp.library\n"); return 20; }
+    {
+        struct TagItem t[] = { { MCPC_Address, ip }, { MCPC_Port, (IPTR)atoi(argv[2]) }, { MCPC_Path, (IPTR)argv[3] },
+                               { MCPC_Name, (IPTR)"mcpcall" }, { MCPC_Version, (IPTR)"0.1" }, { MCPC_TimeoutMs, (IPTR)timeout },
+                               { MCPC_Error, (IPTR)&err }, { TAG_DONE, 0 } };
+        c = McpCallCreate(t);
+    }
+    if (!c) { printf("FAILED: %s\n", err ? err : "no call"); CloseLibrary(McpLibBase); return 20; }
+    rc = McpCallRun(c, argv[4], argc > 5 ? argv[5] : NULL, argc > 6 ? argv[6] : NULL);
+    if (getenv("MCP_ELAPSED")) printf("ELAPSED %lu\n", (unsigned long)McpCallQuery(c, MCPQC_ELAPSED));
+    kind = (int)McpCallQuery(c, MCPQC_KIND);
+    if (rc == MCPR_BADARGS) printf("bad arguments\n");
+    else if (rc == MCPR_REJECTED) printf("tool definition rejected\n");
+    else if (rc != MCPR_OK) printf("FAILED: %s (HTTP %d)\n", rc >= 0 && rc <= 11 ? why[rc] : "?", (int)McpCallQuery(c, MCPQC_STATUS));
+    else if (!kind || !McpCallAnswer(c, &text, &len)) printf("FAILED: invalid answer (HTTP %d)\n", (int)McpCallQuery(c, MCPQC_STATUS));
+    else printf("%s: %.*s\n", kind == 1 ? "RESULT" : "ERROR", (int)len, text);
+    McpCallDispose(c);
+    CloseLibrary(McpLibBase);
+    if (rc == MCPR_BADARGS) return 20;
+    return rc != MCPR_OK || !kind ? 10 : kind == 1 ? 0 : 5;
+}
+#else
 int main(int argc, char **argv)
 {
     static const char *why[] = { "ok", "cannot connect", "send failed", "timeout", "break", "connection closed",
@@ -85,3 +133,4 @@ int main(int argc, char **argv)
     }
     return kind == MCP_C_RESULT ? 0 : 5;
 }
+#endif

@@ -1,0 +1,11 @@
+; L4 of ISSUE-0012: client calls through mcp.library (calltest.c), against an mcpserver.
+Copy C:mcp.library LIBS:
+Execute SYS:System/Network/AROSTCP/S/startnet
+Wait 8
+Run >SYS:out/srv.log C:mcpserver EXPOSE list_volumes test_sleep RUNMS 30000
+Wait 2
+C:calltest >SYS:out/call.log
+Echo >>SYS:out/call.log "rc $RC"
+Status >ENV:pid COMMAND=C:mcpserver
+Break $pid C
+Wait 3

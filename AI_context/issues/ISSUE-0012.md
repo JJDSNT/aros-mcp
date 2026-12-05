@@ -54,11 +54,12 @@ L1 and L2 were validated on images older than upstream/master `cf305037ad` (host
 `746c36819d` with #2364; m68k master `83004d5cc9`). To be repeated on the master build
 (`tools/build-master.sh`) before L1 and L2 count as closed there, with the image's own SDK:
 
-- [ ] L1 `libtest` (`lib.script`), hosted and m68k
-- [ ] L2 `eptest` (`ep.script`), hosted and m68k
-- [ ] L2 `m1lib.script` with `wire.py`, and `m1.script` (linked) as control, hosted and m68k
-- [ ] L3 `trial.py C, D, A --lib` and `sesstest` (`sess.script`), hosted and m68k
-- [ ] L4 onwards: run on the master build as soon as it exists
+- [ ] L1 `libtest` (`lib.script`), hosted and m68k (hosted done 2026-12-05)
+- [ ] L2 `eptest` (`ep.script`), hosted and m68k (hosted done)
+- [ ] L2 `m1lib.script` with `wire.py`, and `m1.script` (linked) as control, hosted and m68k (hosted done)
+- [ ] L3 `trial.py C, D, A --lib` and `sesstest` (`sess.script`), hosted and m68k (hosted done)
+- [ ] L4 `calltest` (`call.script`), hosted and m68k (hosted done)
+- [ ] L5 onwards: on the master build from the start
 
 ## Invariants carried over
 
@@ -124,3 +125,11 @@ included; the library must refuse expunge then, and not guess.
   endpoint's block, isolated per endpoint, surviving the loop safely. `trial.py C, D, A --lib`:
   28 answers, 0 differ, on hosted and m68k; providers' sources unchanged. `sesstest` 31 checks
   both. [Evidence](../research/2026-12-05-l3-sessions.md). Next: L4.
+- 2026-12-05: **L4 done on hosted** (b61 and the master build): a client call through the library,
+  independent of the endpoint; one owner task, cancellation by turn from any task, one arbitrated
+  outcome per run, effect said. `calltest` (both races seen, consistent), `mcpcall` through the
+  library in the trial (C, D, A: 28 of 28) and in `m1lib` (37 of 37).
+  [Evidence](../research/2026-12-05-l4-client.md). m68k on the master build under way.
+- 2026-12-05: master build `cf305037ad` (hosted and m68k) done. **Hosted revalidation on it
+  passed**: L1 `libtest`, L2 `eptest` and `m1lib` + `m1` (37 of 37 each), L3 `sesstest` and trial
+  C, D, A `--lib` (28 of 28 each), L4 `calltest`.

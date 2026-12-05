@@ -31,5 +31,13 @@ LONG prov_close(mcp_session *s, const uint64_t *gen);
 LONG prov_over(mcp_session *s, const uint64_t *gen);
 LONG prov_wanted(mcp_pcall *c, const uint64_t *serial);
 void prov_signal(mcp_session *s, const uint64_t *gen);
+typedef struct mcp_ccall mcp_ccall;
+mcp_ccall *call_create(struct TagItem *tags);
+LONG call_run(mcp_ccall *c, const char *method, const char *tool, const char *args);
+LONG call_cancel(mcp_ccall *c, const uint64_t *turn);
+LONG call_turn(mcp_ccall *c, uint64_t *out);
+IPTR call_query(mcp_ccall *c, ULONG what);
+LONG call_answer(mcp_ccall *c, const char **text, ULONG *len);
+LONG call_dispose(mcp_ccall *c);
 LONG prov_set_wake(mcp_session *s, const uint64_t *gen, struct Task *task, ULONG mask);
 #endif

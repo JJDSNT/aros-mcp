@@ -1,0 +1,309 @@
+/* mcp.library, L4 of ISSUE-0012: a client call through the library. Independent of the
+ * server side: no endpoint, nothing of the loop.
+ *
+ * Ownership. A call is one block, allocated by the library at creation from the sizes asked
+ * for (request, answer, list, nodes), freed at dispose; nothing later. One task runs it at a
+ * time, and owns the answer until its next run or the dispose. The system allocates on its own
+ * for each run: bsdsocket.library's base and a socket, in the running task, signals and a timer
+ * request (plat_init()).
+ *
+ * Cancellation is told for a named operation: a run is (call, turn), the turn grows with every
+ * run and has 64 bits. Any task may cancel a turn: while it runs, the cancel decides the outcome
+ * at once and the socket is closed, which tells the server; before it starts, the run ends
+ * without sending anything; after it ended, or for another turn, the cancel does nothing and
+ * says so. The outcome is decided once, under the call's semaphore, by whoever comes first:
+ * the run's end, or the cancel. */
+#include "mcplib_int.h"
+#include "../net/mcp_call.h"
+#include <exec/memory.h>
+#include <proto/exec.h>
+#include <proto/utility.h>
+#include <string.h>
+
+#define ALIGN16(n) (((n) + 15) & ~(size_t)15)
+#define CALL_MAGIC 0x4d43434cUL
+
+enum { CS_IDLE, CS_SETUP, CS_RUNNING };
+
+struct mcp_ccall {
+    ULONG magic;
+    struct SignalSemaphore sem;
+    int state;
+    uint64_t turn, cancel_turn;     /* the current or last run; a turn cancelled ahead */
+    int decided, outcome;           /* of the current run */
+    int effect, kind, status;
+    uint32_t elapsed;
+    long timeout;
+    uint32_t ip;
+    uint16_t port;
+    char host[80], *path;
+    mcp_peer peer;
+    plat net;                       /* valid while CS_RUNNING */
+    char *req, *ans, *lst;
+    size_t reqcap, anscap, lstcap;
+    mcp_node *nodes, *lnodes;
+    int ncap, lncap;
+    mcp_doc doc;
+    int node;
+};
+
+static void hostport(char *b, size_t cap, uint32_t ip, unsigned port)
+{
+    size_t n = 0;
+    int i, k;
+    char d[6];
+    for (i = 3; i >= 0; i--) {
+        unsigned v = ip >> (i * 8) & 255;
+        k = 0;
+        do d[k++] = (char)('0' + v % 10); while ((v /= 10) && k < 3);
+        while (k && n + 1 < cap) b[n++] = d[--k];
+        if (i && n + 1 < cap) b[n++] = '.';
+    }
+    if (n + 7 < cap) {
+        b[n++] = ':';
+        k = 0;
+        do d[k++] = (char)('0' + port % 10); while ((port /= 10) && k < 5);
+        while (k) b[n++] = d[--k];
+    }
+    b[n] = 0;
+}
+
+static mcp_ccall *valid(void *h)
+{
+    mcp_ccall *c = h;
+    return c && c->magic == CALL_MAGIC ? c : NULL;
+}
+
+mcp_ccall *call_create(struct TagItem *tags)
+{
+    const char **why = (const char **)GetTagData(MCPC_Error, 0, tags);
+    size_t reqcap = GetTagData(MCPC_Request, 8192, tags), anscap = GetTagData(MCPC_Answer, 65536, tags);
+    size_t lstcap = GetTagData(MCPC_List, 65536, tags), size;
+    int ncap = (int)GetTagData(MCPC_Nodes, 2048, tags), lncap = (int)GetTagData(MCPC_ListNodes, 2048, tags);
+    ULONG port = GetTagData(MCPC_Port, 8765, tags);
+    const char *host = (const char *)GetTagData(MCPC_Host, 0, tags);
+    mcp_ccall *c;
+    char *m;
+    if (why) *why = NULL;
+    if (reqcap < 512 || reqcap > 0x100000 || anscap < 1024 || anscap > 0x1000000 || lstcap > 0x1000000 ||
+        ncap < 16 || ncap > 0xFFFF || lncap < 0 || lncap > 0xFFFF || port < 1 || port > 65535 || (lstcap && lncap < 16)) {
+        if (why) *why = "invalid sizes or port";
+        return NULL;
+    }
+    size = ALIGN16(sizeof *c) + ALIGN16(reqcap) + ALIGN16(anscap) + ALIGN16(lstcap) +
+           ALIGN16((size_t)ncap * sizeof(mcp_node)) + ALIGN16((size_t)lncap * sizeof(mcp_node));
+    if (!(m = AllocVec(size, MEMF_ANY | MEMF_CLEAR))) { if (why) *why = "no memory for the call"; return NULL; }
+    c = (mcp_ccall *)m;                 m += ALIGN16(sizeof *c);
+    c->req = m;                         m += ALIGN16(reqcap);
+    c->ans = m;                         m += ALIGN16(anscap);
+    c->lst = lstcap ? m : NULL;         m += ALIGN16(lstcap);
+    c->nodes = (mcp_node *)m;           m += ALIGN16((size_t)ncap * sizeof(mcp_node));
+    c->lnodes = lncap ? (mcp_node *)m : NULL;
+    c->reqcap = reqcap; c->anscap = anscap; c->lstcap = lstcap; c->ncap = ncap; c->lncap = lncap;
+    c->ip = GetTagData(MCPC_Address, 0x7F000001, tags);
+    c->port = (uint16_t)port;
+    c->timeout = (long)GetTagData(MCPC_TimeoutMs, 35000, tags);
+    if (host) {
+        size_t n = 0;
+        while (host[n] && n + 1 < sizeof c->host) { c->host[n] = host[n]; n++; }
+        c->host[n] = 0;
+    } else hostport(c->host, sizeof c->host, c->ip, port);
+    c->peer.name = (const char *)GetTagData(MCPC_Name, (IPTR)"mcp.library", tags);
+    c->peer.version = (const char *)GetTagData(MCPC_Version, (IPTR)"0", tags);
+    c->peer.host = c->host;
+    c->peer.path = (const char *)GetTagData(MCPC_Path, (IPTR)"/mcp", tags);
+    InitSemaphore(&c->sem);
+    c->magic = CALL_MAGIC;
+    c->outcome = MCPR_NONE;
+    return c;
+}
+
+/* Decides the outcome once; the first decision stays. Under the semaphore. */
+static void decide(mcp_ccall *c, int outcome, int effect)
+{
+    if (c->decided) return;
+    c->decided = 1;
+    c->outcome = outcome;
+    c->effect = effect;
+}
+
+static int code(int rc)
+{
+    switch (rc) {
+    case MCP_CALL_OK: return MCPR_OK;
+    case MCP_CALL_CONNECT: return MCPR_CONNECT;
+    case MCP_CALL_TIMEOUT: return MCPR_TIMEOUT;
+    case MCP_CALL_BREAK: return MCPR_CANCELLED;
+    case MCP_CALL_LIMIT: return MCPR_LIMIT;
+    case MCP_CALL_SEND: case MCP_CALL_CLOSED: return MCPR_CLOSED;
+    }
+    return MCPR_PROTOCOL;
+}
+
+LONG call_run(mcp_ccall *c, const char *method, const char *tool, const char *args)
+{
+    const mcp_doc *schema = NULL;
+    int snode = -1, rc = MCP_CALL_OK, page, tool_ok = 1;
+    uint32_t start;
+    size_t n;
+    mcp_rx rx;
+    long left;
+    if (!(c = valid(c)) || !method) return MCPR_BADARGS;
+    ObtainSemaphore(&c->sem);
+    if (c->state != CS_IDLE) { ReleaseSemaphore(&c->sem); return MCPR_BUSY; }
+    c->turn++;
+    c->decided = 0;
+    c->outcome = MCPR_NONE;
+    c->kind = MCP_C_INVALID;
+    c->status = 0;
+    c->elapsed = 0;
+    if (c->cancel_turn == c->turn) {                /* told before it began: nothing is sent */
+        decide(c, MCPR_CANCELLED, MCPF_NONE);
+        ReleaseSemaphore(&c->sem);
+        return MCPR_CANCELLED;
+    }
+    c->state = CS_SETUP;
+    ReleaseSemaphore(&c->sem);
+
+    if (!plat_init(&c->net)) {
+        ObtainSemaphore(&c->sem);
+        decide(c, MCPR_NONET, MCPF_NONE);
+        c->state = CS_IDLE;
+        ReleaseSemaphore(&c->sem);
+        return c->outcome;
+    }
+    ObtainSemaphore(&c->sem);
+    if (c->decided) {                               /* cancelled while setting up */
+        c->state = CS_IDLE;
+        ReleaseSemaphore(&c->sem);
+        plat_done(&c->net);
+        return c->outcome;
+    }
+    c->state = CS_RUNNING;                          /* from here a cancel may stop the net */
+    ReleaseSemaphore(&c->sem);
+
+    start = plat_ms(&c->net);
+    if (tool && !strcmp(method, "tools/call") && c->lst) {
+        /* The schema says which parameters must be mirrored into headers; bounded pages. */
+        n = mcp_client_list(&c->peer, 1, NULL, -1, c->req, c->reqcap);
+        for (page = 0; n && page < 64 && !schema && rc == MCP_CALL_OK; page++) {
+            mcp_rx lrx;
+            mcp_doc ld;
+            int node, list, t;
+            left = c->timeout - (long)(plat_ms(&c->net) - start);
+            if (left <= 0) { rc = MCP_CALL_TIMEOUT; break; }
+            mcp_rx_init(&lrx, 1, c->lst, c->lstcap, c->lnodes, c->lncap);
+            rc = mcp_call(&c->net, c->ip, c->port, c->req, n, &lrx, left);
+            if (rc != MCP_CALL_OK) break;
+            if (mcp_rx_answer(&lrx, &ld, &node) != MCP_C_RESULT) break;
+            c->doc = ld;
+            n = mcp_client_list(&c->peer, 1, &ld, node, c->req, c->reqcap);
+            list = mcp_json_get(&ld, node, "tools");
+            if (list >= 0 && ld.nodes[list].type == MCP_J_ARR)
+                for (t = list + 1; t < ld.nodes[list].end; t = ld.nodes[t].end)
+                    if (mcp_json_str_eq(&ld, mcp_json_get(&ld, t, "name"), tool, strlen(tool))) {
+                        tool_ok = mcp_client_tool_ok(&ld, t);
+                        schema = &c->doc;
+                        snode = mcp_json_get(&ld, t, "inputSchema");
+                    }
+        }
+    }
+    if (rc == MCP_CALL_OK && !tool_ok) rc = -1;     /* tool definition rejected */
+    if (rc == MCP_CALL_OK) {
+        n = mcp_client_request(&c->peer, 2, method, tool, args, schema, snode, c->req, c->reqcap);
+        left = c->timeout - (long)(plat_ms(&c->net) - start);
+        if (!n) rc = -2;
+        else if (left <= 0) rc = MCP_CALL_TIMEOUT;
+        else {
+            mcp_rx_init(&rx, 2, c->ans, c->anscap, c->nodes, c->ncap);
+            rc = mcp_call(&c->net, c->ip, c->port, c->req, n, &rx, left);
+            c->status = rx.status;
+            if (rc == MCP_CALL_OK) c->kind = mcp_rx_answer(&rx, &c->doc, &c->node);
+        }
+    }
+    c->elapsed = plat_ms(&c->net) - start;
+
+    ObtainSemaphore(&c->sem);
+    if (rc == -1) decide(c, MCPR_REJECTED, MCPF_NONE);
+    else if (rc == -2) decide(c, MCPR_BADARGS, MCPF_NONE);
+    else if (rc == MCP_CALL_OK && c->kind == MCP_C_INVALID) decide(c, MCPR_PROTOCOL, MCPF_UNKNOWN);
+    else if (rc == MCP_CALL_OK) decide(c, MCPR_OK, MCPF_DONE);
+    else decide(c, code(rc), rc == MCP_CALL_CONNECT ? MCPF_NONE : MCPF_UNKNOWN);
+    if (c->outcome != MCPR_OK) c->kind = MCP_C_INVALID;  /* a cancelled answer is not given */
+    c->state = CS_IDLE;                             /* no cancel touches the net after this */
+    ReleaseSemaphore(&c->sem);
+    plat_done(&c->net);
+    return c->outcome;
+}
+
+LONG call_cancel(mcp_ccall *c, const uint64_t *turn)
+{
+    LONG r = 0;
+    if (!(c = valid(c)) || !turn) return 0;
+    ObtainSemaphore(&c->sem);
+    if (*turn == c->turn && c->state != CS_IDLE && !c->decided) {
+        decide(c, MCPR_CANCELLED, c->state == CS_RUNNING ? MCPF_UNKNOWN : MCPF_NONE);
+        if (c->state == CS_RUNNING) plat_stop(&c->net);
+        r = 1;
+    } else if (*turn == c->turn + 1 && c->state == CS_IDLE) {
+        c->cancel_turn = *turn;                     /* the next run ends before it sends */
+        r = 1;
+    }
+    ReleaseSemaphore(&c->sem);
+    return r;
+}
+
+LONG call_turn(mcp_ccall *c, uint64_t *out)
+{
+    if (!(c = valid(c)) || !out) return 0;
+    ObtainSemaphore(&c->sem);
+    *out = c->state == CS_IDLE ? c->turn + 1 : c->turn;
+    ReleaseSemaphore(&c->sem);
+    return 1;
+}
+
+IPTR call_query(mcp_ccall *c, ULONG what)
+{
+    IPTR r = (IPTR)-1;
+    if (!(c = valid(c))) return r;
+    ObtainSemaphore(&c->sem);
+    switch (what) {
+    case MCPQC_OUTCOME: r = (IPTR)c->outcome; break;
+    case MCPQC_KIND: r = (IPTR)(c->kind == MCP_C_RESULT ? 1 : c->kind == MCP_C_ERROR ? 2 : 0); break;
+    case MCPQC_STATUS: r = (IPTR)c->status; break;
+    case MCPQC_EFFECT: r = (IPTR)c->effect; break;
+    case MCPQC_ELAPSED: r = (IPTR)c->elapsed; break;
+    case MCPQC_RUNNING: r = (IPTR)(c->state != CS_IDLE); break;
+    }
+    ReleaseSemaphore(&c->sem);
+    return r;
+}
+
+/* The JSON of the result or error object, in the call's block, until its next run. */
+LONG call_answer(mcp_ccall *c, const char **text, ULONG *len)
+{
+    mcp_span s;
+    if (!(c = valid(c)) || !text || !len) return 0;
+    ObtainSemaphore(&c->sem);
+    if (c->state != CS_IDLE || c->outcome != MCPR_OK || c->kind == MCP_C_INVALID) {
+        ReleaseSemaphore(&c->sem);
+        return 0;
+    }
+    s = mcp_json_raw(&c->doc, c->node);
+    ReleaseSemaphore(&c->sem);
+    *text = s.p;
+    *len = (ULONG)s.n;
+    return 1;
+}
+
+LONG call_dispose(mcp_ccall *c)
+{
+    if (!c) return 1;
+    if (!(c = valid(c))) return 0;
+    ObtainSemaphore(&c->sem);
+    if (c->state != CS_IDLE) { ReleaseSemaphore(&c->sem); return 0; }
+    c->magic = 0;
+    ReleaseSemaphore(&c->sem);
+    FreeVec(c);
+    return 1;
+}

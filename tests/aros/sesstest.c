@@ -133,7 +133,7 @@ int main(void)
 
     if (!plat_init(&net)) { printf("no network\n"); return 20; }
     if (!(McpLibBase = OpenLibrary("mcp.library", 0))) { printf("no mcp.library\n"); return 20; }
-    CHECK(McpQuery(McpLibBase, MCPQ_REVISION) == 3, "revision 3");
+    CHECK(McpQuery(McpLibBase, MCPQ_REVISION) >= 3, "revision 3 or later");
 
     e1 = make(8781, 2, 0);
     e2 = make(8782, 1, 0);
