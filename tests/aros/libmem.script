@@ -1,0 +1,8 @@
+; Control for the memory check of libtest: mcp.library against system libraries and idle.
+Copy C:mcp.library LIBS:
+C:memloop - 60 >SYS:out/mem.log
+C:memloop version.library 60 >>SYS:out/mem.log
+C:memloop nonvolatile.library 60 >>SYS:out/mem.log
+C:memloop mcp.library 60 >>SYS:out/mem.log
+C:memloop mcp.library 200 >>SYS:out/mem.log
+C:memloop version.library 200 >>SYS:out/mem.log

@@ -1,0 +1,6 @@
+; L1 of ISSUE-0012: the shell of mcp.library (libtest.c). No network.
+; Free memory still falls for some seconds after boot (memloop - shows it): wait first.
+Copy C:mcp.library LIBS:
+Wait 8
+C:libtest >SYS:out/lib.log
+Echo >>SYS:out/lib.log "rc $RC"

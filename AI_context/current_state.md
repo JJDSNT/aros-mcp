@@ -1,28 +1,18 @@
 # Current state — aros-mcp
 
-Updated: 2026-11-30
+Updated: 2026-12-05
 
-## SUSPENDED
+## Now (2026-12-05)
 
-Suspended by the maintainer on 2026-11-30, to be resumed later. Nothing is running. Code and
-documents are in `main`; nothing of the project is only local.
+Resumed by the maintainer on 2026-12-05 for **ISSUE-0012, the internal mcp.library**. L1, the
+shell, is done and tested on hosted and m68k emulated:
+[evidence](research/2026-12-05-l1-library-shell.md). Next: L2 (endpoint through the library).
 
-- Closed by the maintainer: the trial of ADR 011 and ISSUE-0017, within their documented coverage.
-- Agreed, not begun: L1 of ISSUE-0012 (the internal mcp.library), with the guidelines in that issue.
-- What was tested on what, and what must be repeated: [environments](research/2026-11-30-environments.md).
-- Not to be begun without being asked: L1, builds, AROSTCP issues.
-
-### To resume, in this order
-
-1. Environments of the then current AROS master (hosted, m68k with `~/aros-toolchain-b35`); write the
-   commits down first; check that binaries match sources.
-2. On m68k: `uptime` (GetUpTime never back, cost), `trial.py` C, D, A (28 calls), `starttest`, `lowmem.script`,
-   latencies (`tools/build-bench.sh`), with nothing else running. On hosted: `trial.py`, `starttest`, `pubtest`,
-   `clock.script`, wire 37, `modhost`.
-3. The 72 bytes, the call that never connected, the CAMD drivers on m68k: look again there.
-4. `plat_ms()`: `GetUpTime()`, what AROSTCP, mdnsd and posixc use, is the candidate and in use; confirm it
-   on m68k with #2305.
-5. L1.
+Still waiting to be asked: builds of a current master, AROSTCP issues. The repetitions listed at
+the suspension ([environments](research/2026-11-30-environments.md): m68k trial and times,
+hosted on a current master, the 72 bytes, the call that never connected, CAMD drivers on m68k,
+`GetUpTime()` on m68k) are not done; L1 ran on the newest images here, older than
+upstream/master `cf305037ad`.
 
 ## Summary
 
@@ -62,7 +52,7 @@ what was learned, apart from MCP: [principles](../docs/operation-lifecycle.md).
 | [0009](issues/ISSUE-0009.md) | CAMD proof of concept | none | review | low |
 | [0010](issues/ISSUE-0010.md) | Tool security MUSTs | M1 | review | high |
 | [0011](issues/ISSUE-0011.md) | Client multi round-trip requests | M2 | ready | medium |
-| [0012](issues/ISSUE-0012.md) | Shared mcp.library and expunge | M2 | ready | critical |
+| [0012](issues/ISSUE-0012.md) | Shared mcp.library and expunge | M2 | doing (L1 done) | critical |
 | [0013](issues/ISSUE-0013.md) | TLS for advertised endpoints | M3 | doing | critical |
 | [0014](issues/ISSUE-0014.md) | DNS-SD gaps | M3 | ready | medium |
 | [0015](issues/ISSUE-0015.md) | Architectural exercises for the provider contracts | none | done | high |
@@ -87,7 +77,7 @@ what was learned, apart from MCP: [principles](../docs/operation-lifecycle.md).
 
 ## Next
 
-1. **ISSUE-0012, the internal mcp.library**, L1 to L6. Nothing technical blocks it.
+1. **ISSUE-0012, the internal mcp.library**: L1 done; L2 to L6. Nothing technical blocks it.
 2. Later, not conditions of it: TLS (0013), registration (0016), DNS-SD gaps (0014), MRTR (0011),
    real hardware (0008).
 

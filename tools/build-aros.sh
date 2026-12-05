@@ -25,10 +25,14 @@ $cc -o "$out/modhost" tests/aros/modhost.c src/net/mcp_loop.c src/net/plat_aros.
 $cc -fno-tree-loop-distribute-patterns -nostartfiles -nostdlib -o "$out/modasync" tests/aros/modasync.c
 $cc -o "$out/provtest" tests/aros/provtest.c src/net/mcp_loop.c src/net/plat_aros.c $core
 pv=tests/poc/providers
+mod0="$cc -fno-tree-loop-distribute-patterns -nostartfiles -nostdlib"
 mod="$cc -DMODULE -fno-tree-loop-distribute-patterns -nostartfiles -nostdlib"
 $cc -o "$out/provhost" $pv/provhost.c $pv/camdprov.c $pv/rexxprov.c src/net/mcp_loop.c src/net/plat_aros.c $core
 $mod -o "$out/camdprov" $pv/camdprov.c src/core/mcp_json.c -lgcc
 $mod -o "$out/rexxprov" $pv/rexxprov.c src/core/mcp_json.c -lgcc
+$mod0 -o "$out/mcp.library" src/lib/mcplib.c -lgcc
+$cc -o "$out/libtest" tests/aros/libtest.c
+$cc -o "$out/memloop" tests/aros/memloop.c
 $cc -o "$out/rexxhost" tests/poc/providers/rexxhost.c
 $cc -o "$out/sendmidi" tests/poc/providers/sendmidi.c
 rm -rf "$obj"

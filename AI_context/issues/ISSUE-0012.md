@@ -1,13 +1,13 @@
 ---
 id: ISSUE-0012
 title: "Shared mcp.library and expunge"
-status: ready
+status: doing
 priority: critical
 type: feature
 owner: jaime
 milestone: M2
 created_at: 2026-11-30
-updated_at: 2026-11-30
+updated_at: 2026-12-05
 blockers: []
 depends_on: [ISSUE-0015, ISSUE-0017]
 ---
@@ -95,3 +95,9 @@ included; the library must refuse expunge then, and not guess.
 - 2026-11-30: created; waited for ADR 011 and the refactor.
 - 2026-11-30: unblocked; plan written.
 - 2026-11-30: design agreed with the guidelines above; **suspended before L1**.
+- 2026-12-05: resumed at the maintainer's request. **L1 done**: the shell (`src/lib/mcplib.c`),
+  22 checks of `libtest` pass on hosted (three runs) and m68k emulated (one run); load and unload
+  keep no memory, against `version.library` and `nonvolatile.library` as controls. Images of
+  master `746c36819d` (hosted, with #2364) and `83004d5cc9` (m68k), not the current master:
+  [evidence](../research/2026-12-05-l1-library-shell.md). Next: L2; the core's few C functions
+  (listed there) are the first question.
