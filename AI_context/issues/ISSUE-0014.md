@@ -35,3 +35,4 @@ Interface or address change while published, IPv6 (the responder advertises AAAA
 # Log
 
 - 2026-11-30: created.
+- 2026-12-05: ISSUE-0018 (ARDA provider, after L6 of ISSUE-0012) uses publication and discovery of a diagnostic endpoint as an integration scenario that depends on this issue.

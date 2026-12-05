@@ -9,7 +9,7 @@ milestone: none
 created_at: 2026-12-05
 updated_at: 2026-12-05
 blockers: [ISSUE-0012]
-depends_on: [ISSUE-0012, ISSUE-0010]
+depends_on: [ISSUE-0012, ISSUE-0010, ISSUE-0013, ISSUE-0014]
 ---
 
 # Why
@@ -63,13 +63,64 @@ stays bound to 127.0.0.1: the MCP endpoint, with its policy, is the only door fr
 | Phase | Content | Exposed by default |
 |---|---|---|
 | P0 | the client alone; tests against recorded transcripts and against ARDA on hosted and m68k | - |
-| P1 | diagnostics that ARDA serves without `CONTROL`: `VERSION`, `STATUS`, `SYSINFO`, `MEMORY`, `TASKS [filter]`, `LOG STATUS`, `LOG READ`, `NET STATUS/INTERFACES/ROUTES/ARP/STATS`, `LIBS`, `DEVICES`, `RESOURCES`, `PORTS`, `SEMAPHORES`, `MODULES`, `SYMBOL`, `ADDRESS` | no; each tool named to be exposed, as now |
+| P1 | diagnostics that ARDA serves without `CONTROL` (see "Read-only is not harmless"): `VERSION`, `STATUS`, `SYSINFO`, `MEMORY`, `TASKS [filter]`, `LOG STATUS`, `LOG READ`, `NET STATUS/INTERFACES/ROUTES/ARP/STATS`, `LIBS`, `DEVICES`, `RESOURCES`, `PORTS`, `SEMAPHORES`, `MODULES`, `SYMBOL`, `ADDRESS` | no; each tool named to be exposed, as now |
+| P1b | publication and discovery of the endpoint by DNS-SD (section below) | never published by default |
 | P2 | diagnostics that need `CONTROL` because they read arbitrary memory or a task's stack: `PEEK`, `STACK`, `BACKTRACE` | no |
 | P3 | control, one tool per operation, each off by default: `LOG CLEAR`, `GETENV`/`SETENV`, `BREAK`, `GET`, then `PUT`/`DELETE`/`MKDIR` under a path allowlist, `REBOOT` | no |
 
 `RUN` is **never** offered as a generic command: AGENTS.md forbids arbitrary shell
 execution by default. At most, later, named commands fixed in the configuration. `WAIT` is
 never offered: it stops ARDA serving anyone else for up to 600 s.
+
+## Read-only is not harmless
+
+Read-only means nothing changes on the system; it does not mean that nothing is revealed.
+P1's answers are a description of the machine for whoever can call:
+
+| Tools | What they can reveal |
+|---|---|
+| `SYSINFO`, `VERSION`, `STATUS`, `LIBS`, `DEVICES`, `RESOURCES` | exact versions and builds: what known flaws apply |
+| `TASKS`, `PORTS`, `SEMAPHORES` | what runs and who uses it; task names may carry user data |
+| `LOG READ` | whatever programs wrote to the log: paths, names, at worst credentials |
+| `NET STATUS/INTERFACES/ROUTES/ARP` | addresses, hardware addresses, the neighbours on the link, DNS servers |
+| `MODULES`, `SYMBOL`, `ADDRESS` | where code is in memory, which helps an attack on another way in |
+
+So, in P1 already: every tool off unless exposed by name (as now), each tool classed by what it
+reveals (low: `VERSION`, `PING`; network topology; system detail; logs), the classes written in
+the tool's description, and the classes beyond "low" kept to loopback until authentication
+exists (ISSUE-0013). Results bounded (`TASKS` filter, `LOG READ` count) and no field added
+that ARDA does not send. A log entry is never echoed into a tool's description or an error.
+
+## Publication and discovery by DNS-SD (integration scenario)
+
+The scenario that ties the pieces together: the ARDA provider's endpoint is published by
+mDNS/DNS-SD as M3 already does for `mcpserver` (`_agents._tcp`, subtype `_mcp`,
+draft-jakab-dawn-agent-discovery-mdns-01), and an external agent finds it, reads its tool list
+and calls a diagnostic. It exercises mcp.library, the provider, publication and discovery at
+once, which no test does today.
+
+Prerequisites and articulation:
+
+- **Publication through mcp.library first.** Today `PUBLISH` is refused in the library build
+  (`mcp_publish.c` keeps a global base); moving it into the endpoint belongs to ISSUE-0012 or
+  its follow-up, not here.
+- **ISSUE-0013 (TLS).** The draft builds an https URL; a plain-HTTP endpoint advertised on a
+  network is a bench feature only. Publishing a **diagnostic** endpoint also tells everyone on
+  the link that the machine can be examined: so it is never published by default, and
+  published beyond the bench only once TLS and authentication exist. ISSUE-0013's failure
+  criterion (plaintext advertised by default) applies as is.
+- **ISSUE-0014 (DNS-SD gaps).** A stale record would lead agents to a machine whose address
+  changed or whose ARDA is gone; address change, IPv6 (AAAA advertised while the listener is
+  IPv4), several interfaces and expiry without goodbye must be settled for this scenario to be
+  more than a demonstration. The provider withdraws the publication when ARDA becomes
+  unreachable, rather than advertising tools that all fail.
+- **What the TXT record says**: only what the draft requires (`txtvers`, `proto`, `path`,
+  `proto-ver`); not "diagnostics", not the AROS version, not the tool list. Discovery tells
+  where to ask; the list is given to whoever may ask.
+- Discovery from the AROS side (`mcpdiscover`) and from a host agent (Avahi or any DNS-SD
+  browser) both tested, hosted first.
+
+Placed as **P1b**, after P1 works on loopback, and gated by the conditions above.
 
 ## Security, before P2 and P3
 
@@ -109,9 +160,15 @@ never offered: it stops ARDA serving anyone else for up to 600 s.
 # Success / failure criterion
 
 - Success: P1's tools answer through mcp.library on hosted and m68k, the same facts as
-  `aros_debug.py`; the client builds and runs without anything of MCP; no upstream change.
-- Failure: the client needs MCP types; any control tool on by default; any generic `RUN`.
+  `aros_debug.py`; the client builds and runs without anything of MCP; no upstream change;
+  an external agent discovers the endpoint by DNS-SD and calls a diagnostic (P1b, bench).
+- Failure: the client needs MCP types; any control tool on by default; any generic `RUN`;
+  a diagnostic endpoint published by default, or in plaintext beyond the bench; a stale
+  record left advertised.
 
 # Log
 
 - 2026-12-05: proposed by the maintainer; recorded. Waits for L6 of ISSUE-0012.
+- 2026-12-05: added at the maintainer's request: publication and discovery by DNS-SD as an
+  integration scenario (P1b), with ISSUE-0013 and ISSUE-0014; read-only answers classed by
+  what they reveal. Still after L6.

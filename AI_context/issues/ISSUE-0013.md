@@ -46,3 +46,4 @@ Evaluate the mbedTLS port in the AROS tree for server and client; cost on m68k; 
   hosted AROS against OpenSSL. Treated as a generic AROS matter, four upstream candidates
   (U1 to U4). m68k: no entropy source in the image, seconds per handshake in the
   emulator; the external gateway stays the realistic path for small machines.
+- 2026-12-05: ISSUE-0018 (ARDA provider, after L6 of ISSUE-0012) uses publication and discovery of a diagnostic endpoint as an integration scenario that depends on this issue.
