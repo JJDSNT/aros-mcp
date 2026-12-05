@@ -1,0 +1,11 @@
+; L2 of ISSUE-0012: endpoints through mcp.library (eptest.c), two programs.
+Copy C:mcp.library LIBS:
+Execute SYS:System/Network/AROSTCP/S/startnet
+Wait 8
+Run >SYS:out/serve.log C:eptest serve 8771
+Wait 2
+C:eptest >SYS:out/ep.log
+Echo >>SYS:out/ep.log "rc $RC"
+Status >ENV:pid COMMAND=C:eptest
+Break $pid C
+Wait 2

@@ -91,8 +91,15 @@ build). Afterwards, to follow master: `git -C ~/AROS-mcpmaster pull` (with `git 
 what changed is rebuilt. Do not move the source trees of reference images or of pull-request
 worktrees to get an incremental build.
 
+Submodules must be checked out **and not empty**: an interrupted `git submodule update` leaves
+some initialised with only their `.git` file, `git submodule status` shows nothing wrong, and the
+build fails much later (seen 2026-12-05: `rom/dos/catalogs` empty, `MSG_STRING_*` undeclared in
+`rom/dos/errorreport.c`, also with `-j1`). `git -C <path> checkout -f HEAD` fills them; the
+script refuses to start while one is empty.
+
 `tools/build-master.sh` configures and builds hosted and m68k
 from a worktree of `upstream/master` with submodules checked out (`git submodule status
 --recursive` without `-`). A parallel build of a fresh tree loses generated headers now and then
-(aros-matter followup H1: seen here on 2026-12-05 as `MSG_STRING_*` of dos, `proto/security.h`,
-`catalog_version.h`); resuming the build gets past it.
+(aros-matter followup H1: `proto/security.h`, `catalog_version.h` seen here on 2026-12-05);
+resuming the build gets past it. Tell it from an empty submodule first: that one fails again
+with `-j1`.

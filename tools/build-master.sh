@@ -5,6 +5,10 @@
 SRC=${SRC:-$HOME/AROS-mcpmaster}
 PORTS=${PORTS:-$HOME/aros-build-ipv6-hosted-claude/bin/Sources}
 cd $SRC && git submodule status --recursive | grep -q '^-' && { echo "submodules not checked out"; exit 1; }
+# An interrupted update leaves a submodule initialised but empty (only its .git file): the build
+# then fails much later (rom/dos: MSG_STRING_* undeclared). Refuse to start.
+empty=$(git submodule foreach --quiet --recursive 'n=$(ls -A | grep -v "^.git$" | wc -l); [ $n -eq 0 ] && echo "$displaypath"; true')
+[ -n "$empty" ] && { echo "empty submodules (git -C <path> checkout -f HEAD):"; echo "$empty"; exit 1; }
 b() {  # name target toolchain-options...
   n=$1; d=$HOME/aros-build-mcpmaster-$1; t=$2; shift 2
   mkdir -p $d && cd $d || exit 1

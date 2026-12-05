@@ -101,3 +101,9 @@ included; the library must refuse expunge then, and not guess.
   master `746c36819d` (hosted, with #2364) and `83004d5cc9` (m68k), not the current master:
   [evidence](../research/2026-12-05-l1-library-shell.md). Next: L2; the core's few C functions
   (listed there) are the first question.
+- 2026-12-05: **L2 done**: an endpoint through the library (vectors 6 to 25, TagItems to create,
+  one block per endpoint, a process per endpoint, holds), no C library. `mcpserver` built through
+  it: 37 of 37 protocol checks hosted; on m68k the same 35 of 37 as the linked server (two bounds
+  calibrated on hosted). `eptest` 23 checks hosted and m68k, two endpoints of two programs, memory
+  kept 0 against a control. Publication not yet through the library (refused there): a step after
+  L6 in ISSUE-0014. [Evidence](../research/2026-12-05-l2-endpoint.md). Next: L3.

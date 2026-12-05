@@ -34,3 +34,7 @@ Run the core tests on emulated m68k AROS; measure time per request and stack hig
 # Log
 
 - 2026-11-30: created.
+- 2026-12-05: first protocol checks from the host on m68k (after the bench's network was fixed):
+  "two workers run together" (2.3 to 2.5 s) and "burst" fail against bounds set on hosted, and
+  the server's 408 after the read limit sometimes never comes; the same for the linked server and
+  mcp.library. See research/2026-12-05-l2-endpoint.md. Not traced.

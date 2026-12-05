@@ -1,0 +1,68 @@
+; m1.script with mcpserver built MCP_VIA_LIB (ISSUE-0012 L2): the same checks through mcp.library.
+Copy C:mcp.library LIBS:
+Execute SYS:System/Network/AROSTCP/S/startnet
+Wait 6
+Relabel RAM: "Café Disk"
+Run >SYS:out/server.log C:mcpserver EXPOSE list_volumes test_sleep LISTEN 0.0.0.0 HOST 192.168.166.2 RUNMS 1500
+Wait 2
+C:mcpcall >SYS:out/c-discover.log 127.0.0.1 8765 /mcp server/discover
+C:mcpcall >SYS:out/c-list.log 127.0.0.1 8765 /mcp tools/list
+C:mcpcall >SYS:out/c-volumes.log 127.0.0.1 8765 /mcp tools/call list_volumes
+C:mcpcall >SYS:out/c-unknown.log 127.0.0.1 8765 /mcp nope
+C:mcpcall >SYS:out/c-refused.log 127.0.0.1 1 /mcp nope
+C:mcpcall >SYS:out/c-timeout.log 127.0.0.1 8765 /mcp tools/call test_sleep "{*"ms*":9000}"
+Echo >SYS:out/go go
+Wait 45
+Status >ENV:pid COMMAND=C:mcpserver
+Break $pid C
+Wait 2
+Status >SYS:out/status2.log
+Avail >SYS:out/mem0.log TOTAL FLUSH
+Run >SYS:out/cycle0.log C:mcpserver EXPOSE list_volumes
+Wait 1
+C:mcpcall >NIL: 127.0.0.1 8765 /mcp tools/call list_volumes
+C:mcpcall >NIL: 127.0.0.1 8765 /mcp server/discover
+Status >ENV:pid COMMAND=C:mcpserver
+Break $pid C
+Wait 1
+Avail >SYS:out/mem1.log TOTAL FLUSH
+Run >SYS:out/cycle1.log C:mcpserver EXPOSE list_volumes
+Wait 1
+C:mcpcall >NIL: 127.0.0.1 8765 /mcp tools/call list_volumes
+C:mcpcall >NIL: 127.0.0.1 8765 /mcp server/discover
+Status >ENV:pid COMMAND=C:mcpserver
+Break $pid C
+Wait 1
+Avail >SYS:out/mem2.log TOTAL FLUSH
+Run >SYS:out/cycle2.log C:mcpserver EXPOSE list_volumes
+Wait 1
+C:mcpcall >NIL: 127.0.0.1 8765 /mcp tools/call list_volumes
+C:mcpcall >NIL: 127.0.0.1 8765 /mcp server/discover
+Status >ENV:pid COMMAND=C:mcpserver
+Break $pid C
+Wait 1
+Avail >SYS:out/mem3.log TOTAL FLUSH
+Run >SYS:out/cycle3.log C:mcpserver EXPOSE list_volumes
+Wait 1
+C:mcpcall >NIL: 127.0.0.1 8765 /mcp tools/call list_volumes
+C:mcpcall >NIL: 127.0.0.1 8765 /mcp server/discover
+Status >ENV:pid COMMAND=C:mcpserver
+Break $pid C
+Wait 1
+Avail >SYS:out/mem4.log TOTAL FLUSH
+Run >SYS:out/cycle4.log C:mcpserver EXPOSE list_volumes
+Wait 1
+C:mcpcall >NIL: 127.0.0.1 8765 /mcp tools/call list_volumes
+C:mcpcall >NIL: 127.0.0.1 8765 /mcp server/discover
+Status >ENV:pid COMMAND=C:mcpserver
+Break $pid C
+Wait 1
+Avail >SYS:out/mem5.log TOTAL FLUSH
+Run >SYS:out/cycle5.log C:mcpserver EXPOSE list_volumes
+Wait 1
+C:mcpcall >NIL: 127.0.0.1 8765 /mcp tools/call list_volumes
+C:mcpcall >NIL: 127.0.0.1 8765 /mcp server/discover
+Status >ENV:pid COMMAND=C:mcpserver
+Break $pid C
+Wait 1
+Avail >SYS:out/mem6.log TOTAL FLUSH

@@ -61,7 +61,7 @@ int main(void)
     b = OpenLibrary("mcp.library", 0);
     CHECK(b == a, "second open, same base");
     CHECK(a->lib_OpenCnt == 2 && McpQuery(a, MCPQ_OPENS) == 2, "open count 2, opens 2");
-    CHECK(McpQuery(a, MCPQ_HOLDS) == 0 && McpQuery(a, MCPQ_REVISION) == 1, "no holds, revision 1");
+    CHECK(McpQuery(a, MCPQ_HOLDS) == 0 && McpQuery(a, MCPQ_REVISION) == 2, "no holds, revision 2");
 
     /* A newer version asked: the loader tries to put the old one out first (an expunge,
      * refused because it is open) and fails. */

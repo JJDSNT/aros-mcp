@@ -1,9 +1,9 @@
-/* mcp.library, L1 of ISSUE-0012: the shell. Resident, open, close, expunge and private
- * vectors; nothing of MCP yet. Internal and unstable: no public header, no stable vector,
- * no version promise. Built without startup code or a C library.
+/* mcp.library: L1 and L2 of ISSUE-0012. Internal and unstable: no public header, no
+ * stable vector, no version promise. Built without startup code or a C library; it opens
+ * dos.library and utility.library itself.
  *
  * Expunge is refused while anything holds the library: an opener (lib_OpenCnt) or an
- * internal hold (b_holds, for what later steps start and must see stopped). A refused
+ * internal hold (b_holds: an endpoint not yet disposed, whoever made it). A refused
  * expunge leaves LIBF_DELEXP set and the last close finishes it. An opener that dies
  * without closing keeps its count (ADR 006): the library is not unloaded then, and does
  * not guess. */
@@ -15,23 +15,18 @@
 #include <aros/asmcall.h>
 #define __NOLIBBASE__
 #include <proto/exec.h>
-#include "mcplib_priv.h"
+#include "mcplib_int.h"
 
 #define LIBNAME "mcp.library"
 #define LIBVER 0
-#define LIBREV 1
-
-struct McpBase {
-    struct Library b_lib;
-    BPTR b_seglist;
-    ULONG b_holds;                  /* internal references; none in L1 */
-    ULONG b_opens, b_closes, b_refused;
-};
+#define LIBREV 2
 
 struct ExecBase *SysBase;
+struct DosLibrary *DOSBase;
+struct Library *UtilityBase;
 
 static const char libname[] = LIBNAME;
-static const char libid[] = "mcp.library 0.1 (5.12.2026) internal, unstable\r\n";
+static const char libid[] = "mcp.library 0.2 (5.12.2026) internal, unstable\r\n";
 
 static BPTR unload(struct McpBase *b)
 {
@@ -43,6 +38,8 @@ static BPTR unload(struct McpBase *b)
     }
     seg = b->b_seglist;
     Remove(&b->b_lib.lib_Node);
+    CloseLibrary(UtilityBase);
+    CloseLibrary((struct Library *)DOSBase);
     FreeMem((UBYTE *)b - b->b_lib.lib_NegSize, b->b_lib.lib_NegSize + b->b_lib.lib_PosSize);
     return seg;
 }
@@ -96,6 +93,7 @@ AROS_LH1(IPTR, Query, AROS_LHA(ULONG, what, D0), struct McpBase *, b, 5, Mcp)
     case MCPQ_REFUSED: r = b->b_refused; break;
     case MCPQ_HOLDS: r = b->b_holds; break;
     case MCPQ_REVISION: r = LIBREV; break;
+    case MCPQ_ENDPOINTS: r = b->b_endpoints; break;
     default: r = (IPTR)-1; break;
     }
     Permit();
@@ -103,12 +101,115 @@ AROS_LH1(IPTR, Query, AROS_LHA(ULONG, what, D0), struct McpBase *, b, 5, Mcp)
     AROS_LIBFUNC_EXIT
 }
 
+/* Endpoint: TagItems to create, plain vectors for the rest (ISSUE-0012, choice 4). */
+AROS_LH1(APTR, EpCreate, AROS_LHA(struct TagItem *, tags, A0), struct McpBase *, b, 6, Mcp)
+{
+    AROS_LIBFUNC_INIT
+    return ep_create(b, tags);
+    AROS_LIBFUNC_EXIT
+}
+
+AROS_LH2(CONST_STRPTR, EpAddTool, AROS_LHA(APTR, ep, A0), AROS_LHA(struct TagItem *, tags, A1),
+         struct McpBase *, b, 7, Mcp)
+{
+    AROS_LIBFUNC_INIT
+    (void)b;
+    return (CONST_STRPTR)ep_add_tool(ep, tags);
+    AROS_LIBFUNC_EXIT
+}
+
+AROS_LH1(CONST_STRPTR, EpStart, AROS_LHA(APTR, ep, A0), struct McpBase *, b, 8, Mcp)
+{
+    AROS_LIBFUNC_INIT
+    (void)b;
+    return (CONST_STRPTR)ep_start(ep);
+    AROS_LIBFUNC_EXIT
+}
+
+AROS_LH1(LONG, EpStop, AROS_LHA(APTR, ep, A0), struct McpBase *, b, 9, Mcp)
+{
+    AROS_LIBFUNC_INIT
+    (void)b;
+    return ep_stop(ep);
+    AROS_LIBFUNC_EXIT
+}
+
+AROS_LH1(LONG, EpDispose, AROS_LHA(APTR, ep, A0), struct McpBase *, b, 10, Mcp)
+{
+    AROS_LIBFUNC_INIT
+    (void)b;
+    return ep_dispose(ep);
+    AROS_LIBFUNC_EXIT
+}
+
+AROS_LH2(IPTR, EpQuery, AROS_LHA(APTR, ep, A0), AROS_LHA(ULONG, what, D0), struct McpBase *, b, 11, Mcp)
+{
+    AROS_LIBFUNC_INIT
+    (void)b;
+    return ep_query(ep, what);
+    AROS_LIBFUNC_EXIT
+}
+
+/* What a plain tool calls: the core's writer and argument readers. */
+#define W1(N, off, call) \
+    AROS_LH1(void, N, AROS_LHA(mcp_writer *, w, A0), struct McpBase *, b, off, Mcp) \
+    { AROS_LIBFUNC_INIT (void)b; call; AROS_LIBFUNC_EXIT }
+W1(WObj, 12, mcp_w_obj(w))
+W1(WObjEnd, 13, mcp_w_obj_end(w))
+W1(WArr, 14, mcp_w_arr(w))
+W1(WArrEnd, 15, mcp_w_arr_end(w))
+W1(WNull, 22, mcp_w_null(w))
+
+AROS_LH2(void, WKey, AROS_LHA(mcp_writer *, w, A0), AROS_LHA(const char *, k, A1), struct McpBase *, b, 16, Mcp)
+{ AROS_LIBFUNC_INIT (void)b; mcp_w_key(w, k); AROS_LIBFUNC_EXIT }
+AROS_LH3(void, WStr, AROS_LHA(mcp_writer *, w, A0), AROS_LHA(const char *, s, A1), AROS_LHA(ULONG, n, D0),
+         struct McpBase *, b, 17, Mcp)
+{ AROS_LIBFUNC_INIT (void)b; mcp_w_str(w, s, n); AROS_LIBFUNC_EXIT }
+AROS_LH2(void, WCstr, AROS_LHA(mcp_writer *, w, A0), AROS_LHA(const char *, s, A1), struct McpBase *, b, 18, Mcp)
+{ AROS_LIBFUNC_INIT (void)b; mcp_w_cstr(w, s); AROS_LIBFUNC_EXIT }
+AROS_LH3(void, WLatin1, AROS_LHA(mcp_writer *, w, A0), AROS_LHA(const char *, s, A1), AROS_LHA(ULONG, n, D0),
+         struct McpBase *, b, 19, Mcp)
+{ AROS_LIBFUNC_INIT (void)b; mcp_w_latin1(w, s, n); AROS_LIBFUNC_EXIT }
+AROS_LH2(void, WInt, AROS_LHA(mcp_writer *, w, A0), AROS_LHA(const int64_t *, v, A1), struct McpBase *, b, 20, Mcp)
+{ AROS_LIBFUNC_INIT (void)b; mcp_w_int(w, *v); AROS_LIBFUNC_EXIT }
+AROS_LH2(void, WBool, AROS_LHA(mcp_writer *, w, A0), AROS_LHA(LONG, v, D0), struct McpBase *, b, 21, Mcp)
+{ AROS_LIBFUNC_INIT (void)b; mcp_w_bool(w, (int)v); AROS_LIBFUNC_EXIT }
+AROS_LH3(LONG, JGet, AROS_LHA(const mcp_doc *, d, A0), AROS_LHA(LONG, o, D0), AROS_LHA(const char *, k, A1),
+         struct McpBase *, b, 23, Mcp)
+{ AROS_LIBFUNC_INIT (void)b; return mcp_json_get(d, (int)o, k); AROS_LIBFUNC_EXIT }
+AROS_LH3(LONG, JInt, AROS_LHA(const mcp_doc *, d, A0), AROS_LHA(LONG, n, D0), AROS_LHA(int64_t *, out, A1),
+         struct McpBase *, b, 24, Mcp)
+{ AROS_LIBFUNC_INIT (void)b; return mcp_json_int(d, (int)n, out); AROS_LIBFUNC_EXIT }
+AROS_LH4(LONG, JStrCopy, AROS_LHA(const mcp_doc *, d, A0), AROS_LHA(LONG, n, D0), AROS_LHA(char *, buf, A1),
+         AROS_LHA(ULONG, cap, D1), struct McpBase *, b, 25, Mcp)
+{ AROS_LIBFUNC_INIT (void)b; return (LONG)mcp_json_str_copy(d, (int)n, buf, cap); AROS_LIBFUNC_EXIT }
+
 static const APTR functable[] = {
     &AROS_SLIB_ENTRY(Open, Mcp, 1),
     &AROS_SLIB_ENTRY(Close, Mcp, 2),
     &AROS_SLIB_ENTRY(Expunge, Mcp, 3),
     &AROS_SLIB_ENTRY(Null, Mcp, 4),
     &AROS_SLIB_ENTRY(Query, Mcp, 5),
+    &AROS_SLIB_ENTRY(EpCreate, Mcp, 6),
+    &AROS_SLIB_ENTRY(EpAddTool, Mcp, 7),
+    &AROS_SLIB_ENTRY(EpStart, Mcp, 8),
+    &AROS_SLIB_ENTRY(EpStop, Mcp, 9),
+    &AROS_SLIB_ENTRY(EpDispose, Mcp, 10),
+    &AROS_SLIB_ENTRY(EpQuery, Mcp, 11),
+    &AROS_SLIB_ENTRY(WObj, Mcp, 12),
+    &AROS_SLIB_ENTRY(WObjEnd, Mcp, 13),
+    &AROS_SLIB_ENTRY(WArr, Mcp, 14),
+    &AROS_SLIB_ENTRY(WArrEnd, Mcp, 15),
+    &AROS_SLIB_ENTRY(WKey, Mcp, 16),
+    &AROS_SLIB_ENTRY(WStr, Mcp, 17),
+    &AROS_SLIB_ENTRY(WCstr, Mcp, 18),
+    &AROS_SLIB_ENTRY(WLatin1, Mcp, 19),
+    &AROS_SLIB_ENTRY(WInt, Mcp, 20),
+    &AROS_SLIB_ENTRY(WBool, Mcp, 21),
+    &AROS_SLIB_ENTRY(WNull, Mcp, 22),
+    &AROS_SLIB_ENTRY(JGet, Mcp, 23),
+    &AROS_SLIB_ENTRY(JInt, Mcp, 24),
+    &AROS_SLIB_ENTRY(JStrCopy, Mcp, 25),
     (APTR)-1
 };
 
@@ -119,6 +220,14 @@ AROS_UFH3(struct Library *, McpInit,
 {
     AROS_USERFUNC_INIT
     SysBase = sysbase;
+    DOSBase = (struct DosLibrary *)OpenLibrary("dos.library", 39);
+    UtilityBase = OpenLibrary("utility.library", 39);
+    if (!DOSBase || !UtilityBase) {
+        if (DOSBase) CloseLibrary((struct Library *)DOSBase);
+        if (UtilityBase) CloseLibrary(UtilityBase);
+        FreeMem((UBYTE *)b - b->b_lib.lib_NegSize, b->b_lib.lib_NegSize + b->b_lib.lib_PosSize);
+        return NULL;
+    }
     b->b_lib.lib_Node.ln_Type = NT_LIBRARY;
     b->b_lib.lib_Node.ln_Name = (char *)libname;
     b->b_lib.lib_Flags = LIBF_SUMUSED | LIBF_CHANGED;
@@ -126,7 +235,7 @@ AROS_UFH3(struct Library *, McpInit,
     b->b_lib.lib_Revision = LIBREV;
     b->b_lib.lib_IdString = (APTR)libid;
     b->b_seglist = seglist;
-    b->b_holds = b->b_opens = b->b_closes = b->b_refused = 0;
+    b->b_holds = b->b_opens = b->b_closes = b->b_refused = b->b_endpoints = 0;
     return &b->b_lib;
     AROS_USERFUNC_EXIT
 }

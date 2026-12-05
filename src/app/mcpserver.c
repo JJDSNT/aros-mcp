@@ -1,7 +1,13 @@
 /* mcpserver - read-only MCP server for AROS (M1 prototype, plain HTTP).
- * Loopback unless LISTEN is given; no tool is exposed unless named. */
+ * Loopback unless LISTEN is given; no tool is exposed unless named.
+ * Built with MCP_VIA_LIB, the same tools go through mcp.library (ISSUE-0012 L2): the
+ * program links nothing of the core and owns no socket. */
+#ifdef MCP_VIA_LIB
+#include "../lib/mcplib_priv.h"
+#else
 #include "../net/mcp_loop.h"
 #include "mcp_publish.h"
+#endif
 #include <dos/dosextens.h>
 #include <exec/memory.h>
 #include <proto/exec.h>
@@ -50,6 +56,94 @@ static int test_sleep(void *u, const mcp_token *tok, const mcp_doc *a, int n, mc
     return 0;
 }
 
+#ifdef MCP_VIA_LIB
+struct Library *McpLibBase;
+static const struct { const char *name, *title, *description, *schema; mcp_tool_fn fn; } tools[] = {
+    { "list_volumes", "List volumes", "Lists the DOS volumes known to this AROS system.",
+      "{\"type\":\"object\",\"additionalProperties\":false}", list_volumes },
+    { "test_sleep", NULL, "Waits; for testing cancellation.",
+      "{\"type\":\"object\",\"properties\":{\"ms\":{\"type\":\"integer\",\"minimum\":0,\"maximum\":60000}},\"required\":[\"ms\"]}",
+      test_sleep },
+};
+
+#define TEMPLATE "EXPOSE/M,LISTEN/K,PORT/K/N,HOST/K,RUNMS/K/N,PUBLISH/K,SMALL/S"
+enum { A_EXPOSE, A_LISTEN, A_PORT, A_HOST, A_RUNMS, A_PUBLISH, A_SMALL, A_COUNT };
+
+int main(void)
+{
+    IPTR args[A_COUNT] = { 0 };
+    struct RDArgs *rd = ReadArgs(TEMPLATE, args, NULL);
+    const char *err = NULL;
+    APTR ep = NULL;
+    unsigned long before, i;
+    unsigned ip[4] = { 127, 0, 0, 1 };
+    int rc = 20, port;
+    LONG r;
+
+    if (!rd) { PrintFault(IoErr(), "mcpserver"); return 20; }
+    port = args[A_PORT] ? (int)*(LONG *)args[A_PORT] : 8765;
+    if (args[A_LISTEN] &&
+        (sscanf((char *)args[A_LISTEN], "%u.%u.%u.%u", &ip[0], &ip[1], &ip[2], &ip[3]) != 4 ||
+         ip[0] > 255 || ip[1] > 255 || ip[2] > 255 || ip[3] > 255))
+        err = "bad LISTEN address";
+    if (port < 1 || port > 65535) err = "bad PORT";
+    if (args[A_PUBLISH] && !err) err = "PUBLISH is not yet offered through mcp.library";
+    before = AvailMem(MEMF_ANY);
+    if (!err && !(McpLibBase = OpenLibrary("mcp.library", 0))) err = "no mcp.library";
+    if (!err) {
+        struct TagItem t[] = {
+            { MCPA_Small, args[A_SMALL] ? TRUE : FALSE },
+            { MCPA_Address, (IPTR)ip[0] << 24 | ip[1] << 16 | ip[2] << 8 | ip[3] },
+            { MCPA_Port, (IPTR)port },
+            { args[A_HOST] ? MCPA_HostName : TAG_IGNORE, args[A_HOST] },
+            { MCPA_RunMs, args[A_RUNMS] ? (IPTR)*(LONG *)args[A_RUNMS] : 30000 },
+            { MCPA_Name, (IPTR)"aros-mcp" },
+            { MCPA_Version, (IPTR)"0.1" },
+            { MCPA_Instructions, (IPTR)"Read-only information about an AROS system." },
+            { MCPA_MaxTools, 4 },
+            { MCPA_SchemaNodes, 64 },
+            { MCPA_Error, (IPTR)&err },
+            { TAG_DONE, 0 }
+        };
+        ep = McpEpCreate(t);
+    }
+    for (i = 0; ep && !err && i < sizeof tools / sizeof *tools; i++) {
+        char **e;
+        int exposed = 0;
+        for (e = (char **)args[A_EXPOSE]; e && *e; e++)
+            if (!strcmp(*e, tools[i].name)) exposed = 1;
+        {
+            struct TagItem t[] = {
+                { MCPT_Name, (IPTR)tools[i].name },
+                { tools[i].title ? MCPT_Title : TAG_IGNORE, (IPTR)tools[i].title },
+                { MCPT_Description, (IPTR)tools[i].description },
+                { MCPT_Schema, (IPTR)tools[i].schema },
+                { MCPT_Exposed, exposed },
+                { MCPT_Function, (IPTR)tools[i].fn },
+                { MCPT_SchemaNodes, 32 },
+                { TAG_DONE, 0 }
+            };
+            err = (const char *)McpEpAddTool(ep, t);
+        }
+    }
+    if (ep && !err && !(err = (const char *)McpEpStart(ep))) {
+        Wait(SIGBREAKF_CTRL_C);
+        r = McpEpStop(ep);
+        rc = (int)r;
+        printf("stopped rc %d: accepted %lu done %lu cancelled %lu timeout %lu refused %lu\n", rc,
+               (unsigned long)McpEpQuery(ep, MCPE_ACCEPTED), (unsigned long)McpEpQuery(ep, MCPE_DONE),
+               (unsigned long)McpEpQuery(ep, MCPE_CANCELLED), (unsigned long)McpEpQuery(ep, MCPE_TIMEOUT),
+               (unsigned long)McpEpQuery(ep, MCPE_REFUSED));
+        printf("endpoint block %lu bytes\n", (unsigned long)McpEpQuery(ep, MCPE_BLOCK));
+    } else if (!err && !ep) err = "cannot create the endpoint";
+    if (ep && !McpEpDispose(ep)) printf("mcpserver: endpoint not disposed\n");
+    if (McpLibBase) CloseLibrary(McpLibBase);
+    if (!err) printf("memory before %lu after %lu\n", before, (unsigned long)AvailMem(MEMF_ANY));
+    if (err) printf("mcpserver: %s\n", err);
+    FreeArgs(rd);
+    return err || rc ? 20 : 0;
+}
+#else
 static mcp_node sn[2][32];
 static mcp_tool tools[] = {
     { "list_volumes", "List volumes", "Lists the DOS volumes known to this AROS system.",
@@ -135,3 +229,4 @@ int main(void)
     FreeArgs(rd);
     return rc ? 20 : 0;
 }
+#endif
