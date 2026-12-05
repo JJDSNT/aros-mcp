@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Holds the name "AROS Conflict" for another host: answers every probe or query
 for it, so that AROS must take another name."""
-import os, socket, struct, time
+import os, socket, struct, sys, time
 IF, GRP = "192.168.166.1", ("224.0.0.251", 5353)
 L = [b"AROS Conflict", b"_agents", b"_tcp", b"local"]
 enc = lambda ls: b"".join(bytes([len(x)]) + x for x in ls) + b"\0"
@@ -18,3 +18,4 @@ while time.time() < end:
     except socket.timeout: continue
     if a[0] == "192.168.166.2" and not q[2] & 0x80 and b"AROS Conflict\x07_agents" in q: s.sendto(m, GRP); answered += 1
 print("answered", answered)
+sys.exit(0 if answered else 1)      # no probe from AROS seen: nothing was tested

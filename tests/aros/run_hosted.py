@@ -20,8 +20,16 @@ def opt(name, d):
     if name in argv:
         k = argv.index(name); v = argv[k + 1]; del argv[k:k + 2]; return v
     return d
+nogate = "--no-gate" in argv
+if nogate: argv.remove("--no-gate")
+gate = opt("--gate", "192.168.166.2:8765")
 timeout, trigger = float(opt("--timeout", 90)), opt("--trigger", "go")
 work, script, bins = argv
+# A host command runs only after one valid MCP transaction with AROS (tests/aros/gate.py):
+# without it, a run where the host never reached AROS could pass on silence. --no-gate only
+# for a peer that must start before any server answers, and it must then fail on silence itself.
+if host and not nogate:
+    host = [sys.executable, os.path.join(os.path.dirname(os.path.abspath(__file__)), "gate.py"), gate, "--"] + host
 img = os.environ["AROS_IMAGE"]
 for c in (["ip", "tuntap", "add", "dev", "aros0", "mode", "tap"], ["ip", "addr", "add", "192.168.166.1/24", "dev", "aros0"],
           ["ip", "link", "set", "aros0", "up"], ["ip", "link", "set", "lo", "up"],
@@ -33,7 +41,8 @@ os.makedirs(work)
 sysd = os.path.abspath(work) + "/AROS"
 subprocess.run(["cp", "-a", "--reflink=auto", img, sysd], check=True)
 out = sysd + "/out"; os.makedirs(out)
-for f in os.listdir(bins): shutil.copy2(os.path.join(bins, f), sysd + "/C/" + f)
+for f in os.listdir(bins):
+    if os.path.isfile(os.path.join(bins, f)): shutil.copy2(os.path.join(bins, f), sysd + "/C/" + f)
 with open(sysd + "/System/Network/AROSTCP/db/interfaces", "a") as f:
     f.write("\neth0 DEV=DEVS:Networks/tap.device UNIT=0 IP=192.168.166.2 NETMASK=255.255.255.0 UP\n")
 body = open(script, "rb").read()
@@ -58,4 +67,10 @@ if hp and hp.poll() is None: hp.kill()
 shutil.copytree(out, work + "/out")
 shutil.rmtree(sysd)
 print("AROS script", "finished" if done else "DID NOT FINISH", f"after {time.time() - t0:.0f} s; host rc {hostrc}")
+if host and hostrc == 3:
+    print("BENCH INVALID: the host command reported no contact with AROS (host.log)")
+    sys.exit(3)
+if host and hp is None:
+    print("BENCH INVALID: the host command never started (no trigger file)")
+    sys.exit(3)
 sys.exit(0 if done and (not host or hostrc == 0) else 1)

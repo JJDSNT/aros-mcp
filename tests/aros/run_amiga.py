@@ -9,7 +9,7 @@ import os, sys, shutil, subprocess, time, signal
 
 if os.environ.get("AROS_NS") != "1":
     os.environ["AROS_NS"] = "1"
-    os.execvp("unshare", ["unshare", "-Urn", sys.executable] + sys.argv)
+    os.execvp("unshare", ["unshare", "-Urnm", sys.executable] + sys.argv)
 argv, host = sys.argv[1:], []
 if "--" in argv:
     k = argv.index("--"); argv, host = argv[:k], argv[k + 1:]
@@ -17,19 +17,34 @@ def opt(name, d):
     if name in argv:
         k = argv.index(name); v = argv[k + 1]; del argv[k:k + 2]; return v
     return d
+nogate = "--no-gate" in argv
+if nogate: argv.remove("--no-gate")
+gate = opt("--gate", "192.168.166.2:8765")
 timeout, trigger = float(opt("--timeout", 300)), opt("--trigger", "go")
 work, script, bins = argv
+# A host command runs only after one valid MCP transaction with AROS (tests/aros/gate.py):
+# without it, a run where the host never reached AROS could pass on silence. --no-gate only
+# for a peer that must start before any server answers, and it must then fail on silence itself.
+if host and not nogate:
+    host = [sys.executable, os.path.join(os.path.dirname(os.path.abspath(__file__)), "gate.py"), gate, "--"] + host
 E = os.environ.get
 for c in (["ip", "tuntap", "add", "dev", "aros0", "mode", "tap"], ["ip", "addr", "add", "192.168.166.1/24", "dev", "aros0"],
           ["ip", "link", "set", "aros0", "up"], ["ip", "link", "set", "lo", "up"],
           ["ip", "route", "add", "224.0.0.0/4", "dev", "aros0"]):
     subprocess.run(c, check=True)
+# Amiberry uses its TAP backend, as on the aros-matter bench, only when it finds
+# /sys/class/net/aros0/tun_flags; otherwise it falls back to pcap, which gives the tap no
+# carrier and injects AROS's frames where the host's stack never sees them (the host then
+# cannot reach AROS at all). In this namespace /sys is the host's: mount our own.
+# Procedure and history: docs/test-benches.md.
+subprocess.run(["mount", "-t", "sysfs", "sysfs", "/sys"], check=True)
 shutil.rmtree(work, ignore_errors=True)
 os.makedirs(work)
 sysd = os.path.abspath(work) + "/AROS"
 subprocess.run(["cp", "-a", "--reflink=auto", os.environ["AROS_IMAGE"], sysd], check=True)
 out = sysd + "/out"; os.makedirs(out)
-for f in os.listdir(bins): shutil.copy2(os.path.join(bins, f), sysd + "/C/" + f)
+for f in os.listdir(bins):
+    if os.path.isfile(os.path.join(bins, f)): shutil.copy2(os.path.join(bins, f), sysd + "/C/" + f)
 os.makedirs(sysd + "/Devs/Networks", exist_ok=True)
 shutil.copy2(os.environ["AMIGA_A2065"], sysd + "/Devs/Networks/a2065.device")
 with open(sysd + "/System/Network/AROSTCP/db/interfaces", "a") as f:
@@ -58,6 +73,17 @@ time.sleep(1)
 subprocess.run(["pkill", "-KILL", "-s", str(p.pid)])
 if hp and hp.poll() is None: hp.kill()
 shutil.copytree(out, work + "/out")
+log = open(work + "/amiberry.log", "rb").read()
+if b"via TAP backend" not in log:
+    print("BENCH INVALID: Amiberry did not open aros0 through its TAP backend (pcap fallback or no network); "
+          "the host could not reach AROS")
+    sys.exit(3)
 shutil.rmtree(sysd); shutil.rmtree(home, ignore_errors=True)
 print("AROS script", "finished" if done else "DID NOT FINISH", f"after {time.time() - t0:.0f} s; host rc {hostrc}")
+if host and hostrc == 3:
+    print("BENCH INVALID: the host command reported no contact with AROS (host.log)")
+    sys.exit(3)
+if host and hp is None:
+    print("BENCH INVALID: the host command never started (no trigger file)")
+    sys.exit(3)
 sys.exit(0 if done and (not host or hostrc == 0) else 1)

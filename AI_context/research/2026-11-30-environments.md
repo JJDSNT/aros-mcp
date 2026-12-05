@@ -33,7 +33,8 @@ AROS_CFLAGS.
 |---|---|
 | host models, mutants, sanitizers, wire, conformance tool | yes: no AROS in them |
 | hosted: functional results (wire 37, trial C/D/A, modhost, provtest, starttest, pubtest, clock) | yes, for that image; repeat on a current master |
-| m68k: functional results (trial 27 of 27, starttest, lowmem) | yes, **for an AROS before #2305**; the clock there went ahead a second now and then. To be repeated |
+| m68k: functional results (trial 27 of 27, starttest) | yes, **for an AROS before #2305**; the clock there went ahead a second now and then. To be repeated |
+| m68k: `lowmem` | **no** (corrected 2026-12-05): the host could not reach the emulated AROS (below); `lowmem_peer.py` counted exceptions and did not fail on them, so nothing was shown about the server under load from the network. Repeated 2026-12-05 |
 | m68k: anything that rests on time (latencies, limits, uptime) | **no**, to be repeated |
 | hosted latencies, `load.py` numbers | orders of magnitude only; repeat with nothing else running |
 | m68k text sizes | yes (compiler and flags stated); the SDK is of another revision |
@@ -42,6 +43,25 @@ AROS_CFLAGS.
 | `camd.library` crash on m68k with `applemidi` or `networkmidi2` | seen on that image only; its drivers are of 11-11. Not looked at on master |
 | 72 bytes in one round of `starttest` on m68k | not explained |
 | one call of nine D runs on hosted never connected | not traced; looks like aros-matter 0013 |
+
+## Correction of 2026-12-05: the m68k network went one way only
+
+`tests/aros/run_amiga.py` created the tap in a private namespace where `/sys` was the host's.
+Amiberry looks for `/sys/class/net/aros0/tun_flags` to use its TAP backend; not finding it, it
+fell back to pcap, in which the tap has no carrier and AROS's frames never reach the host's
+stack. AROS worked and transmitted, so everything run from inside AROS (`trial.py`, which calls
+with `mcpcall` on AROS; `starttest`) stands; everything that needed the host to reach AROS did
+not happen. On 2026-11-30 that was `lowmem` (peer on the host). Found by `ping` and `tcpdump`;
+fixed by mounting a sysfs of the namespace, as aros-matter's persistent tap needs no such thing.
+Procedure: [test-benches.md](../../docs/test-benches.md). The harness now requires one valid MCP
+transaction before a host command runs, and the peers fail on silence.
+
+`lowmem` repeated on m68k on 2026-12-05 (image `~/aros-build-b35c-m68k`, master `83004d5cc9`;
+linked `mcpserver` built with `~/aros-toolchain-b35` against that image's SDK; the master build
+ran beside it, so no time is taken from it): the gate answered in 0.3 s; 79 calls from the host
+answered 200 over 40 s while `memhog` took 700, 120 and 40 KB, none failed; the server counted
+accepted 80, done 80, refused 0; a second server started meanwhile refused with "no memory"
+and nothing broke.
 
 ## Environments to use next time
 

@@ -1,0 +1,98 @@
+# Test benches: hosted and m68k
+
+How the AROS tests of this repository are run, written so that nothing depends on a scratch
+directory. What each result stands on is recorded with the result (image, source commit,
+compiler, SDK); see `AI_context/research/` for the runs themselves.
+
+## Before any run
+
+- Compare the image's source commit with `upstream/master`; read aros-matter's
+  `AI_context/bugs.md`, `current_state.md` and `followup.md` for bench problems already known.
+- No leftover emulator: `ps -eo pid,args | grep -E 'AppRun|AROSBootstrap|Xvfb' | grep -v grep`
+  (not `pgrep -f` with a pattern that is also in your own command line: it finds itself).
+- Times are measured with nothing else running (no build, no other emulator).
+
+## Hosted x86_64 (`tests/aros/run_hosted.py`)
+
+- A throwaway copy of the image, booted in a private user and network namespace
+  (`unshare -Urn`, no privileges, no change to the host's network), with a tap `aros0`,
+  host 192.168.166.1, AROS 192.168.166.2. AROS's `tap.device` opens the tap itself.
+- Images built from the then current master; programs built with that image's own SDK and
+  compiler (an old kernel crashes programs built with a newer SDK).
+
+## m68k (`tests/aros/run_amiga.py`): the proven procedure
+
+Recovered on 2026-12-05 from aros-matter (`tools/amiga-run.sh`, `tools/tap-up.sh`, the
+`amiberry.log` files kept under `tests/*/out/`), where the network to the emulated Amiga worked
+both ways:
+
+- Amiberry (`~/emu/amiberry-dl/squashfs-root/AppRun`) as an A3000, 68030, `cpu_speed=max`,
+  8 MB Fast RAM, an **A2065** board (`-s a2065=aros0`) driven in AROS by the SANA-II
+  `a2065.device` from `~/emu/drivers/SANA/SANA/dev/devs/networks/`, the system as a UAE
+  directory filesystem.
+- AROSTCP: `eth0 DEV=DEVS:Networks/a2065.device UNIT=0 IP=192.168.166.2 NETMASK=255.255.255.0 UP`
+  appended to `SYS:System/Network/AROSTCP/db/interfaces`.
+- **Amiberry must open the tap through its TAP backend.** Its log then says
+  `UAENET: TAP: Opening 'aros0' via TAP backend (pre-created)`. It decides that a tap was
+  pre-created by reading `/sys/class/net/aros0/tun_flags`.
+- aros-matter uses a persistent tap in the host's namespace (`tools/tap-up.sh`, with sudo,
+  owned by the user; it disappears when WSL restarts). This repository creates the tap in a
+  private namespace instead; there `/sys` is still the host's, so **`run_amiga.py` mounts a
+  sysfs of its own namespace** (`unshare -Urnm`, `mount -t sysfs sysfs /sys`), and Amiberry
+  finds the tap.
+- Toolchain for m68k: `~/aros-toolchain-b35` (the older linker of `~/aros-build-emu68-m68k`
+  does not link everything; aros-matter B88).
+
+### What goes wrong without it, and the reflector
+
+If Amiberry does not find the tap in `/sys`, it falls back to **pcap** (its log: `BPF filter:
+(ether dst ... ) and not ether src ...`). Then:
+
+1. the tap has no carrier (`NO-CARRIER`): nobody holds `/dev/net/tun` open, and the kernel drops
+   what the host sends to it, ARP included;
+2. what Amiberry injects with pcap is a *transmission* on the tap: it goes to whoever holds the
+   tap open, not into the host's stack.
+
+AROS still works locally and even transmits (its ARP and mDNS appear in a capture on the tap),
+so tests that only look at what AROS sends, or that call from inside AROS, pass; anything that
+needs the host to reach AROS fails with `No route to host`. This is how the m68k host-side tests
+of 2026-11-30 came to have no contact with AROS (see the correction in
+`AI_context/research/2026-11-30-environments.md`).
+
+A **reflector** makes the pcap mode work, and was used for one run on 2026-12-05 before the
+cause was found; it is kept here, not in the code, as the fallback for an Amiberry without the
+TAP backend:
+
+    fd = open("/dev/net/tun", O_RDWR); ioctl(fd, TUNSETIFF, {"aros0", IFF_TAP | IFF_NO_PI})
+    loop: frame = read(fd); if frame's source MAC != the tap's own MAC: write(fd, frame)
+
+Holding the tap gives it carrier; writing back a frame the host did not send delivers AROS's
+frames to the host; Amiberry's own filter (`not ether src <its MAC>`) keeps it from seeing them
+again. Do not combine it with the TAP backend: the tap cannot be attached twice.
+
+## No silence passes
+
+- A run with a host command (`-- COMMAND`) starts it only after **one valid MCP transaction**
+  with AROS: `tests/aros/gate.py` (TCP connection and a `server/discover` whose result names
+  protocol 2026-07-28, tried up to 60 s, `--gate IP:PORT` to change the target). Without it the
+  harness prints `BENCH INVALID` and exits 3, also when the host command never started.
+- `--no-gate` only for a peer that must start before any server answers, and then the peer
+  must fail on silence itself.
+- The m68k harness also exits 3 if Amiberry did not use its TAP backend.
+- The peers fail on silence: `lowmem_peer.py` if no call answered 200, `clock_peer.py` if the
+  server never closed, `mdns_conflict.py` if no probe from AROS was seen, `mdns_peer.py` and
+  `wire.py` on any failed check.
+
+## Building a current master
+
+The first build of a new worktree is a full one (ports included: about as long as a fresh AROS
+build). Afterwards, to follow master: `git -C ~/AROS-mcpmaster pull` (with `git submodule update
+--init --recursive`), then `tools/build-master.sh` again in the same build directories: only
+what changed is rebuilt. Do not move the source trees of reference images or of pull-request
+worktrees to get an incremental build.
+
+`tools/build-master.sh` configures and builds hosted and m68k
+from a worktree of `upstream/master` with submodules checked out (`git submodule status
+--recursive` without `-`). A parallel build of a fresh tree loses generated headers now and then
+(aros-matter followup H1: seen here on 2026-12-05 as `MSG_STRING_*` of dos, `proto/security.h`,
+`catalog_version.h`); resuming the build gets past it.
