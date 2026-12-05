@@ -58,6 +58,7 @@ what was learned, apart from MCP: [principles](../docs/operation-lifecycle.md).
 | [0015](issues/ISSUE-0015.md) | Architectural exercises for the provider contracts | none | done | high |
 | [0016](issues/ISSUE-0016.md) | Evaluate application.library before any new registry | none | doing | high |
 | [0017](issues/ISSUE-0017.md) | Refactor for the provider contract (R1 to R5, R7) | none | done | critical |
+| [0018](issues/ISSUE-0018.md) | ARDA as the first use case of mcp.library | none | backlog (after L6) | high |
 
 ## Pinned revisions
 
@@ -78,7 +79,8 @@ what was learned, apart from MCP: [principles](../docs/operation-lifecycle.md).
 ## Next
 
 1. **ISSUE-0012, the internal mcp.library**: L1 done; L2 to L6. Nothing technical blocks it.
-2. Later, not conditions of it: TLS (0013), registration (0016), DNS-SD gaps (0014), MRTR (0011),
+2. After L6: ARDA provider (0018), diagnostics first.
+3. Later, not conditions of it: TLS (0013), registration (0016), DNS-SD gaps (0014), MRTR (0011),
    real hardware (0008).
 
 AROS-wide findings live in aros-matter (ISSUE-0010 application.library, 0011
