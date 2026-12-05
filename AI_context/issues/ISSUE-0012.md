@@ -48,6 +48,18 @@ promise. Models A, C and D as they are.
 | L5 | expunge with everything: active client, server, session, quarantine that never returns | refused, reason visible; never a use after unload |
 | L6 | sizes and latencies against the linked programs | m68k |
 
+## Pending: revalidation on the current master
+
+L1 and L2 were validated on images older than upstream/master `cf305037ad` (hosted master
+`746c36819d` with #2364; m68k master `83004d5cc9`). To be repeated on the master build
+(`tools/build-master.sh`) before L1 and L2 count as closed there, with the image's own SDK:
+
+- [ ] L1 `libtest` (`lib.script`), hosted and m68k
+- [ ] L2 `eptest` (`ep.script`), hosted and m68k
+- [ ] L2 `m1lib.script` with `wire.py`, and `m1.script` (linked) as control, hosted and m68k
+- [ ] L3 `trial.py C, D, A --lib` and `sesstest` (`sess.script`), hosted and m68k
+- [ ] L4 onwards: run on the master build as soon as it exists
+
 ## Invariants carried over
 
 [operation-lifecycle.md](../../docs/operation-lifecycle.md), above all: ownership is
@@ -107,3 +119,8 @@ included; the library must refuse expunge then, and not guess.
   calibrated on hosted). `eptest` 23 checks hosted and m68k, two endpoints of two programs, memory
   kept 0 against a control. Publication not yet through the library (refused there): a step after
   L6 in ISSUE-0014. [Evidence](../research/2026-12-05-l2-endpoint.md). Next: L3.
+- 2026-12-05: **L3 done**: provider sessions by vectors instead of `mod_api` (endpoint's side
+  `EpSession*`, provider's side `Prov*`, wake-up by signal, one checked handle), all in the
+  endpoint's block, isolated per endpoint, surviving the loop safely. `trial.py C, D, A --lib`:
+  28 answers, 0 differ, on hosted and m68k; providers' sources unchanged. `sesstest` 31 checks
+  both. [Evidence](../research/2026-12-05-l3-sessions.md). Next: L4.

@@ -65,6 +65,14 @@ between the test and the wait.
 signals with `Forbid()` held and returns; the system removes it before anyone else runs,
 so whoever was waiting cannot unload the code under it. The same for workers.
 
+**Wake by signal, not by callback.** A provider registers its task and signal mask; the library
+signals it under `Forbid()` and never calls the provider's code, so code that is being unloaded
+is never entered from outside. The registration is dropped when the provider's close completes.
+
+**What outlives a loop must not call into it.** Sessions outlive the endpoint's loop; the
+operations they call that would signal the loop's process (gone by then) are replaced by nothing,
+under the lock, before that process leaves.
+
 **Memory is one block per instance, sized at creation.** The library allocates the
 instance's block from the profile and the counts asked for (tools, schema nodes), and
 nothing later. What the system allocates on its own (processes, stacks, socket library,

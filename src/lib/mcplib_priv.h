@@ -42,6 +42,20 @@
 #define MCPA_MaxTools      (MCPA_Base + 21)  /* default 4 */
 #define MCPA_SchemaNodes   (MCPA_Base + 22)  /* for all tools' schemas; default 32 a tool */
 #define MCPA_Error         (MCPA_Base + 23)  /* CONST_STRPTR *: why not, static text */
+/* Provider sessions (L3). None unless asked: a program of plain tools pays nothing for them.
+ * Each session has its calls and their buffers in the endpoint's block; every session is
+ * charged its calls x bytes in the ledger, by the account the endpoint gives at opening. */
+#define MCPA_Sessions      (MCPA_Base + 24)  /* default 0 */
+#define MCPA_SessionCalls  (MCPA_Base + 25)  /* calls a session may have lent; default 3 */
+#define MCPA_CallBytes     (MCPA_Base + 26)  /* arguments, then answer, of one call; default 1024 */
+#define MCPA_MaxQuarantine (MCPA_Base + 27)  /* detached calls before a session refuses; default 2 */
+#define MCPA_MaxFailures   (MCPA_Base + 28)  /* failures before a session refuses; default 3 */
+#define MCPA_Accounts      (MCPA_Base + 29)  /* default 1; account 0 is the unrecognised */
+#define MCPA_AccountMax    (MCPA_Base + 30)  /* bytes of blocks an account may hold; default all */
+#define MCPA_AccountReserve (MCPA_Base + 31) /* bytes guaranteed to each account; default 0 */
+#define MCPA_AccountQuarantine (MCPA_Base + 32) /* no new session of an account above it */
+#define MCPA_LedgerTotal   (MCPA_Base + 33)  /* bytes of blocks for the endpoint; default all */
+#define MCPA_LedgerQuarantine (MCPA_Base + 34)
 
 /* EpAddTool tags; the function runs in one of the endpoint's workers, never in the
  * caller's task, and its code must stay loaded until EpStop has returned. */
@@ -55,6 +69,22 @@
 #define MCPT_UserData      (MCPA_Base + 47)
 #define MCPT_SchemaNodes   (MCPA_Base + 48)  /* of the endpoint's; default 32 */
 
+/* EpSessionOpen tags. The tools are the provider's and must stay, unchanged, until the
+ * session is no longer pinned (EpSessionQuery MCPX_PINNED). */
+#define MCPS_Name          (MCPA_Base + 60)
+#define MCPS_Tools         (MCPA_Base + 61)  /* mcp_tool *, without functions */
+#define MCPS_ToolCount     (MCPA_Base + 62)
+#define MCPS_Account       (MCPA_Base + 63)  /* the endpoint's decision; default 0 */
+#define MCPS_Slot          (MCPA_Base + 64)  /* which block; default the first free */
+#define MCPS_Error         (MCPA_Base + 65)  /* CONST_STRPTR * */
+
+/* EpSessionQuery(session, what) */
+#define MCPX_STATE    1             /* 0 unused, 1 open, 2 closing, 3 gone */
+#define MCPX_PINNED   2             /* its block or the provider's tools may still be used */
+#define MCPX_LENT     3
+#define MCPX_QUARANTINED 4
+#define MCPX_SLOT     5
+
 /* EpQuery(ep, what) */
 #define MCPE_STATE     1            /* MCPS_ below */
 #define MCPE_ACCEPTED  2
@@ -65,6 +95,7 @@
 #define MCPE_GONE      7
 #define MCPE_BLOCK     8            /* bytes of the endpoint's block */
 #define MCPE_RESULT    9            /* the loop's result once stopped: 0, -1, -2 */
+#define MCPE_SESSIONS  10           /* slots */
 
 #define MCPS_CREATED  0
 #define MCPS_RUNNING  2
@@ -76,7 +107,7 @@
 #ifdef MCP_VIA_LIB
 /* A program that goes through the library: the core's few calls a tool makes become
  * vectors; types come from the core headers, and nothing of the core is linked. */
-#include "../core/mcp_server.h"
+#include "../core/mcp_prov.h"
 extern struct Library *McpLibBase;
 #define McpEpCreate(tags) \
     AROS_LC1(APTR, EpCreate, AROS_LCA(struct TagItem *, (tags), A0), struct Library *, McpLibBase, 6, Mcp)
@@ -92,6 +123,51 @@ extern struct Library *McpLibBase;
 #define McpEpQuery(ep, what) \
     AROS_LC2(IPTR, EpQuery, AROS_LCA(APTR, (ep), A0), AROS_LCA(ULONG, (what), D0), \
              struct Library *, McpLibBase, 11, Mcp)
+
+/* Provider sessions: the endpoint's side, then the provider's (instead of the bench's mod_api).
+ * 64-bit generations and serials go by pointer. */
+#define McpEpSessionOpen(ep, tags) \
+    AROS_LC2(APTR, EpSessionOpen, AROS_LCA(APTR, (ep), A0), AROS_LCA(struct TagItem *, (tags), A1), \
+             struct Library *, McpLibBase, 26, Mcp)
+#define McpEpSessionGone(s, ended) \
+    AROS_LC2NR(void, EpSessionGone, AROS_LCA(APTR, (s), A0), AROS_LCA(LONG, (ended), D0), struct Library *, McpLibBase, 27, Mcp)
+#define McpEpSessionQuery(s, what) \
+    AROS_LC2(IPTR, EpSessionQuery, AROS_LCA(APTR, (s), A0), AROS_LCA(ULONG, (what), D0), struct Library *, McpLibBase, 28, Mcp)
+#define McpEpSessionGen(s, out) \
+    AROS_LC2(LONG, EpSessionGen, AROS_LCA(APTR, (s), A0), AROS_LCA(uint64_t *, (out), A1), struct Library *, McpLibBase, 29, Mcp)
+#define McpProvTake(s, gen) \
+    AROS_LC2(mcp_pcall *, ProvTake, AROS_LCA(mcp_session *, (s), A0), AROS_LCA(const uint64_t *, (gen), A1), \
+             struct Library *, McpLibBase, 30, Mcp)
+#define McpProvAnswer(c, serial, len, err) \
+    AROS_LC4(LONG, ProvAnswer, AROS_LCA(mcp_pcall *, (c), A0), AROS_LCA(const uint64_t *, (serial), A1), \
+             AROS_LCA(ULONG, (len), D0), AROS_LCA(LONG, (err), D1), struct Library *, McpLibBase, 31, Mcp)
+#define McpProvClose(s, gen) \
+    AROS_LC2(LONG, ProvClose, AROS_LCA(mcp_session *, (s), A0), AROS_LCA(const uint64_t *, (gen), A1), \
+             struct Library *, McpLibBase, 32, Mcp)
+#define McpProvOver(s, gen) \
+    AROS_LC2(LONG, ProvOver, AROS_LCA(mcp_session *, (s), A0), AROS_LCA(const uint64_t *, (gen), A1), \
+             struct Library *, McpLibBase, 33, Mcp)
+#define McpProvWanted(c, serial) \
+    AROS_LC2(LONG, ProvWanted, AROS_LCA(mcp_pcall *, (c), A0), AROS_LCA(const uint64_t *, (serial), A1), \
+             struct Library *, McpLibBase, 34, Mcp)
+#define McpProvSignal(s, gen) \
+    AROS_LC2NR(void, ProvSignal, AROS_LCA(mcp_session *, (s), A0), AROS_LCA(const uint64_t *, (gen), A1), \
+               struct Library *, McpLibBase, 35, Mcp)
+/* The provider's task and the signals that wake it; set by the provider from that task once
+ * it waits. The library signals, it never calls the provider's code. Forgotten once
+ * McpProvClose has returned 1, or the session is gone. */
+#define McpProvSetWake(s, gen, task, mask) \
+    AROS_LC4(LONG, ProvSetWake, AROS_LCA(mcp_session *, (s), A0), AROS_LCA(const uint64_t *, (gen), A1), \
+             AROS_LCA(struct Task *, (task), A2), AROS_LCA(ULONG, (mask), D0), struct Library *, McpLibBase, 36, Mcp)
+
+#define mcp_json_parse(t, n, nodes, cap, d) AROS_LC5(LONG, JParse, AROS_LCA(const char *, (t), A0), \
+    AROS_LCA(ULONG, (n), D0), AROS_LCA(mcp_node *, (nodes), A1), AROS_LCA(LONG, (cap), D1), \
+    AROS_LCA(mcp_doc *, (d), A2), struct Library *, McpLibBase, 37, Mcp)
+#define mcp_json_str_eq(d, node, str, n) AROS_LC4(LONG, JStrEq, AROS_LCA(const mcp_doc *, (d), A0), \
+    AROS_LCA(LONG, (node), D0), AROS_LCA(const char *, (str), A1), AROS_LCA(ULONG, (n), D1), \
+    struct Library *, McpLibBase, 38, Mcp)
+#define mcp_w_init(w, b, c) AROS_LC3NR(void, WInit, AROS_LCA(mcp_writer *, (w), A0), AROS_LCA(char *, (b), A1), \
+    AROS_LCA(ULONG, (c), D0), struct Library *, McpLibBase, 39, Mcp)
 
 #define mcp_w_obj(w) AROS_LC1NR(void, WObj, AROS_LCA(mcp_writer *, (w), A0), struct Library *, McpLibBase, 12, Mcp)
 #define mcp_w_obj_end(w) AROS_LC1NR(void, WObjEnd, AROS_LCA(mcp_writer *, (w), A0), struct Library *, McpLibBase, 13, Mcp)

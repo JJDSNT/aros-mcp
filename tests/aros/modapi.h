@@ -11,6 +11,7 @@ typedef struct {
     int (*over)(mcp_session *, uint64_t);
     int (*wanted)(mcp_pcall *, uint64_t);
     const char *arg;
+    void *mcplib;                   /* through mcp.library (ISSUE-0012 L3): its base; else NULL */
 } mod_api;
 typedef struct {
     mcp_tool *tools;

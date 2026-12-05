@@ -1,11 +1,13 @@
 #!/usr/bin/env python3
-"""The same trial for the models of ADR 011: trial.py C|D|A RUNNER BIN_DIR WORK [--m68k]
+"""The same trial for the models of ADR 011: trial.py C|D|A RUNNER BIN_DIR WORK [--m68k] [--lib]
 C: both providers linked into one endpoint; D: loaded into it; A: each an endpoint of its
 own. Runs the script on AROS and compares every answer with what is expected, the same
-for all three."""
+for all three. --lib: BIN_DIR holds the programs built through mcp.library (ISSUE-0012 L3),
+and the library is put in LIBS: first; nothing expected changes."""
 import json, os, re, subprocess, sys
 model, runner, bins, work = sys.argv[1:5]
 M68K = "--m68k" in sys.argv
+LIB = "--lib" in sys.argv
 CP, RP = (8768, 8769) if model == "A" else (8768, 8768)
 W = (lambda n: n * 2 if n < 6 else n + 9) if M68K else (lambda n: n)
 L, expect = [], {}
@@ -34,6 +36,7 @@ def up(tag, port2="TWOHOST"):
         do("Status >ENV:h1 COMMAND=C:camdsrv"); do("Status >ENV:h2 COMMAND=C:rexxsrv")
     else: do("Status >ENV:h1 COMMAND=C:provhost")
 GONE, TIME, NOT = "went away", "not answer in time", "not accepting"
+if LIB: do("Copy C:mcp.library LIBS:")
 do("SetEnv MCP_ELAPSED 1")
 do("Execute SYS:System/Network/AROSTCP/S/startnet")
 if M68K: do("Delete DEVS:Midi/#? QUIET FORCE")

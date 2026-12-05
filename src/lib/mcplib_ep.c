@@ -14,6 +14,8 @@
  *   not running: EpStart returns once the port listens and the workers are up, or failed.
  *   The process leaves under Forbid(), so the library's code stays until it is gone. */
 #include "mcplib_int.h"
+#include "../core/mcp_host.h"
+#include <stddef.h>
 #include <exec/memory.h>
 #include <dos/dostags.h>
 #include <proto/exec.h>
@@ -24,6 +26,18 @@
 #define ALIGN16(n) (((n) + 15) & ~(size_t)15)
 #define DEF_TOOLS 4
 #define DEF_NODES 32
+#define SESS_MAGIC 0x4d435353UL
+
+/* A provider session as the library keeps it: the core's session, which endpoint it belongs
+ * to, and whom to signal. The magic tells a session handle from anything else. */
+struct mcp_sess {
+    ULONG magic;
+    struct mcp_ep *ep;
+    struct Task *volatile task;     /* the provider's, while it may be woken */
+    volatile ULONG mask;
+    int slot;
+    mcp_session s;
+};
 
 struct mcp_ep {
     struct McpBase *base;
@@ -45,6 +59,16 @@ struct mcp_ep {
     volatile int state, result;
     const char *why;
     unsigned long counts[6];        /* of the last run */
+    /* Provider sessions (L3); all in this block, none unless asked for. */
+    int nsess, ncalls;
+    size_t callbytes;
+    struct mcp_sess *sess;
+    mcp_session **stable;
+    mcp_account *accounts;
+    mcp_ledger ledger;
+    mcp_host host;
+    int hosted, pending_account, max_quarantine, max_failures;
+    struct SignalSemaphore opensem;  /* one opening at a time per endpoint */
 };
 
 /* Text without the C library: s, then a decimal port. */
@@ -72,8 +96,8 @@ mcp_ep *ep_create(struct McpBase *b, struct TagItem *tags)
     mcp_profile prof;
     mcp_ep *e;
     const char **why = (const char **)GetTagData(MCPA_Error, 0, tags);
-    int max_tools, nodes;
-    size_t loopsize, size;
+    int max_tools, nodes, nsess, ncalls, naccounts;
+    size_t loopsize, size, sesssize, callbytes;
     char *m;
     const char *host;
     ULONG port;
@@ -90,18 +114,73 @@ mcp_ep *ep_create(struct McpBase *b, struct TagItem *tags)
     max_tools = (int)GetTagData(MCPA_MaxTools, DEF_TOOLS, tags);
     nodes = (int)GetTagData(MCPA_SchemaNodes, (ULONG)max_tools * DEF_NODES, tags);
     port = GetTagData(MCPA_Port, 8765, tags);
+    nsess = (int)GetTagData(MCPA_Sessions, 0, tags);
+    ncalls = (int)GetTagData(MCPA_SessionCalls, 3, tags);
+    callbytes = GetTagData(MCPA_CallBytes, 1024, tags);
+    naccounts = (int)GetTagData(MCPA_Accounts, 1, tags);
     if (why) *why = NULL;
     if (!(loopsize = mcp_loop_size(&prof))) { if (why) *why = "invalid profile"; return NULL; }
     if (max_tools < 1 || max_tools > 256 || nodes < 1 || nodes > 0xFFFF) { if (why) *why = "invalid tool counts"; return NULL; }
     if (port < 1 || port > 65535) { if (why) *why = "invalid port"; return NULL; }
+    if (nsess < 0 || nsess > 64 || (nsess && (ncalls < 1 || ncalls > 64 || callbytes < 64 || callbytes > 0x100000 ||
+                                              naccounts < 1 || naccounts > 64))) {
+        if (why) *why = "invalid session counts";
+        return NULL;
+    }
+    if (!nsess) ncalls = naccounts = 0, callbytes = 0;
+    sesssize = ALIGN16((size_t)nsess * sizeof(struct mcp_sess)) + ALIGN16((size_t)nsess * sizeof(mcp_session *)) +
+               ALIGN16((size_t)nsess * (size_t)ncalls * sizeof(mcp_pcall)) +
+               ALIGN16((size_t)nsess * (size_t)ncalls * callbytes) + ALIGN16((size_t)naccounts * sizeof(mcp_account));
 
     size = ALIGN16(sizeof *e) + ALIGN16((size_t)max_tools * sizeof(mcp_tool)) +
-           ALIGN16((size_t)max_tools * sizeof(mcp_tool *)) + ALIGN16((size_t)nodes * sizeof(mcp_node)) + loopsize;
+           ALIGN16((size_t)max_tools * sizeof(mcp_tool *)) + ALIGN16((size_t)nodes * sizeof(mcp_node)) + sesssize + loopsize;
     if (!(m = AllocVec(size, MEMF_ANY | MEMF_CLEAR))) { if (why) *why = "no memory for the endpoint"; return NULL; }
     e = (mcp_ep *)m;                m += ALIGN16(sizeof *e);
     e->tools = (mcp_tool *)m;       m += ALIGN16((size_t)max_tools * sizeof(mcp_tool));
     e->table = (mcp_tool **)m;      m += ALIGN16((size_t)max_tools * sizeof(mcp_tool *));
     e->snodes = (mcp_node *)m;      m += ALIGN16((size_t)nodes * sizeof(mcp_node));
+    if (nsess) {
+        mcp_pcall *calls;
+        char *bufs;
+        size_t total, block = (size_t)ncalls * callbytes;
+        int i, k;
+        e->sess = (struct mcp_sess *)m;  m += ALIGN16((size_t)nsess * sizeof(struct mcp_sess));
+        e->stable = (mcp_session **)m;   m += ALIGN16((size_t)nsess * sizeof(mcp_session *));
+        calls = (mcp_pcall *)m;          m += ALIGN16((size_t)nsess * (size_t)ncalls * sizeof(mcp_pcall));
+        bufs = m;                        m += ALIGN16((size_t)nsess * (size_t)ncalls * callbytes);
+        e->accounts = (mcp_account *)m;  m += ALIGN16((size_t)naccounts * sizeof(mcp_account));
+        total = GetTagData(MCPA_LedgerTotal, (ULONG)nsess * block, tags);
+        e->ledger.total = total;
+        e->ledger.max_quarantined = GetTagData(MCPA_LedgerQuarantine, total, tags);
+        e->ledger.accounts = e->accounts;
+        e->ledger.count = naccounts;
+        for (i = 0; i < naccounts; i++) {
+            e->accounts[i].max = GetTagData(MCPA_AccountMax, total, tags);
+            e->accounts[i].reserved = GetTagData(MCPA_AccountReserve, 0, tags);
+            e->accounts[i].max_quarantined = GetTagData(MCPA_AccountQuarantine, e->accounts[i].max, tags);
+        }
+        e->max_quarantine = (int)GetTagData(MCPA_MaxQuarantine, 2, tags);
+        e->max_failures = (int)GetTagData(MCPA_MaxFailures, 3, tags);
+        for (i = 0; i < nsess; i++) {
+            struct mcp_sess *w = &e->sess[i];
+            w->magic = SESS_MAGIC;
+            w->ep = e;
+            w->slot = i;
+            w->s.calls = calls + (size_t)i * (size_t)ncalls;
+            w->s.ncalls = ncalls;
+            for (k = 0; k < ncalls; k++) {
+                w->s.calls[k].buf = bufs + ((size_t)i * (size_t)ncalls + (size_t)k) * callbytes;
+                w->s.calls[k].cap = callbytes;
+            }
+            w->s.ledger = &e->ledger;
+            w->s.block = block;
+            e->stable[i] = &w->s;
+        }
+    }
+    e->nsess = nsess;
+    e->ncalls = ncalls;
+    e->callbytes = callbytes;
+    InitSemaphore(&e->opensem);
     e->loopmem = m;
     e->loopsize = loopsize;
     e->blocksize = size;
@@ -168,6 +247,31 @@ const char *ep_add_tool(mcp_ep *e, struct TagItem *tags)
     return NULL;
 }
 
+static void nothing(void *v) { (void)v; }
+
+/* The provider's wake-up: the library signals its task, it does not call its code. */
+static void sess_wake(void *v)
+{
+    struct mcp_sess *w = v;
+    Forbid();
+    if (w->task) Signal(w->task, w->mask);
+    Permit();
+}
+
+static int assign(void *ctx, const mcp_session *s, const void *evidence)
+{
+    (void)s; (void)evidence;
+    return ((mcp_ep *)ctx)->pending_account;
+}
+
+static int any_pinned(mcp_ep *e)
+{
+    int i;
+    for (i = 0; e->hosted && i < e->nsess; i++)
+        if (mcp_prov_pinned(&e->sess[i].s)) return 1;
+    return 0;
+}
+
 static void ready(void *v)
 {
     mcp_ep *e = v;
@@ -182,6 +286,15 @@ static void ep_entry(void)
     int rc = -1;
     if (plat_init(&e->net)) {
         rc = mcp_loop_run(e->loop, &e->net, ready, e);
+        /* Sessions outlive the loop: a provider that closes later must not signal this
+         * process, which is about to go, nor workers that are gone. */
+        if (e->hosted) {
+            mcp_pool *p = &e->loop->pool;
+            p->ops.lock(p->ops.ctx);
+            p->ops.wake_owner = nothing;
+            p->ops.wake_workers = nothing;
+            p->ops.unlock(p->ops.ctx);
+        }
         plat_done(&e->net);
     } else
         e->why = "no bsdsocket.library, signals or timer in the endpoint's process";
@@ -225,7 +338,19 @@ const char *ep_start(mcp_ep *e)
         { TAG_DONE, 0 }
     };
     if (e->state == MCPS_RUNNING) return "already running";
+    if (any_pinned(e)) return "a provider session of the last run is still in use";
+    if (e->nsess) {                 /* the directory must be in the server before the loop copies it */
+        e->server.dir = NULL;
+        e->hosted = 0;
+    }
     if ((why = mcp_loop_init(e->loopmem, e->loopsize, &e->prof, &e->cfg, &e->server, &e->loop)) != NULL) return why;
+    if (e->nsess) {
+        mcp_host_init(&e->host, &e->server, e->stable, e->nsess, &e->loop->pool);
+        e->host.page = e->prof.out - MCP_LIST_HEAD;
+        e->host.assign = assign;
+        e->host.assign_ctx = e;
+        e->hosted = 1;
+    }
     e->why = NULL;
     e->state = MCPS_CREATED + 1;    /* starting */
     Forbid();
@@ -253,6 +378,7 @@ LONG ep_dispose(mcp_ep *e)
     struct McpBase *b;
     if (!e) return 1;
     if (e->state != MCPS_CREATED && e->state != MCPS_STOPPED) return 0;
+    if (any_pinned(e) || (e->hosted && !mcp_host_done(&e->host))) return 0;
     b = e->base;
     FreeVec(e);
     Forbid();
@@ -274,6 +400,162 @@ IPTR ep_query(mcp_ep *e, ULONG what)
         return e->counts[what - MCPE_ACCEPTED];
     case MCPE_BLOCK: return e->blocksize;
     case MCPE_RESULT: return (IPTR)(LONG)e->result;
+    case MCPE_SESSIONS: return (IPTR)e->nsess;
     }
     return (IPTR)-1;
+}
+
+/* ---- Provider sessions (L3) ------------------------------------------------------------ */
+
+
+static struct mcp_sess *of(mcp_session *s)
+{
+    struct mcp_sess *w;
+    if (!s) return NULL;
+    w = (struct mcp_sess *)((char *)s - offsetof(struct mcp_sess, s));
+    return w->magic == SESS_MAGIC ? w : NULL;
+}
+
+void *ep_session_open(mcp_ep *e, struct TagItem *tags)
+{
+    const char **why = (const char **)GetTagData(MCPS_Error, 0, tags);
+    const char *r = NULL;
+    struct mcp_sess *w = NULL;
+    LONG slot = (LONG)GetTagData(MCPS_Slot, (ULONG)-1, tags);
+    int i;
+    if (why) *why = NULL;
+    if (!e->nsess) r = "the endpoint has no provider sessions (MCPA_Sessions)";
+    else if (e->state != MCPS_RUNNING) r = "the endpoint is not running";
+    else if (slot >= e->nsess || slot < -1) r = "no such session slot";
+    if (r) { if (why) *why = r; return NULL; }
+    ObtainSemaphore(&e->opensem);
+    if (slot >= 0) w = &e->sess[slot];
+    else
+        for (i = 0; i < e->nsess && !w; i++)
+            if (!mcp_prov_pinned(&e->sess[i].s)) w = &e->sess[i];
+    if (!w) r = "every session slot is in use";
+    else if (mcp_prov_pinned(&w->s)) r = "the former session still holds the block";
+    else {
+        Forbid();
+        w->task = NULL;
+        Permit();
+        w->s.name = (const char *)GetTagData(MCPS_Name, (IPTR)"provider", tags);
+        w->s.tools = (mcp_tool *)GetTagData(MCPS_Tools, 0, tags);
+        w->s.ntools = (int)GetTagData(MCPS_ToolCount, 0, tags);
+        w->s.wake = sess_wake;
+        w->s.wake_ctx = w;
+        w->s.max_quarantine = e->max_quarantine;
+        w->s.max_failures = e->max_failures;
+        e->pending_account = (int)GetTagData(MCPS_Account, 0, tags);
+        r = w->s.tools ? mcp_host_open(&e->host, &w->s, NULL) : "no tools";
+    }
+    ReleaseSemaphore(&e->opensem);
+    if (r) { if (why) *why = r; return NULL; }
+    return &w->s;                   /* one handle for the endpoint's side and the provider's */
+}
+
+static int locked(struct mcp_sess *w)
+{
+    mcp_pool *p = &w->ep->loop->pool;
+    p->ops.lock(p->ops.ctx);
+    return 1;
+}
+static void unlocked(struct mcp_sess *w) { mcp_pool *p = &w->ep->loop->pool; p->ops.unlock(p->ops.ctx); }
+
+void ep_session_gone(void *h, LONG ended)
+{
+    struct mcp_sess *w = of(h);
+    if (!w || !w->ep->hosted) return;
+    if (ended) { Forbid(); w->task = NULL; Permit(); }
+    mcp_prov_gone(&w->s, ended != 0);
+}
+
+IPTR ep_session_query(void *h, ULONG what)
+{
+    struct mcp_sess *w = of(h);
+    IPTR r = (IPTR)-1;
+    if (!w) return r;
+    if (what == MCPX_SLOT) return (IPTR)w->slot;
+    if (!w->ep->hosted) return what == MCPX_PINNED || what == MCPX_STATE || what == MCPX_LENT || what == MCPX_QUARANTINED ? 0 : r;
+    if (what == MCPX_PINNED) return (IPTR)mcp_prov_pinned(&w->s);
+    locked(w);
+    switch (what) {
+    case MCPX_STATE: r = w->s.state; break;
+    case MCPX_LENT: r = (IPTR)w->s.lent; break;
+    case MCPX_QUARANTINED: r = (IPTR)w->s.quarantined; break;
+    }
+    unlocked(w);
+    return r;
+}
+
+LONG ep_session_gen(void *h, uint64_t *out)
+{
+    struct mcp_sess *w = of(h);
+    if (!w || !w->ep->hosted) return 0;
+    locked(w);
+    *out = w->s.gen;
+    unlocked(w);
+    return 1;
+}
+
+/* The provider's side. A handle that is not a session, or a session of a run whose loop
+ * is gone and never hosted, is refused as "over". */
+mcp_pcall *prov_take(mcp_session *s, const uint64_t *gen)
+{
+    struct mcp_sess *w = of(s);
+    return w && w->ep->hosted ? mcp_prov_take(s, *gen) : NULL;
+}
+
+LONG prov_answer(mcp_pcall *c, const uint64_t *serial, ULONG len, LONG err)
+{
+    struct mcp_sess *w = c ? of(c->s) : NULL;
+    return w && w->ep->hosted ? mcp_prov_answer(c, *serial, len, err != 0) : 0;
+}
+
+LONG prov_close(mcp_session *s, const uint64_t *gen)
+{
+    struct mcp_sess *w = of(s);
+    int done;
+    if (!w || !w->ep->hosted) return 1;
+    done = mcp_prov_close(s, *gen);
+    if (done) {
+        Forbid();
+        if (w->s.gen == *gen) w->task = NULL;
+        Permit();
+    }
+    return done;
+}
+
+LONG prov_over(mcp_session *s, const uint64_t *gen)
+{
+    struct mcp_sess *w = of(s);
+    return !w || !w->ep->hosted || mcp_prov_over(s, *gen);
+}
+
+LONG prov_wanted(mcp_pcall *c, const uint64_t *serial)
+{
+    struct mcp_sess *w = c ? of(c->s) : NULL;
+    return w && w->ep->hosted ? mcp_prov_wanted(c, *serial) : 0;
+}
+
+void prov_signal(mcp_session *s, const uint64_t *gen)
+{
+    struct mcp_sess *w = of(s);
+    if (w && w->ep->hosted) mcp_prov_signal(s, *gen);
+}
+
+LONG prov_set_wake(mcp_session *s, const uint64_t *gen, struct Task *task, ULONG mask)
+{
+    struct mcp_sess *w = of(s);
+    int ok;
+    if (!w || !w->ep->hosted) return 0;
+    locked(w);
+    ok = w->s.gen == *gen && (w->s.state == MCP_P_OPEN || w->s.state == MCP_P_CLOSING);
+    unlocked(w);
+    if (!ok) return 0;
+    Forbid();
+    w->task = task;
+    w->mask = mask;
+    Permit();
+    return 1;
 }

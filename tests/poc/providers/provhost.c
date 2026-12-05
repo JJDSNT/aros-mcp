@@ -1,9 +1,15 @@
 /* provhost MODE WHICH PORT [REXXPORT] - one endpoint for providers that do not know how they
  * are hosted. MODE C: linked in, each in its process; D: loaded from C:camdprov, C:rexxprov.
  * WHICH camd, rexx or both; one of them alone is model A. Ctrl-D unloads (closes) the
- * providers, Ctrl-E brings them back, Ctrl-C ends. Bench only. */
+ * providers, Ctrl-E brings them back, Ctrl-C ends. Bench only.
+ * Built with -DMCP_VIA_LIB, the endpoint and the sessions are mcp.library's (ISSUE-0012 L3):
+ * this program owns no socket and links nothing of the core; hosting stays its own. */
+#ifdef MCP_VIA_LIB
+#include "../../../src/lib/mcplib_priv.h"
+#else
 #include "../../../src/net/mcp_loop.h"
 #include "../../../src/core/mcp_host.h"
+#endif
 #include "../../aros/modapi.h"
 #include <exec/memory.h>
 #include <proto/exec.h>
@@ -12,6 +18,7 @@
 #include <stdlib.h>
 #include <string.h>
 
+#ifndef MCP_VIA_LIB
 const mod_info *camd_provider(const mod_api *), *rexx_provider(const mod_api *);
 
 #define NPROV 2
@@ -142,3 +149,118 @@ int main(int argc, char **argv)
     FreeVec(mem);
     return rc != 0;
 }
+#else
+const mod_info *camd_provider(const mod_api *), *rexx_provider(const mod_api *);
+struct Library *McpLibBase;
+
+#define NPROV 2
+static struct { const char *name, *file; mod_entry_fn entry; } kind[NPROV] = {
+    { "camd", "C:camdprov", camd_provider }, { "rexx", "C:rexxprov", rexx_provider },
+};
+static struct {
+    mcp_session *s;                 /* the library's handle */
+    const mod_info *mod;
+    BPTR seg;
+    int used, running, closing;
+} pr[NPROV];
+static APTR ep;
+static mod_api api;
+static int loaded;
+
+static void bring(int i)
+{
+    const char *e = NULL;
+    uint64_t gen;
+    if (pr[i].running || !pr[i].used) return;
+    if (loaded) {
+        pr[i].seg = LoadSeg((CONST_STRPTR)kind[i].file);
+        if (!pr[i].seg) { printf("%s: cannot load\n", kind[i].name); return; }
+        pr[i].mod = ((mod_entry_fn)((BPTR *)BADDR(pr[i].seg) + 1))(&api);
+    } else pr[i].mod = kind[i].entry(&api);
+    {
+        /* The block is the provider's own (slot i), as in the linked host; the account is
+         * this endpoint's decision: ARexx apart from the rest. */
+        struct TagItem t[] = { { MCPS_Name, (IPTR)kind[i].name }, { MCPS_Tools, (IPTR)pr[i].mod->tools },
+                               { MCPS_ToolCount, (IPTR)pr[i].mod->ntools }, { MCPS_Account, (IPTR)i },
+                               { MCPS_Slot, (IPTR)i }, { MCPS_Error, (IPTR)&e }, { TAG_DONE, 0 } };
+        pr[i].s = McpEpSessionOpen(ep, t);
+    }
+    printf("%s: open %s\n", kind[i].name, e ? e : "ok");
+    pr[i].running = 1;
+    pr[i].closing = 0;
+    if (!e && McpEpSessionGen(pr[i].s, &gen) && pr[i].mod->start(pr[i].s, gen)) return;
+    if (!e) McpEpSessionGone(pr[i].s, 1);
+    if (pr[i].seg) UnLoadSeg(pr[i].seg);
+    pr[i].seg = 0; pr[i].running = 0;
+}
+
+static void ask(int i)
+{
+    if (!pr[i].running || pr[i].closing) return;
+    pr[i].closing = 1;
+    printf("%s: asked to end, %d held, %lu lent\n", kind[i].name, pr[i].mod->counts[2],
+           (unsigned long)McpEpSessionQuery(pr[i].s, MCPX_LENT));
+    pr[i].mod->stop();
+}
+
+/* Safe when no task runs its code, nothing is lent and no listing holds its tools. */
+static void reap(int i)
+{
+    if (!pr[i].closing || !pr[i].mod->ended() || McpEpSessionQuery(pr[i].s, MCPX_PINNED)) return;
+    printf("%s: ended; gave up %d, late %d%s\n", kind[i].name, pr[i].mod->counts[0], pr[i].mod->counts[1], pr[i].seg ? "; unloaded" : "");
+    if (pr[i].seg) UnLoadSeg(pr[i].seg);
+    pr[i].seg = 0; pr[i].mod = 0; pr[i].running = pr[i].closing = 0;
+}
+
+int main(int argc, char **argv)
+{
+    const char *which = argc > 2 ? argv[2] : "both", *why = NULL;
+    int i, rc = 0, waited;
+    LONG port = argc > 3 ? atoi(argv[3]) : 8768;
+    loaded = argc > 1 && argv[1][0] == 'D';
+    setvbuf(stdout, NULL, _IONBF, 0);
+    if (!(McpLibBase = OpenLibrary("mcp.library", 0))) { printf("no mcp.library\n"); return 20; }
+    api.sysbase = SysBase; api.dosbase = DOSBase; api.mcplib = McpLibBase;
+    api.arg = argc > 4 ? argv[4] : "TWOHOST";
+    {
+        /* As the linked host: default profile, read 5 s, run 4 s, write 5 s, no rate limit;
+         * two sessions of three calls of 1024 bytes, two accounts, the same limits. */
+        struct TagItem t[] = { { MCPA_Port, (IPTR)port }, { MCPA_Name, (IPTR)"provhost" }, { MCPA_Version, (IPTR)"0" },
+                               { MCPA_ReadMs, 5000 }, { MCPA_RunMs, 4000 }, { MCPA_WriteMs, 5000 },
+                               { MCPA_Rate, 0 }, { MCPA_Burst, 0 }, { MCPA_MaxTools, 1 }, { MCPA_SchemaNodes, 8 },
+                               { MCPA_Sessions, NPROV }, { MCPA_SessionCalls, 3 }, { MCPA_CallBytes, 1024 },
+                               { MCPA_Accounts, 2 }, { MCPA_AccountMax, 8192 }, { MCPA_AccountReserve, 4096 },
+                               { MCPA_AccountQuarantine, 4096 }, { MCPA_LedgerTotal, 8192 }, { MCPA_LedgerQuarantine, 8192 },
+                               { MCPA_MaxQuarantine, 2 }, { MCPA_MaxFailures, 3 }, { MCPA_Error, (IPTR)&why }, { TAG_DONE, 0 } };
+        ep = McpEpCreate(t);
+    }
+    if (!ep || (why = (const char *)McpEpStart(ep)) != NULL) { printf("endpoint: %s\n", why ? why : "?"); return 20; }
+    for (i = 0; i < NPROV; i++) {
+        pr[i].used = !strcmp(which, "both") || !strcmp(which, kind[i].name);
+        bring(i);
+    }
+    for (;;) {                      /* the hosting is this program's: signals from the shell */
+        ULONG sg = SetSignal(0, SIGBREAKF_CTRL_C | SIGBREAKF_CTRL_D | SIGBREAKF_CTRL_E);
+        if (sg & SIGBREAKF_CTRL_C) break;
+        for (i = 0; i < NPROV; i++) {
+            if (sg & SIGBREAKF_CTRL_D) ask(i);
+            reap(i);
+            if (sg & SIGBREAKF_CTRL_E) bring(i);
+        }
+        Delay(2);
+    }
+    rc = (int)McpEpStop(ep);
+    printf("loop ended rc %d: done %lu cancelled %lu timeout %lu\n", rc, (unsigned long)McpEpQuery(ep, MCPE_DONE),
+           (unsigned long)McpEpQuery(ep, MCPE_CANCELLED), (unsigned long)McpEpQuery(ep, MCPE_TIMEOUT));
+    /* A provider that cannot end keeps this program, its code and its memory, as linked. */
+    for (i = 0; i < NPROV; i++) ask(i);
+    for (waited = 0; pr[0].running || pr[1].running; waited++) {
+        for (i = 0; i < NPROV; i++) reap(i);
+        if (waited == 50) printf("waiting for: %s%s\n", pr[0].running ? "camd " : "", pr[1].running ? "rexx" : "");
+        Delay(5);
+    }
+    printf("host done %ld\n", (long)McpEpDispose(ep));
+    CloseLibrary(McpLibBase);
+    return rc != 0;
+}
+#endif

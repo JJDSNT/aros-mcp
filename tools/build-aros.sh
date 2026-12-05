@@ -36,11 +36,18 @@ $cc -o "$out/sendmidi" tests/poc/providers/sendmidi.c
 # lib/ holds the programs that use it, under the same names, for the same scripts.
 lib=$out/lib; mkdir -p "$lib"
 $mod0 -o "$lib/mcp.library" src/lib/mcplib.c src/lib/mcplib_ep.c src/lib/mcplib_crt.c src/net/mcp_loop.c \
-    src/net/plat_aros.c src/core/mcp_json.c src/core/mcp_schema.c src/core/mcp_server.c src/core/mcp_http.c src/core/mcp_pool.c -lgcc
+    src/net/plat_aros.c src/core/mcp_json.c src/core/mcp_schema.c src/core/mcp_server.c src/core/mcp_http.c src/core/mcp_pool.c \
+    src/core/mcp_prov.c src/core/mcp_host.c -lgcc
 $cc -DMCP_VIA_LIB -o "$lib/mcpserver" src/app/mcpserver.c
 $cc -o "$lib/eptest" tests/aros/eptest.c src/net/mcp_call.c src/net/plat_aros.c $core
+$cc -o "$lib/sesstest" tests/aros/sesstest.c src/net/mcp_call.c src/net/plat_aros.c $core
 $cc -o "$lib/libtest" tests/aros/libtest.c
 $cc -o "$lib/memloop" tests/aros/memloop.c
 cp "$out/mcpcall" "$lib/"
+# The trial of ADR 011 through the library: the same providers' sources, sessions by vectors.
+$cc -DMCP_VIA_LIB -o "$lib/provhost" $pv/provhost.c $pv/camdprov.c $pv/rexxprov.c
+$mod -DMCP_VIA_LIB -o "$lib/camdprov" $pv/camdprov.c -lgcc
+$mod -DMCP_VIA_LIB -o "$lib/rexxprov" $pv/rexxprov.c -lgcc
+cp "$out/rexxhost" "$out/sendmidi" "$lib/"
 rm -rf "$obj"
 ls -l "$out" "$lib"

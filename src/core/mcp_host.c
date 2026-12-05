@@ -1,6 +1,15 @@
 #include "mcp_host.h"
-#include <stdio.h>
 #include <string.h>
+
+/* A cursor in decimal; no C library formatting, so that this also builds into mcp.library. */
+static void cursor_text(char more[16], int v)
+{
+    char d[12];
+    int n = 0, i = 0;
+    do d[n++] = (char)('0' + v % 10); while ((v /= 10) && n < 11);
+    while (n) more[i++] = d[--n];
+    more[i] = 0;
+}
 
 static const mcp_tool *find(void *ctx, const mcp_doc *d, int name, void **hold)
 {
@@ -39,7 +48,7 @@ static int list(void *ctx, const mcp_doc *d, int cursor, mcp_writer *w, char mor
     }
     if (w->err) return 1;
     if (w->cap - w->len < TAIL) {       /* the server's own tools filled the page */
-        sprintf(more, "%d", at);
+        cursor_text(more, at);
         return 1;
     }
     w->cap -= TAIL;
@@ -52,7 +61,7 @@ static int list(void *ctx, const mcp_doc *d, int cursor, mcp_writer *w, char mor
             mcp_server_list_tool(w, &q->tools[k]);
             if (w->err && (wrote || cursor < 0)) {
                 *w = before;
-                sprintf(more, "%d", i << 8 | k);
+                cursor_text(more, i << 8 | k);
                 break;
             }
             if (w->len != before.len) wrote = 1;

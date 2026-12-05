@@ -1,0 +1,6 @@
+; L3 of ISSUE-0012: provider sessions through mcp.library (sesstest.c).
+Copy C:mcp.library LIBS:
+Execute SYS:System/Network/AROSTCP/S/startnet
+Wait 8
+C:sesstest >SYS:out/sess.log
+Echo >>SYS:out/sess.log "rc $RC"

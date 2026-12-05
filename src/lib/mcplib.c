@@ -3,7 +3,8 @@
  * dos.library and utility.library itself.
  *
  * Expunge is refused while anything holds the library: an opener (lib_OpenCnt) or an
- * internal hold (b_holds: an endpoint not yet disposed, whoever made it). A refused
+ * internal hold (b_holds: an endpoint not yet disposed, whoever made it; an endpoint is
+ * not disposed while a provider session of it is pinned). A refused
  * expunge leaves LIBF_DELEXP set and the last close finishes it. An opener that dies
  * without closing keeps its count (ADR 006): the library is not unloaded then, and does
  * not guess. */
@@ -19,14 +20,14 @@
 
 #define LIBNAME "mcp.library"
 #define LIBVER 0
-#define LIBREV 2
+#define LIBREV 3
 
 struct ExecBase *SysBase;
 struct DosLibrary *DOSBase;
 struct Library *UtilityBase;
 
 static const char libname[] = LIBNAME;
-static const char libid[] = "mcp.library 0.2 (5.12.2026) internal, unstable\r\n";
+static const char libid[] = "mcp.library 0.3 (5.12.2026) internal, unstable\r\n";
 
 static BPTR unload(struct McpBase *b)
 {
@@ -184,6 +185,40 @@ AROS_LH4(LONG, JStrCopy, AROS_LHA(const mcp_doc *, d, A0), AROS_LHA(LONG, n, D0)
          AROS_LHA(ULONG, cap, D1), struct McpBase *, b, 25, Mcp)
 { AROS_LIBFUNC_INIT (void)b; return (LONG)mcp_json_str_copy(d, (int)n, buf, cap); AROS_LIBFUNC_EXIT }
 
+/* Provider sessions (L3): the endpoint's side, then the provider's. */
+AROS_LH2(APTR, EpSessionOpen, AROS_LHA(APTR, ep, A0), AROS_LHA(struct TagItem *, tags, A1), struct McpBase *, b, 26, Mcp)
+{ AROS_LIBFUNC_INIT (void)b; return ep_session_open(ep, tags); AROS_LIBFUNC_EXIT }
+AROS_LH2(void, EpSessionGone, AROS_LHA(APTR, se, A0), AROS_LHA(LONG, ended, D0), struct McpBase *, b, 27, Mcp)
+{ AROS_LIBFUNC_INIT (void)b; ep_session_gone(se, ended); AROS_LIBFUNC_EXIT }
+AROS_LH2(IPTR, EpSessionQuery, AROS_LHA(APTR, se, A0), AROS_LHA(ULONG, what, D0), struct McpBase *, b, 28, Mcp)
+{ AROS_LIBFUNC_INIT (void)b; return ep_session_query(se, what); AROS_LIBFUNC_EXIT }
+AROS_LH2(LONG, EpSessionGen, AROS_LHA(APTR, se, A0), AROS_LHA(uint64_t *, out, A1), struct McpBase *, b, 29, Mcp)
+{ AROS_LIBFUNC_INIT (void)b; return ep_session_gen(se, out); AROS_LIBFUNC_EXIT }
+AROS_LH2(mcp_pcall *, ProvTake, AROS_LHA(mcp_session *, se, A0), AROS_LHA(const uint64_t *, gen, A1), struct McpBase *, b, 30, Mcp)
+{ AROS_LIBFUNC_INIT (void)b; return prov_take(se, gen); AROS_LIBFUNC_EXIT }
+AROS_LH4(LONG, ProvAnswer, AROS_LHA(mcp_pcall *, c, A0), AROS_LHA(const uint64_t *, serial, A1), AROS_LHA(ULONG, len, D0),
+         AROS_LHA(LONG, err, D1), struct McpBase *, b, 31, Mcp)
+{ AROS_LIBFUNC_INIT (void)b; return prov_answer(c, serial, len, err); AROS_LIBFUNC_EXIT }
+AROS_LH2(LONG, ProvClose, AROS_LHA(mcp_session *, se, A0), AROS_LHA(const uint64_t *, gen, A1), struct McpBase *, b, 32, Mcp)
+{ AROS_LIBFUNC_INIT (void)b; return prov_close(se, gen); AROS_LIBFUNC_EXIT }
+AROS_LH2(LONG, ProvOver, AROS_LHA(mcp_session *, se, A0), AROS_LHA(const uint64_t *, gen, A1), struct McpBase *, b, 33, Mcp)
+{ AROS_LIBFUNC_INIT (void)b; return prov_over(se, gen); AROS_LIBFUNC_EXIT }
+AROS_LH2(LONG, ProvWanted, AROS_LHA(mcp_pcall *, c, A0), AROS_LHA(const uint64_t *, serial, A1), struct McpBase *, b, 34, Mcp)
+{ AROS_LIBFUNC_INIT (void)b; return prov_wanted(c, serial); AROS_LIBFUNC_EXIT }
+AROS_LH2(void, ProvSignal, AROS_LHA(mcp_session *, se, A0), AROS_LHA(const uint64_t *, gen, A1), struct McpBase *, b, 35, Mcp)
+{ AROS_LIBFUNC_INIT (void)b; prov_signal(se, gen); AROS_LIBFUNC_EXIT }
+AROS_LH4(LONG, ProvSetWake, AROS_LHA(mcp_session *, se, A0), AROS_LHA(const uint64_t *, gen, A1), AROS_LHA(struct Task *, task, A2),
+         AROS_LHA(ULONG, mask, D0), struct McpBase *, b, 36, Mcp)
+{ AROS_LIBFUNC_INIT (void)b; return prov_set_wake(se, gen, task, mask); AROS_LIBFUNC_EXIT }
+AROS_LH5(LONG, JParse, AROS_LHA(const char *, t, A0), AROS_LHA(ULONG, n, D0), AROS_LHA(mcp_node *, nodes, A1),
+         AROS_LHA(LONG, cap, D1), AROS_LHA(mcp_doc *, d, A2), struct McpBase *, b, 37, Mcp)
+{ AROS_LIBFUNC_INIT (void)b; return mcp_json_parse(t, n, nodes, (int)cap, d); AROS_LIBFUNC_EXIT }
+AROS_LH4(LONG, JStrEq, AROS_LHA(const mcp_doc *, d, A0), AROS_LHA(LONG, node, D0), AROS_LHA(const char *, str, A1),
+         AROS_LHA(ULONG, n, D1), struct McpBase *, b, 38, Mcp)
+{ AROS_LIBFUNC_INIT (void)b; return mcp_json_str_eq(d, (int)node, str, n); AROS_LIBFUNC_EXIT }
+AROS_LH3(void, WInit, AROS_LHA(mcp_writer *, w, A0), AROS_LHA(char *, buf, A1), AROS_LHA(ULONG, cap, D0), struct McpBase *, b, 39, Mcp)
+{ AROS_LIBFUNC_INIT (void)b; mcp_w_init(w, buf, cap); AROS_LIBFUNC_EXIT }
+
 static const APTR functable[] = {
     &AROS_SLIB_ENTRY(Open, Mcp, 1),
     &AROS_SLIB_ENTRY(Close, Mcp, 2),
@@ -210,6 +245,20 @@ static const APTR functable[] = {
     &AROS_SLIB_ENTRY(JGet, Mcp, 23),
     &AROS_SLIB_ENTRY(JInt, Mcp, 24),
     &AROS_SLIB_ENTRY(JStrCopy, Mcp, 25),
+    &AROS_SLIB_ENTRY(EpSessionOpen, Mcp, 26),
+    &AROS_SLIB_ENTRY(EpSessionGone, Mcp, 27),
+    &AROS_SLIB_ENTRY(EpSessionQuery, Mcp, 28),
+    &AROS_SLIB_ENTRY(EpSessionGen, Mcp, 29),
+    &AROS_SLIB_ENTRY(ProvTake, Mcp, 30),
+    &AROS_SLIB_ENTRY(ProvAnswer, Mcp, 31),
+    &AROS_SLIB_ENTRY(ProvClose, Mcp, 32),
+    &AROS_SLIB_ENTRY(ProvOver, Mcp, 33),
+    &AROS_SLIB_ENTRY(ProvWanted, Mcp, 34),
+    &AROS_SLIB_ENTRY(ProvSignal, Mcp, 35),
+    &AROS_SLIB_ENTRY(ProvSetWake, Mcp, 36),
+    &AROS_SLIB_ENTRY(JParse, Mcp, 37),
+    &AROS_SLIB_ENTRY(JStrEq, Mcp, 38),
+    &AROS_SLIB_ENTRY(WInit, Mcp, 39),
     (APTR)-1
 };
 
