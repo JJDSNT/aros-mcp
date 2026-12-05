@@ -79,7 +79,7 @@ what was learned, apart from MCP: [principles](../docs/operation-lifecycle.md).
 ## Next
 
 1. **ISSUE-0012, the internal mcp.library**: L1 done; L2 to L6. Nothing technical blocks it.
-2. After L6: ARDA provider (0018), diagnostics first.
+2. After L6: generic DNS-SD publication and discovery through the library (0014); ARDA provider (0018), diagnostics first, its first use.
 3. Later, not conditions of it: TLS (0013), registration (0016), DNS-SD gaps (0014), MRTR (0011),
    real hardware (0008).
 

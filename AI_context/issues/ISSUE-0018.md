@@ -102,8 +102,10 @@ once, which no test does today.
 Prerequisites and articulation:
 
 - **Publication through mcp.library first.** Today `PUBLISH` is refused in the library build
-  (`mcp_publish.c` keeps a global base); moving it into the endpoint belongs to ISSUE-0012 or
-  its follow-up, not here.
+  (`mcp_publish.c` keeps a global base). The generic mechanism, publication as an endpoint
+  option and discovery as a client function, independent of any provider, is recorded in
+  **ISSUE-0014** as a step after L6. This issue only uses it: the ARDA provider is its first
+  concrete case and adds nothing ARDA-specific to it.
 - **ISSUE-0013 (TLS).** The draft builds an https URL; a plain-HTTP endpoint advertised on a
   network is a bench feature only. Publishing a **diagnostic** endpoint also tells everyone on
   the link that the machine can be examined: so it is never published by default, and
@@ -172,3 +174,4 @@ Placed as **P1b**, after P1 works on loopback, and gated by the conditions above
 - 2026-12-05: added at the maintainer's request: publication and discovery by DNS-SD as an
   integration scenario (P1b), with ISSUE-0013 and ISSUE-0014; read-only answers classed by
   what they reveal. Still after L6.
+- 2026-12-05: the publication mechanism itself moved to ISSUE-0014 (generic, after L6); here only its use.
