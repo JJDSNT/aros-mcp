@@ -261,3 +261,33 @@ with `-j1`.
       (ADR 014).
   - **2026-12-06:** 37 passed, 0 failed. Counters (modern/legacy/version refused): legacy 0/7/0,
     auto 6/0/0, 2026-07-28 6/0/0, `NOLEGACY` 3/0/2.
+
+### O5.1 benches (ISSUE-0025)
+
+- **Host:** `CHECK=o51_check.py POSIX_SERVER=build/posix_server POSIX_SERVER_TLS=build/posix_server_tls
+  sh tests/opencode/run_bridge.sh OPENCODE build/oc4a/out/ocabridge build/posix_server WORK`
+  (then with `ocabridge_tsan.sh`). `PARTS` selects some of `eras clients cancels wss native_tls`.
+  - **eras:** one native endpoint per bridge era (auto, modern, legacy) and a `NOLEGACY` one, read
+    from their era counters; the engine's answer compared, names normalised.
+  - **clients:** two bridges in one location, in parallel; a third under a taken name.
+  - **cancels:** `OCA_TEST_GATE=1` holds each worker at HANDED and ARMED until `release`; the
+    engine's cancel and the local one at each; nothing must reach the native server.
+  - **wss:** `o51_tls.TlsFront` terminates TLS in front of the engine; right and wrong CA.
+  - **native_tls:** `posix_server_tls` with a fresh certificate; right and wrong CA.
+  - Needs `openssl` on the host. **2026-12-06:** 27 passed, 0 failed, each build.
+- **Hosted AROS:** `tests/aros/oc51.script` with `CHECK=aros51_check.py CERTS=DIR`. DIR holds
+  `mcp.library`, `mcpserver`, `mcptls.bin` (a TLS build: `mcptls.library`), `mcpattach`, and the
+  certificates from `python3 tests/opencode/aros51_certs.py DIR` (python3-cryptography). Hosted
+  AROS keeps local time, behind UTC here: the certificates start two days back, or TLS refuses
+  them as not yet valid. Twelve `mcpattach NOGUI` bridges; at the end the endpoints' counters.
+  **2026-12-06:** 24 passed, 0 failed.
+- **Hosted AROS, the app unattended:** `tests/aros/ocapphl.script` with
+  `CHECK=app_headless_check.py`: `OpenCode ... AROSTOOLS list_volumes PROMPT ... SECS 75`; the
+  prompt waits for the attachment, and the summary line must say `aros tools attached, 1 answered`.
+  **2026-12-06:** 7 passed, 0 failed.
+- **m68k:** `tests/aros/ocm68k.script` with `run_amiga.py` (`AMIGA_FAST_MB=64`, `AROS_HOST_TAP=1`)
+  and `CHECK=m68k_check.py`. DIR holds the m68k `mcp.library`, `mcpserver` and `mcpattach`
+  (`AROS_ARCH=m68k`). `tests/aros/ocinit.c` prints each start-up step when diagnosing. **2026-12-06:**
+  3 passed: `mcpattach` refuses at start, "no entropy source"; the native endpoint unaffected.
+- `run_hosted.py` now waits up to 30 s for the host command after the AROS script ends: its rc was
+  read as None when the host side finished a moment later.

@@ -66,6 +66,9 @@ while time.time() - t0 < timeout and p.poll() is None and not os.path.exists(out
         if hostrc is not None: open(out + "/host-done", "w").write("x")
     time.sleep(.2)
 done = os.path.exists(out + "/done.log")
+if hp and hostrc is None:           # the script may end on host-done before the loop saw the exit
+    try: hostrc = hp.wait(30)
+    except subprocess.TimeoutExpired: pass
 time.sleep(1)
 try: os.killpg(p.pid, signal.SIGTERM); time.sleep(.5); os.killpg(p.pid, signal.SIGKILL)
 except ProcessLookupError: pass

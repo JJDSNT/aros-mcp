@@ -1,0 +1,34 @@
+; OpenCode O5.1 on emulated m68k (68030, run_amiga.py): mcpattach (NOGUI) with contrib's libcurl and
+; OpenSSL built for m68k. The native side through mcp.library; the engine on the host. This image
+; has no entropy.resource: OpenSSL's RAND_bytes fails, so curl cannot make the WebSocket key, and
+; mcpattach must refuse at start, saying so, never fall back to a weak source (nor hang: libcurl's
+; global init was seen never to return there; tests/aros/ocinit.c shows each step). The host side:
+; run_aros_host.sh with CHECK=m68k_check.py.
+Copy C:mcp.library LIBS:
+Execute SYS:System/Network/AROSTCP/S/startnet
+Wait 15
+Run >SYS:out/native.log C:mcpserver EXPOSE list_volumes RUNMS 900000
+Wait 10
+Version C:mcpattach FULL >SYS:out/version.txt
+Echo >SYS:out/aros-done x
+Lab up
+If EXISTS SYS:out/engine-up
+  Skip run
+EndIf
+Wait 1
+Skip up BACK
+Lab run
+C:mcpattach >SYS:out/attach.out ENGINE http://192.168.166.1:4096 PASSWORD pilot-aros-lab NAME arosm68k TOOLS list_volumes NOGUI SECONDS 150 LOG SYS:out/m68k.log
+Echo >>SYS:out/attach.out "rc $RC"
+Echo >SYS:out/attach-exit.txt x
+Status >ENV:pid COMMAND=C:mcpserver
+Break $pid C
+Wait 8
+Echo >SYS:out/all-done x
+Lab hold
+If EXISTS SYS:out/host-done
+  Skip end
+EndIf
+Wait 1
+Skip hold BACK
+Lab end

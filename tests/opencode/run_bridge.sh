@@ -5,7 +5,8 @@
 #
 # As run_pilot.sh (isolated HOME/XDG, 127.0.0.1 only, a throwaway password, the local fake model),
 # plus POSIX_SERVER (build/posix_server) as the native endpoint on 127.0.0.1:18765 and BRIDGE
-# (build/ocabridge, or its TSAN build) between them.
+# (build/ocabridge, or its TSAN build) between them. CHECK: the script (default bridge_check.py;
+# o51_check.py for O5.1, with POSIX_SERVER and POSIX_SERVER_TLS set); PARTS: its parts, if any.
 set -eu
 BIN=$1
 BRIDGE=$2
@@ -43,4 +44,4 @@ until curl -s -o /dev/null -u "opencode:$PW" http://127.0.0.1:4096/api/info; do
   i=$((i + 1)); [ $i -lt 60 ] || { echo "engine did not start"; tail -20 "$W/serve.log"; exit 2; }
   sleep 0.5
 done
-NATIVE_LOG=$W/native.log "$PY" "$HERE/bridge_check.py" http://127.0.0.1:4096 "$PW" "$W/work" "$BRIDGE" 18765 18100
+NATIVE_LOG=$W/native.log WORK=$W "$PY" "$HERE/${CHECK:-bridge_check.py}" http://127.0.0.1:4096 "$PW" "$W/work" "$BRIDGE" 18765 18100 ${PARTS:-}

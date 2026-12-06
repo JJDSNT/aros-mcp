@@ -1,0 +1,32 @@
+; OpenCode O5.1: the patched OpenCode4Aros app unattended (no one at the window, no session made
+; by the host). It connects to the engine on the host, attaches the native tools (AROSTOOLS), then
+; sends its own PROMPT; the engine's model (the host's fake) calls the AROS tool through the app's
+; bridge; after SECS the app prints its summary line and ends by itself. The host side
+; (run_aros_host.sh with CHECK=app_headless_check.py) serves the model and reads the results.
+Copy C:mcp.library LIBS:
+Execute SYS:System/Network/AROSTCP/S/startnet
+Wait 12
+Run >SYS:out/native.log C:mcpserver EXPOSE list_volumes RUNMS 900000
+Wait 4
+Echo >SYS:out/aros-done x
+Lab up
+If EXISTS SYS:out/engine-up
+  Skip run
+EndIf
+Wait 1
+Skip up BACK
+Lab run
+C:OpenCode >SYS:out/app.out URL http://192.168.166.1:4096 PASSWORD pilot-aros-lab AROSTOOLS list_volumes AROSLOG SYS:out/app-tools.log PROMPT "List the AROS volumes." SECS 75
+Echo >>SYS:out/app.out "rc $RC"
+Echo >SYS:out/app-exit.txt x
+Status >ENV:pid COMMAND=C:mcpserver
+Break $pid C
+Wait 4
+Echo >SYS:out/all-done x
+Lab hold
+If EXISTS SYS:out/host-done
+  Skip end
+EndIf
+Wait 1
+Skip hold BACK
+Lab end

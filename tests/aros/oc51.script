@@ -1,0 +1,81 @@
+; OpenCode O5.1 on hosted AROS: what phase 1 left unrun, through mcp.library, with mcpattach
+; (headless: NOGUI) as the bridge and the engine on the host (192.168.166.1:4096, lab password).
+; The host side (tests/opencode/run_aros_host.sh with CHECK=aros51_check.py) drives the engine,
+; reads SYS:out/NAME.log and writes SYS:out/NAME.cmd. Certificates come from
+; tests/opencode/aros51_certs.py, in the same directory as the programs (C:).
+;   eras:    one dual-era endpoint per native era (8771 auto, 8772 modern, 8773 legacy) and a
+;            modern-only one (8774, NOLEGACY), read from their era counters;
+;   clients: two bridges in one location (arosa, arosb) and a third named arosa;
+;   cancel:  arosgate (GATE) against its own TEST endpoint (8775), which counts test_sleep runs;
+;   wss:     the engine behind a TLS front on the host (4443), verified with ENGINECA (and a wrong one);
+;   tls:     a TLS endpoint (8443, mcptls.library), verified with NATIVECA (and a wrong one).
+Copy C:mcp.library LIBS:
+Copy C:mcptls.bin LIBS:mcptls.library
+Execute SYS:System/Network/AROSTCP/S/startnet
+Wait 12
+Copy C:mcpserver RAM:ms8765
+Copy C:mcpserver RAM:ms8771
+Copy C:mcpserver RAM:ms8772
+Copy C:mcpserver RAM:ms8773
+Copy C:mcpserver RAM:ms8774
+Copy C:mcpserver RAM:ms8775
+Copy C:mcpserver RAM:ms8443
+Run >SYS:out/n8765.log RAM:ms8765 EXPOSE list_volumes test_sleep TEST RUNMS 900000
+Run >SYS:out/n8771.log RAM:ms8771 EXPOSE list_volumes PORT 8771 RUNMS 900000
+Run >SYS:out/n8772.log RAM:ms8772 EXPOSE list_volumes PORT 8772 RUNMS 900000
+Run >SYS:out/n8773.log RAM:ms8773 EXPOSE list_volumes PORT 8773 RUNMS 900000
+Run >SYS:out/n8774.log RAM:ms8774 EXPOSE list_volumes PORT 8774 NOLEGACY RUNMS 900000
+Run >SYS:out/n8775.log RAM:ms8775 EXPOSE list_volumes test_sleep TEST PORT 8775 RUNMS 900000
+Run >SYS:out/n8443.log RAM:ms8443 EXPOSE list_volumes PORT 8443 TLSCERT C:native.crt TLSKEY C:native.key RUNMS 900000
+Wait 4
+Echo >SYS:out/aros-done x
+Lab up
+If EXISTS SYS:out/engine-up
+  Skip run
+EndIf
+Wait 1
+Skip up BACK
+Lab run
+Run >SYS:out/eraauto.out C:mcpattach ENGINE http://192.168.166.1:4096 PASSWORD pilot-aros-lab NAME eraauto TOOLS list_volumes NPORT 8771 ERA auto NOGUI LOG SYS:out/eraauto.log CMD SYS:out/eraauto.cmd
+Run >SYS:out/eramodern.out C:mcpattach ENGINE http://192.168.166.1:4096 PASSWORD pilot-aros-lab NAME eramodern TOOLS list_volumes NPORT 8772 ERA modern NOGUI LOG SYS:out/eramodern.log CMD SYS:out/eramodern.cmd
+Run >SYS:out/eralegacy.out C:mcpattach ENGINE http://192.168.166.1:4096 PASSWORD pilot-aros-lab NAME eralegacy TOOLS list_volumes NPORT 8773 ERA legacy NOGUI LOG SYS:out/eralegacy.log CMD SYS:out/eralegacy.cmd
+Run >SYS:out/nlauto.out C:mcpattach ENGINE http://192.168.166.1:4096 PASSWORD pilot-aros-lab NAME nlauto TOOLS list_volumes NPORT 8774 ERA auto NOGUI LOG SYS:out/nlauto.log CMD SYS:out/nlauto.cmd
+Run >SYS:out/nllegacy.out C:mcpattach ENGINE http://192.168.166.1:4096 PASSWORD pilot-aros-lab NAME nllegacy TOOLS list_volumes NPORT 8774 ERA legacy NOGUI LOG SYS:out/nllegacy.log CMD SYS:out/nllegacy.cmd
+Run >SYS:out/arosa.out C:mcpattach ENGINE http://192.168.166.1:4096 PASSWORD pilot-aros-lab NAME arosa TOOLS list_volumes,test_sleep NOGUI LOG SYS:out/arosa.log CMD SYS:out/arosa.cmd
+Run >SYS:out/arosb.out C:mcpattach ENGINE http://192.168.166.1:4096 PASSWORD pilot-aros-lab NAME arosb TOOLS list_volumes,test_sleep NOGUI LOG SYS:out/arosb.log CMD SYS:out/arosb.cmd
+Run >SYS:out/arosgate.out C:mcpattach ENGINE http://192.168.166.1:4096 PASSWORD pilot-aros-lab NAME arosgate TOOLS list_volumes,test_sleep NPORT 8775 GATE NOGUI LOG SYS:out/arosgate.log CMD SYS:out/arosgate.cmd
+Run >SYS:out/aroswss.out C:mcpattach ENGINE https://192.168.166.1:4443 PASSWORD pilot-aros-lab ENGINECA C:front.crt NAME aroswss TOOLS list_volumes NOGUI LOG SYS:out/aroswss.log CMD SYS:out/aroswss.cmd
+Run >SYS:out/aroswrong.out C:mcpattach ENGINE https://192.168.166.1:4443 PASSWORD pilot-aros-lab ENGINECA C:wrong.crt NAME aroswrong TOOLS list_volumes NOGUI LOG SYS:out/aroswrong.log CMD SYS:out/aroswrong.cmd
+Run >SYS:out/arostls.out C:mcpattach ENGINE http://192.168.166.1:4096 PASSWORD pilot-aros-lab NAME arostls TOOLS list_volumes NPORT 8443 NATIVECA C:native.crt ERA auto NOGUI LOG SYS:out/arostls.log CMD SYS:out/arostls.cmd
+Run >SYS:out/arostlsw.out C:mcpattach ENGINE http://192.168.166.1:4096 PASSWORD pilot-aros-lab NAME arostlsw TOOLS list_volumes NPORT 8443 NATIVECA C:wrong.crt ERA auto NOGUI LOG SYS:out/arostlsw.log CMD SYS:out/arostlsw.cmd
+Lab wait
+If EXISTS SYS:out/bridges-done
+  Skip done
+EndIf
+Wait 1
+Skip wait BACK
+Lab done
+Wait 4
+Status >ENV:pid COMMAND=RAM:ms8765
+Break $pid C
+Status >ENV:pid COMMAND=RAM:ms8771
+Break $pid C
+Status >ENV:pid COMMAND=RAM:ms8772
+Break $pid C
+Status >ENV:pid COMMAND=RAM:ms8773
+Break $pid C
+Status >ENV:pid COMMAND=RAM:ms8774
+Break $pid C
+Status >ENV:pid COMMAND=RAM:ms8775
+Break $pid C
+Status >ENV:pid COMMAND=RAM:ms8443
+Break $pid C
+Wait 6
+Echo >SYS:out/all-done x
+Lab hold
+If EXISTS SYS:out/host-done
+  Skip end
+EndIf
+Wait 1
+Skip hold BACK
+Lab end
