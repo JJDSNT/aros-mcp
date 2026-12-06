@@ -9,7 +9,7 @@ src=${MBEDTLS_SRC:-$HOME/aros-build-mcpmaster-hosted/bin/linux-x86_64/Ports/mbed
 port=${MBEDTLS_PORT:-$HOME/AROS-mcpmaster/workbench/libs/mbedtls}
 [ -d "$src/library" ] && [ -f "$port/mbedtls_aros_config.h" ] || { echo "no mbedTLS sources at $src or port at $port" >&2; exit 1; }
 rm -rf "$out"; mkdir -p "$out/o" "$out/inc"
-cp "$port/mbedtls_aros_config.h" "$here/src/net/mcp_tls_config.h" "$out/inc/"
+cp "$port/mbedtls_aros_config.h" "$here/src/net/mcp_tls_config.h" "$here/src/net/threading_alt.h" "$out/inc/"
 if [ -n "$sdk" ]; then flags="--sysroot=$sdk -I$sdk/include"; files="$port/mbedtls_entropy_aros.c $port/mbedtls_platform_aros.c"
 else flags="-DMCP_TLS_HOST"; files=; fi
 cat > "$out/cc1" <<EOS

@@ -154,7 +154,7 @@ static mcp_server srv = { "provtest", "0", NULL, table, 1, 0, NULL, 0, NULL };
 static int round_(void)
 {
     static const char *hosts[] = { "127.0.0.1:8767", NULL };
-    mcp_loop_config cfg = { 0x7F000001u, 8767, { "/mcp", NULL, hosts, 0 }, 5000, 1500, 5000, 0, 0, NULL, 0 };
+    mcp_loop_config cfg = { 0x7F000001u, 8767, { "/mcp", NULL, hosts, 0 }, 5000, 1500, 5000, 0, 0, NULL, 0, 0 };
     long before, after;
     int i, rc;
     Delay(10);

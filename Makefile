@@ -29,21 +29,36 @@ $(B)/posix_server: tests/host/posix_server.c $(DEPS) $(NET) $(wildcard src/net/*
 
 # ISSUE-0013: TLS over the AROS tree's mbedTLS sources, built for the host (tools/build-mbedtls.sh).
 MBED = $(B)/mbed-host
-$(MBED)/libmbedtls-mcp.a: src/net/mcp_tls_config.h tools/build-mbedtls.sh
+$(MBED)/libmbedtls-mcp.a: src/net/mcp_tls_config.h src/net/threading_alt.h tools/build-mbedtls.sh
 	tools/build-mbedtls.sh $(MBED) $(CC) ar
 $(B)/posix_server_tls: tests/host/posix_server.c $(DEPS) $(NET) src/net/mcp_tls.c $(wildcard src/net/*.h) $(MBED)/libmbedtls-mcp.a
 	$(CC) -std=c99 -Wall -Wextra -Werror -g -O1 -fsanitize=address,undefined -fno-sanitize-recover=all -DMCP_TLS -DMCP_TLS_HOST \
 	  -I$(MBED)/inc -I$(MBED)/src-include '-DMBEDTLS_CONFIG_FILE="mcp_tls_config.h"' -D_DEFAULT_SOURCE \
-	  -o $@ $< $(CORE) $(NET) src/net/mcp_tls.c $(MBED)/libmbedtls-mcp.a -lpthread
+	  -o $@ $< $(CORE) $(NET) src/net/mcp_tls.c src/net/mcp_arena.c $(MBED)/libmbedtls-mcp.a -lpthread
+TLSFLAGS = -DMCP_TLS -DMCP_TLS_HOST -I$(MBED)/inc -I$(MBED)/src-include '-DMBEDTLS_CONFIG_FILE="mcp_tls_config.h"' -D_DEFAULT_SOURCE
+$(B)/tls_multi: tests/host/tls_multi.c $(DEPS) $(NET) src/net/mcp_tls.c src/net/mcp_arena.c $(wildcard src/net/*.h) $(MBED)/libmbedtls-mcp.a
+	$(CC) -std=c99 -Wall -Wextra -Werror -g -O1 -fsanitize=address,undefined -fno-sanitize-recover=all $(TLSFLAGS) \
+	  -o $@ $< $(CORE) $(NET) src/net/mcp_tls.c src/net/mcp_arena.c $(MBED)/libmbedtls-mcp.a -lpthread
+# mbedTLS itself instrumented too, so that races inside it are seen.
+MBEDT = $(B)/mbed-host-tsan
+$(MBEDT)/libmbedtls-mcp.a: src/net/mcp_tls_config.h src/net/threading_alt.h tools/build-mbedtls.sh
+	CFLAGS_EXTRA="-fsanitize=thread -g" tools/build-mbedtls.sh $(MBEDT) $(CC) ar
+$(B)/tls_multi_tsan: tests/host/tls_multi.c $(DEPS) $(NET) src/net/mcp_tls.c src/net/mcp_arena.c $(wildcard src/net/*.h) $(MBEDT)/libmbedtls-mcp.a
+	$(CC) -std=c99 -Wall -Wextra -Werror -g -O1 -fsanitize=thread $(subst $(MBED),$(MBEDT),$(TLSFLAGS)) \
+	  -o $@ $< $(CORE) $(NET) src/net/mcp_tls.c src/net/mcp_arena.c $(MBEDT)/libmbedtls-mcp.a -lpthread
 
 # Needs the mbedTLS sources of an AROS build (tools/build-mbedtls.sh); not part of "make test".
-test-tls: $(B)/posix_server_tls
+test-tls: $(B)/posix_server_tls $(B)/tls_multi $(B)/tls_multi_tsan
 	SAN="DNS:localhost,IP:127.0.0.1" sh tests/tls/mkkeys.sh $(B)/tlskeys-host >/dev/null 2>&1
 	python3 tests/host/tls_check.py $(B)/posix_server_tls $(B)/tlskeys-host
+	python3 tests/host/tls_multi_check.py $(B)/tls_multi $(B)/tlskeys-host
+	TLS_MULTI_MIN=8 TSAN_OPTIONS=halt_on_error=1 setarch $$(uname -m) -R python3 tests/host/tls_multi_check.py $(B)/tls_multi_tsan $(B)/tlskeys-host
 
 $(B)/posix_server_tsan: tests/host/posix_server.c $(DEPS) $(NET) $(wildcard src/net/*.h)
 	$(CC) $(WARN) -g -O1 -fsanitize=thread -o $@ $< $(CORE) $(NET) -lpthread
 
+$(B)/test_arena: tests/host/test_arena.c src/net/mcp_arena.c src/net/mcp_arena.h
+	$(CC) -std=c99 -Wall -Wextra -Wpedantic -Wconversion -Wshadow -Werror -g -O1 -fsanitize=address,undefined -fno-sanitize-recover=all -o $@ tests/host/test_arena.c src/net/mcp_arena.c
 $(B)/two_loops: tests/host/two_loops.c $(DEPS) $(NET) src/net/mcp_call.c $(wildcard src/net/*.h)
 	$(CC) $(WARN) $(SAN) -o $@ $< $(CORE) $(NET) src/net/mcp_call.c -lpthread
 
@@ -59,7 +74,7 @@ $(B)/%: tests/host/%.c $(DEPS)
 	@mkdir -p $(B)
 	$(CC) $(WARN) $(SAN) -o $@ $< $(CORE) -lpthread
 
-test: $(B)/test_arda $(B)/test_core $(B)/test_client $(B)/test_pool $(B)/test_prov $(B)/test_ledger $(B)/test_park $(B)/test_parity $(B)/test_start $(B)/test_clock $(B)/two_loops
+test: $(B)/test_arena $(B)/test_arda $(B)/test_core $(B)/test_client $(B)/test_pool $(B)/test_prov $(B)/test_ledger $(B)/test_park $(B)/test_parity $(B)/test_start $(B)/test_clock $(B)/two_loops
 	$(B)/test_arda
 	$(B)/test_client
 	$(B)/test_core
@@ -71,6 +86,7 @@ test: $(B)/test_arda $(B)/test_core $(B)/test_client $(B)/test_pool $(B)/test_pr
 	$(B)/test_start
 	$(B)/test_clock
 	$(B)/two_loops
+	$(B)/test_arena
 
 # The server allocates nothing: not while it runs, so nothing can fail for it there.
 check-noalloc:

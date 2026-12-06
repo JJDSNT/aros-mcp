@@ -1,15 +1,22 @@
 /* TLS for an MCP endpoint (ISSUE-0013): an mcp_transport over mbedTLS, built with
- * mcp_tls_config.h (the AROS port's configuration plus the server handshake and a fixed pool).
+ * mcp_tls_config.h (the AROS port's configuration plus the server handshake and mbedTLS's own
+ * threading support, with mutexes given here).
  *
  * Contract:
- * - Memory: everything mbedTLS takes comes from the block given to mcp_tls_init, sized by
- *   mcp_tls_size(conns, heap). A handshake that does not fit fails and the connection is dropped;
- *   nothing is allocated from the system.
- * - Tasks: mbedTLS here is built without threads (as in the AROS tree) and keeps global state (its
- *   pool, PSA). One TLS context per program (per library) at a time; init refuses a second one.
- *   Every call after init is made from the loop's own task.
- * - Entropy: the system's (entropy.resource through the port's hook; getrandom on the host). With
- *   none, init fails and says so: never a weak fallback.
+ * - Several instances at once, in one program or one library (T2): each endpoint has its own.
+ * - Memory: what mbedTLS allocates for an instance comes from that instance's arena, inside the
+ *   block given to mcp_tls_init and sized by mcp_tls_size(conns, heap). The arena is chosen by the
+ *   calling task (the tasks attached to the instance); a block is given back to the arena that
+ *   holds it, whatever task frees it. Instances cannot exhaust each other; a handshake that does
+ *   not fit fails and open connections go on. What mbedTLS keeps globally (PSA) comes from a small
+ *   fixed global arena. Nothing is allocated from the system.
+ * - Tasks: every call for one instance is made by one task at a time (the loop's, which owns the
+ *   sockets, attached while it runs; the creating task during init). A task is attached to one
+ *   instance at most, so the arena charged is never ambiguous. mbedTLS's global state (PSA, its lazily built tables)
+ *   is protected by its own mutexes (MBEDTLS_THREADING_ALT, given here: pthread on the host,
+ *   SignalSemaphores on AROS). Plain endpoints never take them.
+ * - Entropy: the system's (entropy.resource through the port's hook; getrandom on the host).
+ *   With none, init fails and says so: never a weak fallback.
  * - Versions: TLS 1.2 and 1.3; nothing older. The certificate and key are the operator's (PEM);
  *   no key is made here. */
 #ifndef MCP_TLS_H
@@ -18,21 +25,29 @@
 
 typedef struct mcp_tls mcp_tls;
 
-/* heap: bytes of mbedTLS pool per connection; 0: the default (MCP_TLS_HEAP). */
+/* heap: bytes of arena per connection; 0: the default (MCP_TLS_HEAP). */
 #define MCP_TLS_HEAP 65536
-#define MCP_TLS_BASE 49152          /* the certificate, key, configuration and PSA's state */
+#define MCP_TLS_BASE 49152          /* the certificate, key and configuration */
+#define MCP_TLS_GLOBAL 4096         /* the global arena (PSA's own state: 256 bytes measured on the host), once per program */
 size_t mcp_tls_size(int conns, size_t heap);
-/* PEM texts, NUL-terminated (mbedTLS's PEM parser wants the NUL counted in the length, done here).
- * NULL and *out, or a static reason. */
+/* PEM texts, NUL-terminated. The calling task is attached for the call only, and must not be
+ * attached to another instance (a running loop's task cannot make one). NULL and *out, or a
+ * static reason. */
 const char *mcp_tls_init(void *mem, size_t size, int conns, size_t heap,
                          const char *cert_pem, const char *key_pem, mcp_tls **out);
 const mcp_transport *mcp_tls_transport(mcp_tls *t);
-/* Frees what mbedTLS holds and lets another context be made. All connections closed first. */
+/* Frees what mbedTLS holds for this instance; the last one frees the global state too. All its
+ * connections closed first; no attached task may still be using it. */
 void mcp_tls_free(mcp_tls *t);
-/* The pool's high mark (a build with MBEDTLS_MEMORY_DEBUG; else 0), for measurements. */
-size_t mcp_tls_peak(mcp_tls *t);
-/* Bytes of the pool in use now (the same builds): after init, the base; it must come back to it
- * once every connection is closed, failed handshakes included. */
+/* The arena: bytes in use, high mark, refusals. In use goes back to its value after init once
+ * every connection is closed, failed handshakes included. */
 size_t mcp_tls_in_use(mcp_tls *t);
+size_t mcp_tls_peak(mcp_tls *t);
+unsigned long mcp_tls_refused(mcp_tls *t);
+/* Allocations served by the arena and free blocks visited, for measurements. */
+void mcp_tls_counts(mcp_tls *t, unsigned long *allocs, unsigned long *steps);
+/* Instances alive, and the global arena's high mark, for tests. */
+int mcp_tls_instances(void);
+size_t mcp_tls_global_peak(void);
 
 #endif

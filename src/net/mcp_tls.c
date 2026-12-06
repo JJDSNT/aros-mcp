@@ -1,19 +1,184 @@
 /* mcp_transport over mbedTLS 3.6 (ISSUE-0013). See mcp_tls.h for the contract. */
 #include "mcp_tls.h"
+#include "mcp_arena.h"
 #include <mbedtls/ssl.h>
 #include <mbedtls/entropy.h>
 #include <mbedtls/ctr_drbg.h>
 #include <mbedtls/x509_crt.h>
 #include <mbedtls/pk.h>
-#include <mbedtls/memory_buffer_alloc.h>
 #include <mbedtls/platform.h>
+#include <mbedtls/threading.h>
+#include <mbedtls/cipher.h>
+#include <mbedtls/ecp.h>
+#include <mbedtls/aes.h>
 #include <psa/crypto.h>
+#include <stdint.h>
 #include <string.h>
+#ifdef __AROS__
+#include <proto/exec.h>
+#endif
 
+/* ---- the platform: mutexes for mbedTLS, the calling task, a lock for the registry ---- */
+#ifdef __AROS__
+static void m_init(mbedtls_threading_mutex_t *m) { memset(&m->s, 0, sizeof m->s); InitSemaphore(&m->s); m->ok = 1; }
+static void m_free(mbedtls_threading_mutex_t *m) { m->ok = 0; }
+static int m_lock(mbedtls_threading_mutex_t *m)
+{
+    if (!m->ok) return MBEDTLS_ERR_THREADING_BAD_INPUT_DATA;
+    ObtainSemaphore(&m->s);
+    return 0;
+}
+static int m_unlock(mbedtls_threading_mutex_t *m)
+{
+    if (!m->ok) return MBEDTLS_ERR_THREADING_BAD_INPUT_DATA;
+    ReleaseSemaphore(&m->s);
+    return 0;
+}
+static uintptr_t me(void) { return (uintptr_t)FindTask(NULL); }
+static struct SignalSemaphore reg_sem, up_sem;
+static int sems_ready;
+static void sems(void)
+{
+    if (!sems_ready) {                      /* once, before any other task can be here */
+        Forbid();
+        if (!sems_ready) { InitSemaphore(&reg_sem); InitSemaphore(&up_sem); sems_ready = 1; }
+        Permit();
+    }
+}
+static void reg_lock(void) { sems(); ObtainSemaphore(&reg_sem); }
+static void reg_unlock(void) { ReleaseSemaphore(&reg_sem); }
+static void up_lock(void) { sems(); ObtainSemaphore(&up_sem); }
+static void up_unlock(void) { ReleaseSemaphore(&up_sem); }
+#else
+static void m_init(mbedtls_threading_mutex_t *m) { m->ok = pthread_mutex_init(&m->m, NULL) == 0; }
+static void m_free(mbedtls_threading_mutex_t *m) { if (m->ok) pthread_mutex_destroy(&m->m); m->ok = 0; }
+static int m_lock(mbedtls_threading_mutex_t *m)
+{
+    return m->ok && pthread_mutex_lock(&m->m) == 0 ? 0 : MBEDTLS_ERR_THREADING_BAD_INPUT_DATA;
+}
+static int m_unlock(mbedtls_threading_mutex_t *m)
+{
+    return m->ok && pthread_mutex_unlock(&m->m) == 0 ? 0 : MBEDTLS_ERR_THREADING_BAD_INPUT_DATA;
+}
+static uintptr_t me(void) { return (uintptr_t)pthread_self(); }
+static pthread_mutex_t reg_mx = PTHREAD_MUTEX_INITIALIZER, up_mx = PTHREAD_MUTEX_INITIALIZER;
+static void reg_lock(void) { pthread_mutex_lock(&reg_mx); }
+static void reg_unlock(void) { pthread_mutex_unlock(&reg_mx); }
+static void up_lock(void) { pthread_mutex_lock(&up_mx); }
+static void up_unlock(void) { pthread_mutex_unlock(&up_mx); }
+#endif
+
+/* ---- the arenas, chosen by the calling task ---- */
+#define MAX_ATTACHED 32
+static struct { uintptr_t task; mcp_arena *arena; } attached[MAX_ATTACHED];
+static mcp_arena *arenas[MAX_ATTACHED];            /* every live instance's, for frees */
+static mcp_arena global_arena;
+static unsigned char global_mem[MCP_TLS_GLOBAL];
+static int instances;
+
+static mcp_arena *arena_of_task(uintptr_t t)
+{
+    int i;
+    for (i = 0; i < MAX_ATTACHED; i++) if (attached[i].arena && attached[i].task == t) return attached[i].arena;
+    return &global_arena;                   /* PSA's own state, made during the global init */
+}
+
+static void *a_calloc(size_t n, size_t size)
+{
+    void *p;
+    if (size && n > (size_t)-1 / size) return NULL;
+    reg_lock();
+    p = mcp_arena_alloc(arena_of_task(me()), n * size);
+    reg_unlock();
+    return p;
+}
+
+static void a_free(void *p)
+{
+    int i;
+    if (!p) return;
+    reg_lock();
+    for (i = 0; i < MAX_ATTACHED; i++)
+        if (arenas[i] && mcp_arena_owns(arenas[i], p)) { mcp_arena_free(arenas[i], p); break; }
+    if (i == MAX_ATTACHED) mcp_arena_free(&global_arena, p);    /* ignores what is not its own */
+    reg_unlock();
+}
+
+static int attach_task(mcp_arena *a, uintptr_t t)
+{
+    int i, free_at = -1;
+    reg_lock();
+    for (i = 0; i < MAX_ATTACHED; i++) {
+        if (attached[i].arena && attached[i].task == t) {   /* one arena per task at a time */
+            reg_unlock();
+            return attached[i].arena == a ? 0 : -1;
+        }
+        if (!attached[i].arena && free_at < 0) free_at = i;
+    }
+    if (free_at >= 0) { attached[free_at].task = t; attached[free_at].arena = a; }
+    reg_unlock();
+    return free_at >= 0 ? 0 : -1;
+}
+
+static void detach_task(mcp_arena *a, uintptr_t t, int all)
+{
+    int i;
+    reg_lock();
+    for (i = 0; i < MAX_ATTACHED; i++)
+        if (attached[i].arena == a && (all || attached[i].task == t)) attached[i].arena = NULL;
+    reg_unlock();
+}
+
+/* ---- the global state, set up by the first instance and taken down by the last ----
+ * Under its own lock: PSA allocates while it starts, and allocating takes the registry's. */
+static const char *global_up(void)
+{
+    const char *why = NULL;
+    up_lock();
+    if (instances++ == 0) {
+        mcp_arena_init(&global_arena, global_mem, sizeof global_mem);
+        mbedtls_threading_set_alt(m_init, m_free, m_lock, m_unlock);
+        mbedtls_platform_set_calloc_free(a_calloc, a_free);
+        if (psa_crypto_init() != PSA_SUCCESS) why = "TLS: no entropy for PSA (no entropy.resource?)";
+        else {
+            /* Tables mbedTLS builds on first use, without a lock: built now, once. */
+            mbedtls_aes_context aes;
+            unsigned char k[16] = { 0 };
+            mbedtls_aes_init(&aes);
+            mbedtls_aes_setkey_enc(&aes, k, 128);
+            mbedtls_aes_free(&aes);
+            (void)mbedtls_ecp_grp_id_list();
+            (void)mbedtls_cipher_list();
+            (void)mbedtls_ssl_list_ciphersuites();
+        }
+        if (why) {
+            instances = 0;
+            mbedtls_psa_crypto_free();
+            mbedtls_threading_free_alt();
+        }
+    }
+    up_unlock();
+    return why;
+}
+
+static void global_down(void)
+{
+    up_lock();
+    if (--instances == 0) {
+        mbedtls_psa_crypto_free();
+        mbedtls_threading_free_alt();
+    }
+    up_unlock();
+}
+
+int mcp_tls_instances(void) { return instances; }
+size_t mcp_tls_global_peak(void) { return global_arena.peak; }
+
+/* ---- an instance ---- */
 typedef struct {
     mbedtls_ssl_context ssl;
-    plat *p;
-    int fd, used, dir;              /* dir: the last AGAIN, 1 write, 0 read, -1 none */
+    mcp_tio io;
+    int used, dir;                  /* dir: the last AGAIN, 1 write, 0 read, -1 none */
 } slot;
 
 struct mcp_tls {
@@ -23,13 +188,10 @@ struct mcp_tls {
     mbedtls_pk_context key;
     mbedtls_entropy_context ent;
     mbedtls_ctr_drbg_context drbg;
-    int conns;
+    mcp_arena arena;
+    int conns, registered;
     slot *s;
-    unsigned char *pool;
-    size_t pool_size;
 };
-
-static int in_use;                  /* one context per program: mbedTLS has global state here */
 
 #define ALIGN(n) (((n) + 15) & ~(size_t)15)
 
@@ -37,13 +199,13 @@ size_t mcp_tls_size(int conns, size_t heap)
 {
     if (conns < 1 || conns > 64) return 0;
     if (!heap) heap = MCP_TLS_HEAP;
-    return ALIGN(sizeof(struct mcp_tls)) + ALIGN((size_t)conns * sizeof(slot)) + MCP_TLS_BASE + (size_t)conns * heap;
+    return ALIGN(sizeof(struct mcp_tls)) + ALIGN((size_t)conns * sizeof(slot)) + MCP_TLS_BASE + (size_t)conns * heap + 16;
 }
 
 static int bio_send(void *v, const unsigned char *b, size_t n)
 {
     slot *s = v;
-    long k = plat_send(s->p, s->fd, (const char *)b, n);
+    long k = s->io.send(s->io.ctx, (const char *)b, n);
     if (k == PLAT_AGAIN) return MBEDTLS_ERR_SSL_WANT_WRITE;
     return k < 0 ? MBEDTLS_ERR_SSL_INTERNAL_ERROR : (int)k;
 }
@@ -51,12 +213,11 @@ static int bio_send(void *v, const unsigned char *b, size_t n)
 static int bio_recv(void *v, unsigned char *b, size_t n)
 {
     slot *s = v;
-    long k = plat_recv(s->p, s->fd, (char *)b, n);
+    long k = s->io.recv(s->io.ctx, (char *)b, n);
     if (k == PLAT_AGAIN) return MBEDTLS_ERR_SSL_WANT_READ;
     return k < 0 ? MBEDTLS_ERR_SSL_INTERNAL_ERROR : (int)k;
 }
 
-/* An mbedTLS result as the loop's: AGAIN with its direction, or a failure. */
 static int again(slot *s, int rc)
 {
     if (rc == MBEDTLS_ERR_SSL_WANT_READ) { s->dir = 0; return 1; }
@@ -64,17 +225,16 @@ static int again(slot *s, int rc)
     return 0;
 }
 
-static int t_open(void *ctx, int i, plat *p, int fd)
+static int t_open(void *ctx, int i, const mcp_tio *io)
 {
     mcp_tls *t = ctx;
     slot *s = &t->s[i];
     mbedtls_ssl_init(&s->ssl);
-    if (mbedtls_ssl_setup(&s->ssl, &t->conf) != 0) {   /* its buffers: from the pool */
+    if (mbedtls_ssl_setup(&s->ssl, &t->conf) != 0) {   /* its buffers: from this instance's arena */
         mbedtls_ssl_free(&s->ssl);
         return -1;
     }
-    s->p = p;
-    s->fd = fd;
+    s->io = *io;
     s->used = 1;
     s->dir = -1;
     mbedtls_ssl_set_bio(&s->ssl, s, bio_send, bio_recv, NULL);
@@ -109,6 +269,13 @@ static long t_send(void *ctx, int i, const char *b, size_t n)
 
 static int t_wants(void *ctx, int i) { return ((mcp_tls *)ctx)->s[i].dir; }
 
+static void t_agreed(void *ctx, int i, const char **version, const char **suite)
+{
+    slot *s = &((mcp_tls *)ctx)->s[i];
+    *version = mbedtls_ssl_get_version(&s->ssl);
+    *suite = mbedtls_ssl_get_ciphersuite(&s->ssl);
+}
+
 static size_t t_pending(void *ctx, int i)
 {
     slot *s = &((mcp_tls *)ctx)->s[i];
@@ -125,8 +292,29 @@ static void t_close(void *ctx, int i)
 {
     slot *s = &((mcp_tls *)ctx)->s[i];
     if (!s->used) return;
-    mbedtls_ssl_free(&s->ssl);                          /* back to the pool */
+    mbedtls_ssl_free(&s->ssl);                          /* back to the arena */
     s->used = 0;
+}
+
+static int t_attach(void *ctx) { return attach_task(&((mcp_tls *)ctx)->arena, me()); }
+static void t_detach(void *ctx) { detach_task(&((mcp_tls *)ctx)->arena, me(), 0); }
+
+static int register_arena(mcp_arena *a)
+{
+    int i;
+    reg_lock();
+    for (i = 0; i < MAX_ATTACHED && arenas[i]; i++) ;
+    if (i < MAX_ATTACHED) arenas[i] = a;
+    reg_unlock();
+    return i < MAX_ATTACHED ? 0 : -1;
+}
+
+static void unregister_arena(mcp_arena *a)
+{
+    int i;
+    reg_lock();
+    for (i = 0; i < MAX_ATTACHED; i++) if (arenas[i] == a) arenas[i] = NULL;
+    reg_unlock();
 }
 
 const char *mcp_tls_init(void *mem, size_t size, int conns, size_t heap,
@@ -135,49 +323,51 @@ const char *mcp_tls_init(void *mem, size_t size, int conns, size_t heap,
     mcp_tls *t = mem;
     char *m = mem;
     size_t need = mcp_tls_size(conns, heap);
+    const char *why;
     if (!need) return "TLS: invalid number of connections";
     if (size < need) return "TLS: block too small";
-    if (in_use) return "TLS: already in use in this program (mbedTLS is built without threads)";
     if (!heap) heap = MCP_TLS_HEAP;
     memset(mem, 0, ALIGN(sizeof *t) + ALIGN((size_t)conns * sizeof(slot)));
     t->conns = conns;
     m += ALIGN(sizeof *t);
     t->s = (slot *)m;
     m += ALIGN((size_t)conns * sizeof(slot));
-    t->pool = (unsigned char *)m;
-    t->pool_size = MCP_TLS_BASE + (size_t)conns * heap;
-    in_use = 1;
-    mbedtls_memory_buffer_alloc_init(t->pool, t->pool_size);
+    mcp_arena_init(&t->arena, m, MCP_TLS_BASE + (size_t)conns * heap + 16);
+    if ((why = global_up()) != NULL) return why;
+    if (register_arena(&t->arena) || attach_task(&t->arena, me())) {
+        unregister_arena(&t->arena);
+        detach_task(&t->arena, 0, 1);
+        global_down();
+        return "TLS: too many instances or tasks, or this task is attached to another instance";
+    }
+    t->registered = 1;
     mbedtls_ssl_config_init(&t->conf);
     mbedtls_x509_crt_init(&t->cert);
     mbedtls_pk_init(&t->key);
     mbedtls_entropy_init(&t->ent);
     mbedtls_ctr_drbg_init(&t->drbg);
-    {
-        const char *why = NULL;
-        if (psa_crypto_init() != PSA_SUCCESS) why = "TLS: no entropy for PSA (no entropy.resource?)";
-        else if (mbedtls_ctr_drbg_seed(&t->drbg, mbedtls_entropy_func, &t->ent, (const unsigned char *)"aros-mcp tls", 12))
-            why = "TLS: no entropy source (entropy.resource): refused, not weakened";
-        else if (mbedtls_x509_crt_parse(&t->cert, (const unsigned char *)cert_pem, strlen(cert_pem) + 1))
-            why = "TLS: the certificate is not a PEM certificate";
-        else if (mbedtls_pk_parse_key(&t->key, (const unsigned char *)key_pem, strlen(key_pem) + 1, NULL, 0,
-                                      mbedtls_ctr_drbg_random, &t->drbg))
-            why = "TLS: the key is not a PEM private key (or is protected)";
-        else if (mbedtls_pk_check_pair(&t->cert.pk, &t->key, mbedtls_ctr_drbg_random, &t->drbg))
-            why = "TLS: the key does not belong to the certificate";
-        else if (mbedtls_ssl_config_defaults(&t->conf, MBEDTLS_SSL_IS_SERVER, MBEDTLS_SSL_TRANSPORT_STREAM,
-                                             MBEDTLS_SSL_PRESET_DEFAULT))
-            why = "TLS: configuration refused";
-        else {
-            mbedtls_ssl_conf_rng(&t->conf, mbedtls_ctr_drbg_random, &t->drbg);
-            mbedtls_ssl_conf_min_tls_version(&t->conf, MBEDTLS_SSL_VERSION_TLS1_2);
-            /* No ALPN in the port's configuration: HTTP/1.1 is what a client assumes without it. */
-            if (mbedtls_ssl_conf_own_cert(&t->conf, &t->cert, &t->key)) why = "TLS: certificate refused";
-        }
-        if (why) {
-            mcp_tls_free(t);
-            return why;
-        }
+    if (mbedtls_ctr_drbg_seed(&t->drbg, mbedtls_entropy_func, &t->ent, (const unsigned char *)"aros-mcp tls", 12))
+        why = "TLS: no entropy source (entropy.resource): refused, not weakened";
+    else if (mbedtls_x509_crt_parse(&t->cert, (const unsigned char *)cert_pem, strlen(cert_pem) + 1))
+        why = "TLS: the certificate is not a PEM certificate";
+    else if (mbedtls_pk_parse_key(&t->key, (const unsigned char *)key_pem, strlen(key_pem) + 1, NULL, 0,
+                                  mbedtls_ctr_drbg_random, &t->drbg))
+        why = "TLS: the key is not a PEM private key (or is protected)";
+    else if (mbedtls_pk_check_pair(&t->cert.pk, &t->key, mbedtls_ctr_drbg_random, &t->drbg))
+        why = "TLS: the key does not belong to the certificate";
+    else if (mbedtls_ssl_config_defaults(&t->conf, MBEDTLS_SSL_IS_SERVER, MBEDTLS_SSL_TRANSPORT_STREAM,
+                                         MBEDTLS_SSL_PRESET_DEFAULT))
+        why = "TLS: configuration refused";
+    else {
+        mbedtls_ssl_conf_rng(&t->conf, mbedtls_ctr_drbg_random, &t->drbg);
+        mbedtls_ssl_conf_min_tls_version(&t->conf, MBEDTLS_SSL_VERSION_TLS1_2);
+        /* No ALPN in the port's configuration: HTTP/1.1 is what a client assumes without it. */
+        if (mbedtls_ssl_conf_own_cert(&t->conf, &t->cert, &t->key)) why = "TLS: certificate refused";
+    }
+    detach_task(&t->arena, me(), 0);        /* the loop's task attaches itself when it runs */
+    if (why) {
+        mcp_tls_free(t);
+        return why;
     }
     t->t.ctx = t;
     t->t.open = t_open;
@@ -185,51 +375,38 @@ const char *mcp_tls_init(void *mem, size_t size, int conns, size_t heap,
     t->t.recv = t_recv;
     t->t.send = t_send;
     t->t.wants_write = t_wants;
+    t->t.agreed = t_agreed;
     t->t.pending = t_pending;
     t->t.shutdown = t_shutdown;
     t->t.close = t_close;
+    t->t.attach = t_attach;
+    t->t.detach = t_detach;
     *out = t;
     return NULL;
 }
 
 const mcp_transport *mcp_tls_transport(mcp_tls *t) { return &t->t; }
-
-size_t mcp_tls_peak(mcp_tls *t)
+size_t mcp_tls_in_use(mcp_tls *t) { return t->arena.used; }
+size_t mcp_tls_peak(mcp_tls *t) { return t->arena.peak; }
+unsigned long mcp_tls_refused(mcp_tls *t) { return t->arena.fails; }
+void mcp_tls_counts(mcp_tls *t, unsigned long *allocs, unsigned long *steps)
 {
-#ifdef MBEDTLS_MEMORY_DEBUG
-    size_t max_used, max_blocks;
-    mbedtls_memory_buffer_alloc_max_get(&max_used, &max_blocks);
-    (void)t;
-    return max_used;
-#else
-    (void)t;
-    return 0;                       /* counted only in a build with MBEDTLS_MEMORY_DEBUG */
-#endif
-}
-
-size_t mcp_tls_in_use(mcp_tls *t)
-{
-#ifdef MBEDTLS_MEMORY_DEBUG
-    size_t used, blocks;
-    mbedtls_memory_buffer_alloc_cur_get(&used, &blocks);
-    (void)t;
-    return used;
-#else
-    (void)t;
-    return 0;
-#endif
+    *allocs = t->arena.allocs;
+    *steps = t->arena.steps;
 }
 
 void mcp_tls_free(mcp_tls *t)
 {
     int i;
+    if (!t->registered) return;
     for (i = 0; i < t->conns; i++) t_close(t, i);
     mbedtls_ssl_config_free(&t->conf);
     mbedtls_x509_crt_free(&t->cert);
     mbedtls_pk_free(&t->key);
     mbedtls_ctr_drbg_free(&t->drbg);
     mbedtls_entropy_free(&t->ent);
-    mbedtls_psa_crypto_free();
-    mbedtls_memory_buffer_alloc_free();
-    in_use = 0;
+    unregister_arena(&t->arena);
+    detach_task(&t->arena, 0, 1);
+    t->registered = 0;
+    global_down();
 }

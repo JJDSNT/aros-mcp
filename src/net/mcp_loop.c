@@ -14,6 +14,16 @@ static long c_send(mcp_loop *l, mcp_conn *c, const char *b, size_t n)
     const mcp_transport *t = l->cfg.tls;
     return t ? t->send(t->ctx, c->slot, b, n) : plat_send(l->p, c->fd, b, n);
 }
+static long io_send(void *v, const char *b, size_t n)
+{
+    mcp_conn *c = v;
+    return plat_send(((mcp_loop *)c->loop)->p, c->fd, b, n);
+}
+static long io_recv(void *v, char *b, size_t n)
+{
+    mcp_conn *c = v;
+    return plat_recv(((mcp_loop *)c->loop)->p, c->fd, b, n);
+}
 static void c_shutdown(mcp_loop *l, mcp_conn *c)
 {
     const mcp_transport *t = l->cfg.tls;
@@ -218,14 +228,29 @@ static void handshaking(mcp_loop *l, mcp_conn *c)
     if (h == MCP_T_AGAIN) return;
     if (h == MCP_T_FAIL) { l->n_handshake_failed++; drop(l, c); return; }
     l->n_handshakes++;
+    if (l->cfg.tls->agreed) {
+        l->cfg.tls->agreed(l->cfg.tls->ctx, c->slot, &l->tls_version, &l->tls_suite);
+        if (l->tls_version && !strcmp(l->tls_version, "TLSv1.3")) l->n_tls13++;
+        else if (l->tls_version && !strcmp(l->tls_version, "TLSv1.2")) l->n_tls12++;
+    }
     c->state = C_READ;                  /* the read time begins now */
     c->deadline = plat_ms(l->p) + (uint32_t)l->cfg.read_ms;
 }
 
 static void accept_one(mcp_loop *l, int ls)
 {
-    int fd = plat_accept(l->p, ls), i;
+    int fd = plat_accept(l->p, ls), i, no_room = 0;
     if (fd < 0) return;
+    if (l->cfg.tls) {
+        int busy = 0, max = l->cfg.max_handshakes > 0 ? l->cfg.max_handshakes : l->prof.conns / 2;
+        if (max < 1) max = 1;
+        for (i = 0; i < l->prof.conns; i++) busy += l->conns[i].state == C_HANDSHAKE;
+        if (busy >= max) {          /* closed, not answered: nothing in clear on a TLS port */
+            l->n_handshake_refused++;
+            plat_close(l->p, fd);
+            return;
+        }
+    }
     for (i = 0; i < l->prof.conns && plat_fd_ok(fd); i++) {
         mcp_conn *c = &l->conns[i];
         mcp_job *j;
@@ -238,7 +263,15 @@ static void accept_one(mcp_loop *l, int ls)
         j->in_len = j->head_len = j->out_len = j->rhead_len = j->sent = 0;
         c->fd = fd;
         c->slot = i;
-        if (l->cfg.tls && l->cfg.tls->open(l->cfg.tls->ctx, i, l->p, fd) != 0) {
+        c->loop = l;
+        if (l->cfg.tls) {
+            mcp_tio io;
+            io.send = io_send;
+            io.recv = io_recv;
+            io.ctx = c;
+            no_room = l->cfg.tls->open(l->cfg.tls->ctx, i, &io) != 0;
+        }
+        if (no_room) {
             mcp_req_release(c->req);
             c->req = NULL;
             break;                      /* no room for its state: refused as when full */
@@ -325,12 +358,17 @@ int mcp_loop_run(mcp_loop *l, plat *p, void (*ready)(void *), void *ready_arg)
     mcp_pool_init(&l->pool, &p->ops, l->reqs, l->prof.conns);
     l->pool.max_sync = l->prof.max_sync ? l->prof.max_sync : l->prof.workers > 1 ? l->prof.workers - 1 : 1;
     for (i = 0; i < l->prof.conns; i++) l->reqs[i].data = &l->jobs[i];
+    if (l->cfg.tls && l->cfg.tls->attach && l->cfg.tls->attach(l->cfg.tls->ctx) != 0) return -1;
     ls = plat_listen(p, l->cfg.ip, l->cfg.port);
-    if (ls < 0) return -1;
+    if (ls < 0) {
+        if (l->cfg.tls && l->cfg.tls->detach) l->cfg.tls->detach(l->cfg.tls->ctx);
+        return -1;
+    }
     if (!plat_workers_start(p, l->prof.workers, l->prof.stack, worker, l)) {
         mcp_pool_stop(&l->pool);
         plat_workers_join(p);
         plat_close(p, ls);
+        if (l->cfg.tls && l->cfg.tls->detach) l->cfg.tls->detach(l->cfg.tls->ctx);
         return -1;
     }
     if (ready) ready(ready_arg);
@@ -406,5 +444,6 @@ int mcp_loop_run(mcp_loop *l, plat *p, void (*ready)(void *), void *ready_arg)
      * remove the task it runs in. */
     plat_workers_join(l->p);
     while (mcp_pool_take(&l->pool)) ;     /* drops what ended while queued */
+    if (l->cfg.tls && l->cfg.tls->detach) l->cfg.tls->detach(l->cfg.tls->ctx);
     return mcp_pool_idle(&l->pool) ? 0 : -2;
 }

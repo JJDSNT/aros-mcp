@@ -9,7 +9,7 @@ mkdir -p "$out"
 tools/build-mbedtls.sh "$out/mbed" "$cc" "$ar" "$sdk" >/dev/null
 CFLAGS_EXTRA=-DMCP_TLS_MEASURE tools/build-mbedtls.sh "$out/mbed-measure" "$cc" "$ar" "$sdk" >/dev/null
 base="$cc --sysroot=$sdk -I$sdk/include -L$sdk/lib -std=gnu99 -O2 -Wall -Wno-pointer-sign -Wno-volatile-register-var -fno-common -DMCP_TLS"
-src="src/app/mcpserver.c src/app/mcp_publish.c src/net/mcp_loop.c src/net/plat_aros.c src/net/mcp_tls.c src/core/*.c"
+src="src/app/mcpserver.c src/app/mcp_publish.c src/net/mcp_loop.c src/net/plat_aros.c src/net/mcp_tls.c src/net/mcp_arena.c src/core/*.c"
 m=$out/mbed
 $base -I$m/inc -I$m/src-include '-DMBEDTLS_CONFIG_FILE="mcp_tls_config.h"' -o "$out/mcpserver" $src $m/libmbedtls-mcp.a
 m=$out/mbed-measure

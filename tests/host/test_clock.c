@@ -99,7 +99,7 @@ int main(void)
         { "plain", 0, 0, .95, 1.3 }, { "wraps at once", 10, 0, .95, 1.3 }, { "wraps in the wait", 500, 0, .95, 1.3 }, { "wraps at the limit", 1000, 0, .95, 1.3 },
         { "sign bit in the wait", 500, -1, .95, 1.3 }, { "a second ahead at times", 0, 1000, 0, 2.3 }, { "a second back at times", 0, -1000, .0, 2.3 },
     };
-    mcp_loop_config cfg = { 0x7F000001u, 18873, { "/mcp", NULL, hosts, 0 }, 1000, 1000, 1000, 0, 0, NULL, 0 };
+    mcp_loop_config cfg = { 0x7F000001u, 18873, { "/mcp", NULL, hosts, 0 }, 1000, 1000, 1000, 0, 0, NULL, 0, 0 };
     char req[1200];
     int k, bad = 0, n = 0;
     if (mcp_server_add_tool(&srv, &tool) || mcp_server_add_tool(&srv, &tleft) || mcp_server_add_tool(&srv, &thold)) return 1;

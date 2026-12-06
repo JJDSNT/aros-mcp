@@ -262,9 +262,11 @@ int main(void)
         if (!err) rc = mcp_loop_run(loop, &net, ready, args[A_PUBLISH] ? &pub : NULL);
 #ifdef MCP_TLS
         if (tls) {
-            if (!err) printf("tls: handshakes %lu, failed %lu; pool reserved %lu, peak %lu, in use at the end %lu\n",
-                             loop->n_handshakes, loop->n_handshake_failed, (unsigned long)mcp_tls_size(prof->conns, 0),
-                             (unsigned long)mcp_tls_peak(tls), (unsigned long)mcp_tls_in_use(tls));
+            if (!err) printf("tls: handshakes %lu (TLS 1.3 %lu, 1.2 %lu), failed %lu, refused at the limit %lu; last %s %s;"
+                             " pool reserved %lu, peak %lu, in use at the end %lu\n",
+                             loop->n_handshakes, loop->n_tls13, loop->n_tls12, loop->n_handshake_failed, loop->n_handshake_refused,
+                             loop->tls_version ? loop->tls_version : "-", loop->tls_suite ? loop->tls_suite : "-",
+                             (unsigned long)mcp_tls_size(prof->conns, 0), (unsigned long)mcp_tls_peak(tls), (unsigned long)mcp_tls_in_use(tls));
             mcp_tls_free(tls);
         }
         if (tmem) FreeVec(tmem);

@@ -68,7 +68,7 @@ static void ready(void *v)
 int main(void)
 {
     static const char *hosts[] = { "127.0.0.1:8772", NULL };
-    mcp_loop_config cfg = { 0x7F000001u, 8772, { "/mcp", NULL, hosts, 0 }, 1000, 1000, 1000, 0, 0, NULL, 0 };
+    mcp_loop_config cfg = { 0x7F000001u, 8772, { "/mcp", NULL, hosts, 0 }, 1000, 1000, 1000, 0, 0, NULL, 0, 0 };
     int k, bad = 0, n = 0;
     long m0 = 0, m1;
     setvbuf(stdout, NULL, _IONBF, 0);

@@ -7,10 +7,15 @@ Updated: 2026-12-06
 **ISSUE-0018 (ARDA) is done** ([evidence](research/2026-12-05-arda.md)): the ARDA client, the read-only
 diagnostics, memory reading and control behind exposure by name, publication by DNS-SD, and Claude
 Code finding the endpoint by itself and diagnosing the emulated m68k AROS. **ISSUE-0013 (TLS) is
-in progress**, step T1: TLS as an optional transport of the loop over a private mbedTLS, the linked
+in progress**. T1: TLS as an optional transport of the loop over a private mbedTLS, the linked
 `mcpserver` first ([T1](research/2026-12-06-tls.md), [ADR 012](../docs/adr-012.md), proposed);
-plaintext endpoints are announced only with `PLAIN`. Next: TLS in mcp.library, after measuring
-the shared-state options.
+plaintext endpoints are announced only with `PLAIN`. T2: several TLS endpoints at once
+([T2](research/2026-12-06-tls-t2.md)): per-instance arenas charged by task, mbedTLS's own mutexes
+(SignalSemaphores on AROS), no lock spanning a handshake, plain endpoints untouched, the transport
+independent of plat (no circular dependency for a `mcptls.library`); host ASan and TSAN clean.
+Next (T3): TLS in mcp.library's endpoint attributes, then client TLS. The ARDA anomalies Claude
+Code reported stay recorded as unverified leads ([ARDA](research/2026-12-05-arda.md)), outside
+the MCP scope.
 
 ## Before (2026-12-05)
 
@@ -102,7 +107,7 @@ what was learned, apart from MCP: [principles](../docs/operation-lifecycle.md).
 ## Evidence
 
 - [M0a](research/2026-11-30-m0a-evidence.md), [M0b to M3](research/2026-11-30-m1-m3-evidence.md)
-- [TLS evaluation](research/2026-11-30-tls-evaluation.md)
+- [TLS evaluation](research/2026-11-30-tls-evaluation.md), [T1](research/2026-12-06-tls.md), [T2](research/2026-12-06-tls-t2.md)
 - [Upstream desk audit](research/2026-11-30-upstream-desk-audit.md)
 
 ## Next

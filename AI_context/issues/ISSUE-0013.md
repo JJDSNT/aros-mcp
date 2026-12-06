@@ -58,3 +58,16 @@ Evaluate the mbedTLS port in the AROS tree for server and client; cost on m68k; 
   pool peak 77 KB of 577 KB reserved, the loop blocked meanwhile. Next (T2): TLS in mcp.library
   (shared mbedTLS state: per-task pools and a lock, or one TLS endpoint at a time; a CRT-free
   `mcptls.library`), then client TLS. Not closed: m68k cannot meet the criterion without entropy.
+- 2026-12-06: T1 follow-ups (maintainer): the handshake deadline stays absolute from accept (a
+  trickling client is dropped at it); at most conns/2 handshakes at once, refusals counted; the
+  agreed version and suite recorded. m68k: a request on an established connection waits 24 s while
+  another connection handshakes (0.00 s hosted): the blocking computation, now with a number.
+- 2026-12-06: **T2**: several TLS endpoints at once ([evidence](../research/2026-12-06-tls-t2.md)).
+  Per-instance arenas charged by task and freed by address, mbedTLS's own mutexes
+  (`MBEDTLS_THREADING_ALT`: SignalSemaphores on AROS), no lock spanning a handshake, plain
+  endpoints taking no TLS lock; the transport no longer sees plat (no circular dependency for a
+  `mcptls.library`). Host: three TLS endpoints and a plain one under load, ASan and TSAN (mbedTLS
+  instrumented) clean, every arena back to its base, an endpoint made again while the others
+  serve. Hosted AROS 8 of 8. m68k A/B, host idle: handshakes +10 to 18 % (allocation cost); abnormal
+  removal inside a short locked section blocks other TLS endpoints (ADR 006), stated. Next: reduce
+  the allocation cost, then T3 (TLS in mcp.library), then client TLS.

@@ -118,7 +118,9 @@ with `-j1`.
 
 - Keys: `SAN=... sh tests/tls/mkkeys.sh DIR` (default names `arosbox.local` and 192.168.166.2).
 - Host: `make test-tls` builds mbedTLS from the master build's sources (`tools/build-mbedtls.sh`)
-  and checks the endpoint against OpenSSL (`tests/host/tls_check.py`).
+  and checks the endpoint against OpenSSL (`tests/host/tls_check.py`), then several TLS endpoints
+  and a plain one in one program (`tests/host/tls_multi_check.py`), under ASan and under TSAN with
+  an instrumented mbedTLS (`build/mbed-host-tsan`; run under `setarch -R`, as TSAN needs).
 - AROS: `tools/build-tls.sh OUT CC AR SDK` gives `mcpserver` with TLS and `mcpserver-measure`
   (fixed entropy, **measurement only**, for the m68k image that has no entropy.resource).
 - TLS ports cannot pass the plaintext gate: the TLS checks run with `--no-gate` and fail on

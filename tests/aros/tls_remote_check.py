@@ -2,7 +2,7 @@
 """tls_remote_check.py CAFILE [--name N] [--rounds R] - ISSUE-0013: an AROS endpoint with TLS,
 from the host, by Python's ssl (OpenSSL). Fails on silence by itself: the first step needs an
 answer, so it runs without the plaintext gate."""
-import json, os, socket, ssl, statistics, sys, time
+import json, os, socket, ssl, statistics, sys, threading, time
 import jsonschema
 ca = sys.argv[1]; IP, PORT = "192.168.166.2", 8765
 name = sys.argv[sys.argv.index("--name") + 1] if "--name" in sys.argv else IP
@@ -68,6 +68,32 @@ for ver, mx in (("1.3", None), ("1.2", ssl.TLSVersion.TLSv1_2)):
     times[ver] = t
     if t: print(f"     handshake TLS {ver} (ECDSA P-256), {len(t)} of {rounds} rounds: median {statistics.median(t):.3f} s, min {min(t):.3f}, max {max(t):.3f}")
 check("every handshake completed", all(len(t) == rounds for t in times.values()))
+# The computation of a handshake runs in the loop's task: how long does a request on a connection
+# already established wait while another connection is in its handshake?
+def ask(sock):
+    b = json.dumps({"jsonrpc": "2.0", "id": 1, "method": "server/discover", "params": {"_meta": {
+        "io.modelcontextprotocol/protocolVersion": "2026-07-28", "io.modelcontextprotocol/clientCapabilities": {},
+        "io.modelcontextprotocol/clientInfo": {"name": "x", "version": "1"}}}}).encode()
+    t0 = time.monotonic()
+    sock.sendall((f"POST /mcp HTTP/1.1\r\nHost: {IP}:{PORT}\r\nContent-Type: application/json\r\nAccept: application/json, text/event-stream\r\n"
+                  f"MCP-Protocol-Version: 2026-07-28\r\nMcp-Method: server/discover\r\nContent-Length: {len(b)}\r\nConnection: close\r\n\r\n").encode() + b)
+    out = b""
+    try:
+        while True:
+            x = sock.recv(65536)
+            if not x: break
+            out += x
+    except (ssl.SSLError, OSError): pass
+    return time.monotonic() - t0, out.startswith(b"HTTP/1.1 200")
+s1, _ = connect(ctx())
+print(f"     agreed (client side): {s1.version()} {s1.cipher()[0]}")
+alone, ok1 = ask(s1); s1.close()
+s2, _ = connect(ctx())
+th = threading.Thread(target=lambda: connect(ctx())[0].close()); th.start()
+time.sleep(1.0)
+during, ok2 = ask(s2); s2.close(); th.join()
+print(f"     a request on an established connection: alone {alone:.2f} s; during another's handshake {during:.2f} s")
+check("established connections are served during and after another's handshake", ok1 and ok2, (ok1, ok2))
 st, d, v, hs = post(ctx(), "server/discover")
 check("still answers at the end", st == 200, st)
 print(f"{fails} failures"); sys.exit(fails != 0)

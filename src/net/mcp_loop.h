@@ -24,16 +24,29 @@ extern const mcp_profile mcp_profile_default, mcp_profile_small;
  * knows nothing of how it is made. slot is the connection's index, 0 to conns - 1; every call is
  * made in the loop's own task (the owner of the sockets), never in a worker. */
 enum { MCP_T_DONE, MCP_T_AGAIN, MCP_T_FAIL };
+/* The bytes of one connection's socket, as the loop gives them: the transport needs nothing of
+ * plat (a transport may live in another library). Results as plat_send and plat_recv. */
+typedef struct {
+    long (*send)(void *ctx, const char *b, size_t n);
+    long (*recv)(void *ctx, char *b, size_t n);
+    void *ctx;
+} mcp_tio;
 typedef struct {
     void *ctx;
-    int (*open)(void *ctx, int slot, plat *p, int fd);          /* 0, or -1: refused (memory) */
+    int (*open)(void *ctx, int slot, const mcp_tio *io);         /* 0, or -1: refused (memory) */
     int (*handshake)(void *ctx, int slot);                       /* MCP_T_* */
     long (*recv)(void *ctx, int slot, char *b, size_t n);        /* bytes, 0 closed, PLAT_AGAIN, PLAT_ERROR */
     long (*send)(void *ctx, int slot, const char *b, size_t n);  /* the same */
     int (*wants_write)(void *ctx, int slot);                     /* the last AGAIN: 1 to write, 0 to read, -1 none */
+    /* Optional (NULL): after a handshake, what was agreed ("TLSv1.3", the suite's name). */
+    void (*agreed)(void *ctx, int slot, const char **version, const char **suite);
     size_t (*pending)(void *ctx, int slot);                      /* bytes already read and decoded */
     void (*shutdown)(void *ctx, int slot);                       /* says the end (close_notify), best effort */
     void (*close)(void *ctx, int slot);                          /* frees the slot; the socket is the loop's */
+    /* Optional: the loop's task begins and ends its use of the transport (the task its memory is
+     * charged to). attach returns 0, or -1: the loop does not start. */
+    int (*attach)(void *ctx);
+    void (*detach)(void *ctx);
 } mcp_transport;
 
 typedef struct {
@@ -43,8 +56,11 @@ typedef struct {
     long read_ms, run_ms, write_ms;
     int rate, burst;                /* requests per second sustained, and burst; 0: none */
     const mcp_transport *tls;       /* NULL: plain */
-    long handshake_ms;              /* with tls: time for the handshake; 0: read_ms. Its own,
-                                       since on m68k one takes seconds (ISSUE-0013) */
+    long handshake_ms;              /* with tls: time for the handshake, absolute from accept, never
+                                       renewed by progress; 0: read_ms (ISSUE-0013) */
+    int max_handshakes;             /* with tls: connections in their handshake at once; beyond,
+                                       a new one is closed (n_handshake_refused); 0: conns / 2, at
+                                       least 1. Bounds the CPU and memory handshakes take */
 } mcp_loop_config;
 
 typedef struct {
@@ -59,6 +75,7 @@ typedef struct {
 
 typedef struct {
     int fd, state, slot;
+    void *loop;                     /* for the transport's view of the socket */
     mcp_req *req;
     uint32_t deadline;
 } mcp_conn;
@@ -76,7 +93,9 @@ typedef struct {
     long tokens;                    /* rate limiter, thousandths */
     uint32_t tokens_at;
     unsigned long n_accepted, n_refused, n_done, n_cancelled, n_timeout, n_gone;
-    unsigned long n_handshakes, n_handshake_failed;
+    unsigned long n_handshakes, n_handshake_failed, n_handshake_refused;
+    unsigned long n_tls13, n_tls12;                 /* handshakes done, by version */
+    const char *tls_version, *tls_suite;            /* of the last one (static strings) */
 } mcp_loop;
 
 /* Bytes of the block, or 0 for an invalid profile. */

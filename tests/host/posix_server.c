@@ -150,7 +150,7 @@ int main(int argc, char **argv)
     mcp_profile prof = mcp_profile_default;
     void *mem;
     mcp_loop_config cfg = { 0x7F000001u, (uint16_t)port, { "/mcp", NULL, hosts, 0 }, 3000,
-                            argc > 2 ? atoi(argv[2]) : 30000, 3000, 2000, 2000, NULL, 0 };
+                            argc > 2 ? atoi(argv[2]) : 30000, 3000, 2000, 2000, NULL, 0, 0 };
     const char *err;
     pthread_t pt;
     int i;
@@ -201,7 +201,9 @@ int main(int argc, char **argv)
             loop->n_cancelled, loop->n_timeout, loop->n_refused, loop->n_gone);
 #ifdef MCP_TLS
     if (tls) {
-        fprintf(stderr, "tls handshakes=%lu failed=%lu peak=%lu in_use=%lu\n", loop->n_handshakes, loop->n_handshake_failed,
+        fprintf(stderr, "tls handshakes=%lu failed=%lu refused=%lu tls13=%lu tls12=%lu last=%s/%s peak=%lu in_use=%lu\n",
+                loop->n_handshakes, loop->n_handshake_failed, loop->n_handshake_refused, loop->n_tls13, loop->n_tls12,
+                loop->tls_version ? loop->tls_version : "-", loop->tls_suite ? loop->tls_suite : "-",
                 (unsigned long)mcp_tls_peak(tls), (unsigned long)mcp_tls_in_use(tls));
         mcp_tls_free(tls);
     }

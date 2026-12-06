@@ -86,6 +86,34 @@ except OSError: got = b""
 dt = time.monotonic() - t0
 s.close()
 check("a silent client is let go after the read time", got == b"" and 2.5 < dt < 5, f"{dt:.1f} s")
+# a client that trickles its handshake, one byte every 0.4 s: the deadline is absolute from the
+# accept, not renewed by progress
+hello = bytes.fromhex("16030100c8010000c40303") + os.urandom(32) + b"\x00" * 160
+s = socket.create_connection(("127.0.0.1", PORT), 5); t0 = time.monotonic(); gone = None
+try:
+    for b in hello:
+        s.sendall(bytes([b])); time.sleep(0.4)
+        s.settimeout(0.01)
+        try:
+            if s.recv(10) == b"": gone = time.monotonic() - t0; break
+        except socket.timeout: pass
+        except OSError: gone = time.monotonic() - t0; break
+except OSError: gone = time.monotonic() - t0
+s.close()
+check("a trickled handshake is dropped at the absolute deadline (3 s), progress or not", gone is not None and 2.5 < gone < 4.5,
+      f"{gone:.1f} s" if gone else "never")
+# at most conns / 2 = 4 handshakes at once: 4 silent connections hold them, a fifth is closed
+silent = [socket.create_connection(("127.0.0.1", PORT), 5) for i in range(4)]
+time.sleep(0.3)
+try:
+    x = ctx().wrap_socket(socket.create_connection(("127.0.0.1", PORT), 5), server_hostname="localhost"); x.close(); fifth = "done"
+except (ssl.SSLError, OSError) as e:
+    fifth = f"closed ({type(e).__name__})"
+check("a fifth handshake beyond the limit of 4 is closed", fifth.startswith("closed"), fifth)
+for x in silent: x.close()
+time.sleep(0.3)
+st, d, v = post(ctx(), "server/discover")
+check("once they went, handshakes are taken again", st == 200, st)
 # a handshake broken off half way, then a good one
 s = socket.create_connection(("127.0.0.1", PORT), 5)
 s.sendall(bytes.fromhex("16030100c8010000c40303") + os.urandom(40)); s.close()
@@ -137,6 +165,8 @@ so = subprocess.run(["openssl", "s_client", "-connect", f"127.0.0.1:{PORT}", "-s
 check("openssl s_client asking ALPN http/1.1: answered without it", "HTTP/1.1 200" in so.stdout, (so.stdout[:40], so.stderr[-120:]))
 rc, err = stop(p)
 check("stopped cleanly; handshakes counted", rc == 0 and "tls handshakes=" in err, err.strip().splitlines()[-1:])
+check("the version and suite agreed are recorded, and the refusals at the limit counted",
+      "last=TLSv1.3/TLS1-3-" in err and "refused=1 " in err, [l for l in err.splitlines() if l.startswith("tls h")])
 base = int(err.split("tls base=")[1].split()[0]); in_use = int(err.split("in_use=")[1].split()[0])
 check("every byte of the pool back after 90 handshakes, failed ones included", in_use == base, f"base {base}, at the end {in_use}")
 print("     " + " | ".join(l for l in err.splitlines() if l.startswith(("tls", "loop"))))
