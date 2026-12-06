@@ -1,5 +1,6 @@
 /* mcpcall IP PORT PATH METHOD [TOOL [ARGS-JSON]] - one MCP request; prints the
  * result. Exit 0 result, 5 error answer, 10 transport or protocol failure. */
+#include "mcp_build.h"
 #ifdef MCP_VIA_LIB
 #include "../lib/mcplib_priv.h"
 #include <proto/exec.h>
@@ -11,7 +12,7 @@
 #include <string.h>
 
 #ifdef __AROS__
-static const char version[] __attribute__((used)) = "\0$VER: mcpcall 0.1 (30.11.2026)";
+static const char version[] __attribute__((used)) = MCP_VER("mcpcall 0.1 (30.11.2026)");
 #endif
 
 /* MCP_ERA (ISSUE-0021): auto (default), modern or legacy; 0 for auto or unknown. */

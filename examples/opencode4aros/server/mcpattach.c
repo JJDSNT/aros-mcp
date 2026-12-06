@@ -20,6 +20,7 @@
  *   CMD: a file polled every 100 ms for test automation ("cancel N", "cancelsel", "drop", "quit"),
  *   doing exactly what the buttons do. SECONDS: quit after that long. */
 #define MCP_VIA_LIB
+#include "../../../src/app/mcp_build.h"
 #include "oca_front.h"
 #include "../../../src/lib/mcplib_priv.h"
 #include <devices/timer.h>
@@ -36,7 +37,7 @@
 #include <stdlib.h>
 #include <string.h>
 
-static const char version[] __attribute__((used)) = "\0$VER: mcpattach 0.2 (06.12.2026)";
+static const char version[] __attribute__((used)) = MCP_VER("mcpattach 0.2 (06.12.2026)");
 
 struct Library *McpLibBase;
 struct Library *MUIMasterBase;

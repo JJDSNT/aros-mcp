@@ -5,6 +5,23 @@
 #include "mcp_publish.h"
 #include "../net/plat.h"
 #include "../core/mcp_server.h"
+#ifdef MCP_NO_DNSSD
+/* Built without DNS-SD (an SDK without dnssd.library's headers): the endpoint runs and is never
+ * announced, as when dnssd.library is missing at run time. */
+#ifndef MCP_PUBLISH_IN_LIBRARY
+#include <stdio.h>
+#endif
+void mcp_publish_start(mcp_publish *p, struct plat *net)
+{
+    p->net = net;
+#ifndef MCP_PUBLISH_IN_LIBRARY
+    printf("dnssd: built without DNS-SD, not published\n");
+#endif
+}
+void mcp_publish_stop(mcp_publish *p) { p->registered = 0; }
+unsigned long mcp_publish_mask(const mcp_publish *p) { (void)p; return 0; }
+long mcp_publish_tick(void *p) { (void)p; return -1; }
+#else
 #include <dnssd/dnssd.h>
 #include <exec/ports.h>
 #include <proto/exec.h>
@@ -301,3 +318,4 @@ unsigned long mcp_publish_mask(const mcp_publish *p)
 {
     return p->msgport ? 1UL << ((struct MsgPort *)p->msgport)->mp_SigBit : 0;
 }
+#endif /* MCP_NO_DNSSD */

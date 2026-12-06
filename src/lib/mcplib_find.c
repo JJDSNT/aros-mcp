@@ -15,14 +15,20 @@
  * dnssd.library 2 (DNSSD_FindA()); if that is ever accepted upstream, this find may move onto it
  * and lose its own browsing. Nothing of it is used or copied here. */
 #include "mcplib_int.h"
-#include <dnssd/dnssd.h>
 #include <exec/memory.h>
 #include <exec/ports.h>
 #include <proto/exec.h>
 #include <proto/dos.h>
 #include <proto/utility.h>
+#ifdef MCP_NO_DNSSD
+/* Built without DNS-SD (an SDK without dnssd.library's headers): every run is MCPR_NODNSSD, as
+ * when the library is missing at run time. */
+typedef struct DNSSDOperation *DNSSDOperationRef;
+#else
+#include <dnssd/dnssd.h>
 #define __DNSSD_NOLIBBASE__
 #include <proto/dnssd.h>
+#endif
 #include <string.h>
 
 #define FIND_MAGIC 0x4d434644UL
@@ -68,6 +74,57 @@ mcp_find *find_create(struct McpBase *b, struct TagItem *tags)
     return f;
 }
 
+static void not_running(mcp_find *f)
+{
+    Forbid();
+    if (f->state == FS_RUNNING && f->base->b_running) f->base->b_running--;
+    if (f->state == FS_RUNNING) f->state = FS_IDLE;
+    f->runner = 0;
+    Permit();
+}
+
+/* The start of a run: its turn, the entries cleared, running. MCPR_OK or MCPR_BUSY. */
+static LONG begin(mcp_find *f)
+{
+    ObtainSemaphore(&f->sem);
+    if (f->state == FS_ABANDONED) f->state = FS_IDLE;
+    if (f->state != FS_IDLE) { ReleaseSemaphore(&f->sem); return MCPR_BUSY; }
+    f->turn++;
+    f->cancelled = f->cancel_turn == f->turn;
+    f->count = 0;
+    f->gen = 0;
+    memset(f->ops, 0, sizeof f->ops);
+    Forbid();
+    f->state = FS_RUNNING;
+    f->runner = GetETaskID(FindTask(NULL));
+    f->base->b_running++;
+    Permit();
+    ReleaseSemaphore(&f->sem);
+    return MCPR_OK;
+}
+
+static LONG end(mcp_find *f, LONG out)
+{
+    ObtainSemaphore(&f->sem);
+    if (f->cancelled && out == MCPR_OK) out = MCPR_CANCELLED;
+    f->outcome = (int)out;
+    not_running(f);
+    ReleaseSemaphore(&f->sem);
+    return out;
+}
+
+#ifdef MCP_NO_DNSSD
+LONG find_run(mcp_find *f, ULONG ms)
+{
+    LONG rc;
+    (void)ms;
+    if (!(f = valid(f))) return MCPR_BADARGS;
+    if ((rc = begin(f)) != MCPR_OK) return rc;
+    return end(f, f->cancelled ? MCPR_CANCELLED : MCPR_NODNSSD);
+}
+#endif
+
+#ifndef MCP_NO_DNSSD
 /* DNS names without regard to case (ASCII), RFC 6762 section 16. */
 static int nameeq(const char *a, const UBYTE *b, ULONG n)
 {
@@ -224,14 +281,6 @@ static LONG since(const struct DateStamp *a)
     return ((b.ds_Days - a->ds_Days) * 1440 + (b.ds_Minute - a->ds_Minute)) * 60000 + (b.ds_Tick - a->ds_Tick) * 20;
 }
 
-static void not_running(mcp_find *f)
-{
-    Forbid();
-    if (f->state == FS_RUNNING && f->base->b_running) f->base->b_running--;
-    if (f->state == FS_RUNNING) f->state = FS_IDLE;
-    f->runner = 0;
-    Permit();
-}
 
 LONG find_run(mcp_find *f, ULONG ms)
 {
@@ -247,20 +296,7 @@ LONG find_run(mcp_find *f, ULONG ms)
     struct DateStamp start;
     LONG left;
     if (!(f = valid(f))) return MCPR_BADARGS;
-    ObtainSemaphore(&f->sem);
-    if (f->state == FS_ABANDONED) f->state = FS_IDLE;
-    if (f->state != FS_IDLE) { ReleaseSemaphore(&f->sem); return MCPR_BUSY; }
-    f->turn++;
-    f->cancelled = f->cancel_turn == f->turn;
-    f->count = 0;
-    f->gen = 0;
-    memset(f->ops, 0, sizeof f->ops);
-    Forbid();
-    f->state = FS_RUNNING;
-    f->runner = GetETaskID(FindTask(NULL));
-    f->base->b_running++;
-    Permit();
-    ReleaseSemaphore(&f->sem);
+    if ((rc = begin(f)) != MCPR_OK) return rc;
 
     DateStamp(&start);
     if (f->cancelled) out = MCPR_CANCELLED;
@@ -323,13 +359,9 @@ LONG find_run(mcp_find *f, ULONG ms)
     if (s) DNSSD_CloseSession(s);
     if (port) { while (GetMsg(port)) ; DeleteMsgPort(port); }
     if (DNSSDBase) CloseLibrary(DNSSDBase);
-    ObtainSemaphore(&f->sem);
-    if (f->cancelled && out == MCPR_OK) out = MCPR_CANCELLED;
-    f->outcome = (int)out;
-    not_running(f);
-    ReleaseSemaphore(&f->sem);
-    return out;
+    return end(f, out);
 }
+#endif
 
 LONG find_cancel(mcp_find *f, const uint64_t *turn)
 {

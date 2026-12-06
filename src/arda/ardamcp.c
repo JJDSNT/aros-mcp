@@ -18,6 +18,7 @@
  *
  *   ardamcp EXPOSE/M [LISTEN a.b.c.d] [PORT n] [PUBLISH name] [ARDAPORT n] */
 #define MCP_VIA_LIB
+#include "../app/mcp_build.h"
 #include "../lib/mcplib_priv.h"
 #include "arda_client.h"
 #include <dos/dos.h>
@@ -28,7 +29,7 @@
 #include <string.h>
 
 struct Library *McpLibBase;
-static const char version[] __attribute__((used)) = "\0$VER: ardamcp 0.1 (5.12.2026)";
+static const char version[] __attribute__((used)) = MCP_VER("ardamcp 0.1 (5.12.2026)");
 
 /* What a tool may reveal: written into its description. */
 #define LOW   "Reveals: versions of the diagnostic agent only."

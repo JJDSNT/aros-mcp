@@ -3,6 +3,7 @@
  * cancellation benches) exist only with TEST, never in a production catalog.
  * Built with MCP_VIA_LIB, the same tools go through mcp.library (ISSUE-0012 L2): the
  * program links nothing of the core and owns no socket. */
+#include "mcp_build.h"
 #ifdef MCP_VIA_LIB
 #include "../lib/mcplib_priv.h"
 #else
@@ -17,7 +18,7 @@
 #include <stdlib.h>
 #include <string.h>
 
-static const char version[] __attribute__((used)) = "\0$VER: mcpserver 0.1 (30.11.2026)";
+static const char version[] __attribute__((used)) = MCP_VER("mcpserver 0.1 (30.11.2026)");
 
 /* Names only, from the dos list in memory: no device is touched. */
 static int list_volumes(void *u, const mcp_token *tok, const mcp_doc *a, int n, mcp_writer *w, const char **err)

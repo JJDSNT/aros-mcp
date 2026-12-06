@@ -1,0 +1,16 @@
+; A build without DNS-SD (tools/build-aros.sh with AROS_NODNSSD=1): the endpoint runs and answers,
+; PUBLISH announces nothing, a find says MCPR_NODNSSD (12) at once, and $VER carries the stamp.
+Copy C:mcp.library LIBS:
+Execute SYS:System/Network/AROSTCP/S/startnet
+Wait 8
+Echo >SYS:out/go "go"
+Version C:mcpserver FULL >SYS:out/version.log
+Version LIBS:mcp.library FULL >>SYS:out/version.log
+Run >SYS:out/server.log C:mcpserver EXPOSE list_volumes LISTEN 0.0.0.0 PUBLISH "AROS NoDNSSD" PLAIN
+Wait 3
+C:mcpcall >SYS:out/call.log 127.0.0.1 8765 /mcp tools/call list_volumes "{}"
+Echo >>SYS:out/call.log "rc $RC"
+C:findtest >SYS:out/find.log deadline 2000
+Status >ENV:pid COMMAND=C:mcpserver
+Break $pid C
+Wait 3

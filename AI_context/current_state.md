@@ -71,6 +71,13 @@ superseded in part):
   - two clients in one location;
   - a deterministic cancel between hand-off and arming.
 
+**Builds per SDK** ([note](research/2026-12-06-sdk-builds.md), from a downstream user's report):
+`tools/build-aros.sh` takes `AROS_NODNSSD=1` (no `dnssd.h`: nothing announced, finds give
+`MCPR_NODNSSD`) and `AROS_RTLIB` (instead of `-lgcc`). Every `$VER` is stamped with target, task
+layout (`tc_SpinLock`) and library-base convention, read from the SDK
+(`tools/aros-build-id.sh`). Checked on x86_64 and m68k, and hosted (`nodnssdbuild.script`, and
+`find.script` as regression). Open: what "token auth" means to them; a run on a `tc_SpinLock` SDK.
+
 Next: phase 2 (O6 to O10, ISSUE-0024, assessed, not started). It covers discovery through
 `McpFind`, one Zune list of engine-known and discovered servers, connect and manage, and the
 engine using remote tools through mcp.library, validated in both directions. It does not wait for

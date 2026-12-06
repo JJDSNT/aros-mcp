@@ -9,6 +9,7 @@
  * that nobody signals it. Operations that are not quiescent are never recovered: a lent call of a
  * provider that died stays quarantined until the endpoint's owner proves it. A refused expunge
  * leaves LIBF_DELEXP set and the last close finishes it. */
+#include "../app/mcp_build.h"
 #include <exec/types.h>
 #include <exec/resident.h>
 #include <exec/libraries.h>
@@ -28,7 +29,7 @@ struct DosLibrary *DOSBase;
 struct Library *UtilityBase;
 
 static const char libname[] = LIBNAME;
-static const char libid[] = "mcp.library 0.6 (5.12.2026) internal, unstable\r\n";
+static const char libid[] = "mcp.library 0.6 (5.12.2026) internal, unstable [" MCP_BUILD "]\r\n";
 
 void lib_hook_install(struct McpBase *b);
 void lib_hook_remove(struct McpBase *b);

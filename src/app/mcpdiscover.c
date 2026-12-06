@@ -2,6 +2,7 @@
  * _mcp._sub._agents._tcp. Discovery is not trust: nothing is contacted.
  * Built with MCP_VIA_LIB, the discovery is mcp.library's (ISSUE-0014): the same lines, given at
  * the end of the time instead of as they come. */
+#include "mcp_build.h"
 #ifdef MCP_VIA_LIB
 #include "../lib/mcplib_priv.h"
 #include <dnssd/dnssd.h>
@@ -49,7 +50,7 @@ int main(int argc, char **argv)
 #include <stdlib.h>
 #include <string.h>
 
-static const char version[] __attribute__((used)) = "\0$VER: mcpdiscover 0.1 (30.11.2026)";
+static const char version[] __attribute__((used)) = MCP_VER("mcpdiscover 0.1 (30.11.2026)");
 struct Library *DNSSDBase;
 
 #define MAX_OPS 16

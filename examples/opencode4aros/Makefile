@@ -70,7 +70,10 @@ check: host
 
 # ---- AROS x86_64
 ACC     = $(AROS_CC) --sysroot=$(AROS_SDK) -I$(AROS_SDK)/include -L$(AROS_SDK)/lib -std=gnu99 -O2 -Wall \
-          -Wno-pointer-sign -Wno-volatile-register-var -fno-common -D_XOPEN_SOURCE=600 -D__BSD_VISIBLE=1
+          -Wno-pointer-sign -Wno-volatile-register-var -fno-common -D_XOPEN_SOURCE=600 -D__BSD_VISIBLE=1 \
+          -DMCP_BUILD=\"$(AROS_BUILD_ID)\"
+# The stamp in mcpattach's $VER: what SDK it was built for (see tools/aros-build-id.sh).
+AROS_BUILD_ID ?= $(shell sh $(ROOT)/tools/aros-build-id.sh "$(AROS_CC)" "$(AROS_SDK)" 2>/dev/null)
 AINC    = -I$(PORT)/ocore/include -I$(CURLA)/include
 # oc_aros_tls.c (the port's): SocketBase for OpenSSL and the pthread keys contrib curl needs, without
 # libpthread, as the port links it.

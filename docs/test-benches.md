@@ -12,6 +12,37 @@ compiler, SDK); see `AI_context/research/` for the runs themselves.
   (not `pgrep -f` with a pattern that is also in your own command line: it finds itself).
 - Times are measured with nothing else running (no build, no other emulator).
 
+## Building for a given AROS system
+
+An AROS binary runs only on a system built from a matching SDK. Two differences break at run
+time, not at link time (reported by a downstream user, 2026-12-06):
+
+- **Task layout.** Some trees end `struct Task` with `tc_SpinLock` (the SMP kernel after upstream
+  21200a1a87 has none; some ABI v1 images have it). It moves every `struct Process` field, and a
+  program built for the other layout crashes in its C startup reading `pr_CLI`.
+- **Library base on x86_64.** Older headers pass it in r12, current ones as the last C argument.
+
+Our sources read only `tc_UserData` (before the spin lock, at the same offset in both layouts)
+and no `pr_*` field. The startup code is the SDK's, so **build once per SDK**:
+
+- `tools/build-aros.sh OUT` with `AROS_CC` and `AROS_SDK`, and optionally:
+  - `AROS_RTLIB`: the compiler runtime instead of `-lgcc`, e.g. the path of
+    `libclang_rt.builtins` with clang;
+  - `AROS_NODNSSD=1` for an SDK without `dnssd/dnssd.h`: nothing is announced, `McpFindRun` gives
+    `MCPR_NODNSSD`, and `mcpdiscover` and `pubtest` are not built;
+  - `AROS_CFLAGS`, `AROS_BUILD_ID`.
+- Every `$VER` (and `mcp.library`'s id string) carries a stamp, by default from
+  `tools/aros-build-id.sh`: target, task layout and library-base convention, read from the SDK,
+  e.g. `[x86_64-aros/task-nospinlock/base-last]`. `Version C:mcpserver FULL` shows it.
+  `make -C examples/opencode4aros aros` stamps `mcpattach` the same way.
+- **`objdump -d BIN | grep -c 'mov %rax,%r12'` is not a convention check for gcc builds.** gcc
+  keeps a library call's result in r12, which is callee-saved. Our gcc 10.5 binaries built against
+  a base-last SDK give 10 (`mcp.library`), 11 (`mcpserver`) and thousands (`mcpattach`). The stamp
+  is read from the SDK's own `cpu.h` instead.
+- `tests/aros/nodnssdbuild.script`: a no-DNS-SD build on hosted AROS.
+
+Not tested here: a native SMP machine, or an SDK with `tc_SpinLock`.
+
 ## Hosted x86_64 (`tests/aros/run_hosted.py`)
 
 - A throwaway copy of the image, booted in a private user and network namespace
