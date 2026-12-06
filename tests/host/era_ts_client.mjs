@@ -18,8 +18,10 @@ try {
   out.call = { isError: r.isError ?? false, text: r.content?.[0]?.text ?? null, structured: r.structuredContent ?? null };
   const bad = await client.callTool({ name: "list_volumes", arguments: { x: 1 } });
   out.bad = bad.isError ?? false;
-  const d = await client.callTool({ name: "p_echo", arguments: { k: 1 } });   // answered later by a provider
-  out.deferred = d.structuredContent ?? null;
+  if (out.tools.includes("p_echo")) {            // our host fixture: answered later by a provider
+    const d = await client.callTool({ name: "p_echo", arguments: { k: 1 } });
+    out.deferred = d.structuredContent ?? null;
+  }
   await client.close();
   out.ok = true;
 } catch (e) {

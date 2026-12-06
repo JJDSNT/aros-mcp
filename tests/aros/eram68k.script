@@ -1,0 +1,37 @@
+; ISSUE-0021 D3 on m68k: dual-era in plaintext through mcp.library (TLS refuses on this image: no
+; entropy). A dual endpoint (8765) and a modern-only one (8766); AROS calls AROS in each mode
+; (eracall), then the host's Python and TypeScript SDK clients call AROS. erae2e_host.py with
+; ERA_PLAIN_ONLY=1 checks.
+Copy C:mcp.library LIBS:
+Execute SYS:System/Network/AROSTCP/S/startnet
+Wait 12
+Run >SYS:out/dual.log C:mcpserver EXPOSE list_volumes LISTEN 0.0.0.0 PORT 8765 HOST 192.168.166.2 RUNMS 900000
+Run >SYS:out/modern.log C:mcpserver EXPOSE list_volumes LISTEN 0.0.0.0 PORT 8766 HOST 192.168.166.2 RUNMS 900000 NOLEGACY
+Wait 8
+C:eracall >SYS:out/d-auto.log 127.0.0.1 8765 auto
+C:eracall >SYS:out/d-modern.log 127.0.0.1 8765 modern
+C:eracall >SYS:out/d-legacy.log 127.0.0.1 8765 legacy
+C:eracall >SYS:out/m-auto.log 127.0.0.1 8766 auto
+C:eracall >SYS:out/m-modern.log 127.0.0.1 8766 modern
+C:eracall >SYS:out/m-legacy.log 127.0.0.1 8766 legacy
+Set MCP_ERA legacy
+Set MCP_SHOWERA 1
+C:mcpcall >SYS:out/mcpcall-legacy.log 127.0.0.1 8765 /mcp tools/call list_volumes "{}"
+Set MCP_ERA auto
+C:mcpcall >SYS:out/mcpcall-auto.log 127.0.0.1 8766 /mcp tools/call list_volumes "{}"
+Unset MCP_ERA
+Echo >SYS:out/aros-done x
+Lab wait
+If EXISTS SYS:out/host-done
+  Skip done
+EndIf
+Wait 1
+Skip wait BACK
+Lab done
+Status >ENV:pid COMMAND=C:mcpserver
+Break $pid C
+Wait 4
+Status >ENV:pid COMMAND=C:mcpserver
+Break $pid C
+Wait 6
+Echo >SYS:out/all-done x

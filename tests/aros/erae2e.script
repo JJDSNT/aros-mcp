@@ -1,0 +1,52 @@
+; ISSUE-0021 D3: dual-era on hosted AROS, both roles through mcp.library. Four endpoints: dual
+; (8765) and modern-only (8766) in plaintext, dual (8767) and modern-only (8768) over TLS. AROS
+; calls AROS in each mode (eracall: one call kept across runs); then the host's clients (Python
+; SDK, TypeScript SDK, Claude Code's own MCP client) call the plaintext endpoints at 192.168.166.2
+; while AROS waits. erae2e_host.py checks everything.
+Copy C:mcp.library LIBS:
+Copy C:mcptls.bin LIBS:mcptls.library
+Execute SYS:System/Network/AROSTCP/S/startnet
+Wait 12
+Run >SYS:out/dual.log C:mcpserver EXPOSE list_volumes LISTEN 0.0.0.0 PORT 8765 HOST 192.168.166.2 RUNMS 600000
+Run >SYS:out/modern.log C:mcpserver EXPOSE list_volumes LISTEN 0.0.0.0 PORT 8766 HOST 192.168.166.2 RUNMS 600000 NOLEGACY
+Run >SYS:out/dualtls.log C:mcpserver EXPOSE list_volumes LISTEN 0.0.0.0 PORT 8767 HOST 192.168.166.2 RUNMS 600000 TLSCERT C:ec.crt TLSKEY C:ec.key
+Run >SYS:out/moderntls.log C:mcpserver EXPOSE list_volumes LISTEN 0.0.0.0 PORT 8768 HOST 192.168.166.2 RUNMS 600000 NOLEGACY TLSCERT C:ec.crt TLSKEY C:ec.key
+Wait 8
+C:eracall >SYS:out/d-auto.log 127.0.0.1 8765 auto
+C:eracall >SYS:out/d-modern.log 127.0.0.1 8765 modern
+C:eracall >SYS:out/d-legacy.log 127.0.0.1 8765 legacy
+C:eracall >SYS:out/m-auto.log 127.0.0.1 8766 auto
+C:eracall >SYS:out/m-modern.log 127.0.0.1 8766 modern
+C:eracall >SYS:out/m-legacy.log 127.0.0.1 8766 legacy
+C:eracall >SYS:out/dt-auto.log 127.0.0.1 8767 auto C:ec.crt arosbox.local
+C:eracall >SYS:out/dt-modern.log 127.0.0.1 8767 modern C:ec.crt arosbox.local
+C:eracall >SYS:out/dt-legacy.log 127.0.0.1 8767 legacy C:ec.crt arosbox.local
+C:eracall >SYS:out/mt-auto.log 127.0.0.1 8768 auto C:ec.crt arosbox.local
+C:eracall >SYS:out/mt-legacy.log 127.0.0.1 8768 legacy C:ec.crt arosbox.local
+Set MCP_ERA legacy
+Set MCP_SHOWERA 1
+C:mcpcall >SYS:out/mcpcall-legacy.log 127.0.0.1 8765 /mcp tools/call list_volumes "{}"
+Set MCP_ERA auto
+C:mcpcall >SYS:out/mcpcall-auto.log 127.0.0.1 8766 /mcp tools/call list_volumes "{}"
+Unset MCP_ERA
+Echo >SYS:out/aros-done x
+Lab wait
+If EXISTS SYS:out/host-done
+  Skip done
+EndIf
+Wait 1
+Skip wait BACK
+Lab done
+Status >ENV:pid COMMAND=C:mcpserver
+Break $pid C
+Wait 4
+Status >ENV:pid COMMAND=C:mcpserver
+Break $pid C
+Wait 4
+Status >ENV:pid COMMAND=C:mcpserver
+Break $pid C
+Wait 4
+Status >ENV:pid COMMAND=C:mcpserver
+Break $pid C
+Wait 6
+Echo >SYS:out/all-done x

@@ -1,0 +1,17 @@
+; ISSUE-0021 D3: does free memory keep falling over many runs in one era? Legacy and auto calls
+; against a dual endpoint, 60 runs each, free memory every 5 (eracall ROUNDS=).
+Copy C:mcp.library LIBS:
+Execute SYS:System/Network/AROSTCP/S/startnet
+Wait 12
+Run >SYS:out/dual.log C:mcpserver EXPOSE list_volumes LISTEN 0.0.0.0 PORT 8765 HOST 192.168.166.2 RUNMS 900000
+Wait 8
+C:eracall >SYS:out/legacy1.log 127.0.0.1 8765 legacy ROUNDS=60
+C:eracall >SYS:out/auto1.log 127.0.0.1 8765 auto ROUNDS=60
+C:eracall >SYS:out/legacy2.log 127.0.0.1 8765 legacy ROUNDS=60
+C:eracall >SYS:out/modern1.log 127.0.0.1 8765 modern ROUNDS=60
+Status >ENV:pid COMMAND=C:mcpserver
+Break $pid C
+Wait 6
+Avail >SYS:out/avail0.log
+Wait 120
+Avail >SYS:out/avail.log

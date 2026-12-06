@@ -155,3 +155,15 @@ with `-j1`.
   each mode over TLS against `posix_server_tls`, dual and modern-only.
 - `mcpcall`: `MCP_ERA=auto|modern|legacy`, `MCP_SHOWERA=1` prints the era and the probe and
   handshake counts.
+- Hosted AROS (D3): `erae2e.script` + `erae2e_host.py` (run with `build/era-venv/bin/python`,
+  `AROS_HOST_TAP=1 ... run_hosted.py build/h-erae2e tests/aros/erae2e.script BIN --no-gate
+  --trigger aros-done -- build/era-venv/bin/python tests/aros/erae2e_host.py`). BIN holds
+  mcp.library, `mcpserver`, `mcpcall` and `eracall` through the library, `mcptls.bin`, `ec.crt`,
+  `ec.key`. Four endpoints (dual and modern-only, plain and TLS); AROS calls AROS in each mode;
+  then the SDK clients and **Claude Code** (`claude -p` with a throwaway `--mcp-config` and
+  `--strict-mcp-config`, so the user's MCP configuration is untouched) call the AROS endpoints.
+  The host tap is needed for Claude Code's Internet access. Claude Code keeps a needs-auth cache
+  by server name (`~/.claude/mcp-needs-auth-cache.json`); the checks do not depend on its
+  start-up status.
+- m68k (D3): `eram68k.script` with `ERA_PLAIN_ONLY=1` (no TLS: no entropy; no Claude Code: the
+  private namespace has no Internet), through `run_amiga.py` and the same host script.
