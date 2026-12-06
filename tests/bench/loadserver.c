@@ -50,7 +50,7 @@ static int fx_sleep(void *u, const mcp_token *tok, const mcp_doc *a, int n, mcp_
 static mcp_node sn[32];
 static mcp_tool t_sleep = { "sleep", NULL, "Waits", "{\"type\":\"object\"}", sn, 32, 1, 1, fx_sleep, NULL, { 0, 0, 0 }, 0 };
 static mcp_tool *table[4];
-static mcp_server srv = { "load", "0", NULL, table, 4, 0, NULL, 0, NULL };
+static mcp_server srv = { "load", "0", NULL, table, 4, 0, NULL, 0, NULL, 0 };
 static int by_index(void *c, const mcp_session *s, const void *e) { (void)c; (void)e; return s == sessions[0]; }
 static void ready(void *v)
 {

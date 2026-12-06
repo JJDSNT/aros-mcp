@@ -7,7 +7,7 @@ CORE = $(wildcard src/core/*.c)
 DEPS = $(CORE) $(wildcard src/core/*.h) tests/host/fixture.h
 B = build
 
-.PHONY: check-noalloc check-plain all test test-tls fuzz size-m68k clean
+.PHONY: test-era check-noalloc check-plain all test test-tls fuzz size-m68k clean
 NET = src/net/mcp_loop.c src/net/plat_posix.c
 all: $(B)/mcpcall $(B)/test_client $(B)/test_core $(B)/test_pool $(B)/test_prov $(B)/test_ledger $(B)/test_park $(B)/test_parity $(B)/test_start $(B)/test_clock $(B)/two_loops $(B)/two_loops_tsan $(B)/fuzz $(B)/json_cli $(B)/posix_server $(B)/posix_server_tsan
 
@@ -62,6 +62,17 @@ test-tls: $(B)/posix_server_tls $(B)/tls_multi $(B)/tls_multi_tsan $(B)/tls_clie
 	TLS_MULTI_MIN=8 TSAN_OPTIONS=halt_on_error=1 setarch $$(uname -m) -R python3 tests/host/tls_multi_check.py $(B)/tls_multi_tsan $(B)/tlskeys-host
 	python3 tests/host/tls_client_check.py $(B)/tls_client $(B)/posix_server_tls $(B)/tlskeys-host
 	TSAN_OPTIONS=halt_on_error=1 setarch $$(uname -m) -R python3 tests/host/tls_client_check.py $(B)/tls_client_tsan $(B)/posix_server_tls $(B)/tlskeys-host
+
+# ISSUE-0021: dual-era against reference SDKs, test-only and opt-in (needs network the first time):
+# Python mcp 2.3.0 (dual-era) in build/era-venv, the TypeScript SDK (legacy) in build/era-node.
+ERAPY = $(B)/era-venv/bin/python
+$(ERAPY):
+	uv venv -q $(B)/era-venv && uv pip install -q --python $(ERAPY) "mcp==2.3.0" "mcp-types==2.3.0"
+$(B)/era-node/node_modules:
+	mkdir -p $(B)/era-node && cd $(B)/era-node && npm init -y >/dev/null && \
+	  npm install --silent @modelcontextprotocol/sdk@1.32.2 @modelcontextprotocol/server-everything@2026.8.31
+test-era: $(B)/posix_server $(ERAPY) $(B)/era-node/node_modules
+	$(ERAPY) tests/host/era_check.py $(B)/posix_server
 
 $(B)/posix_server_tsan: tests/host/posix_server.c $(DEPS) $(NET) $(wildcard src/net/*.h)
 	$(CC) $(WARN) -g -O1 -fsanitize=thread -o $@ $< $(CORE) $(NET) -lpthread

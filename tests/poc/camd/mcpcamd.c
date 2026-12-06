@@ -53,7 +53,7 @@ static mcp_tool tool = { "list_midi_clusters", "MIDI clusters",
     "{\"type\":\"object\",\"properties\":{\"offset\":{\"type\":\"integer\",\"minimum\":0,\"maximum\":100000},"
     "\"limit\":{\"type\":\"integer\",\"minimum\":1,\"maximum\":48}},\"additionalProperties\":false}", sn, 48, 1, 1, list_clusters, NULL, { 0, 0, 0 } };
 static mcp_tool *table[1];
-static mcp_server server = { "aros-mcp-camd", "0.1", NULL, table, 1, 0, NULL, 0, NULL };
+static mcp_server server = { "aros-mcp-camd", "0.1", NULL, table, 1, 0, NULL, 0, NULL, 0 };
 
 int main(int argc, char **argv)
 {

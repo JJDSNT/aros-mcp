@@ -242,6 +242,7 @@ mcp_ep *ep_create(struct McpBase *b, struct TagItem *tags)
     e->server.name = (const char *)GetTagData(MCPA_Name, (IPTR)"aros-mcp", tags);
     e->server.version = (const char *)GetTagData(MCPA_Version, (IPTR)"0.1", tags);
     e->server.instructions = (const char *)GetTagData(MCPA_Instructions, 0, tags);
+    e->server.no_legacy = !GetTagData(MCPA_Legacy, TRUE, tags);
     e->server.tools = e->table;
     e->server.tool_cap = max_tools;
 

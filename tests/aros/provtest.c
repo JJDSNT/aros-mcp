@@ -149,7 +149,7 @@ static int hello(void *u, const mcp_token *t, const mcp_doc *a, int n, mcp_write
 }
 static mcp_tool plain = { "hello", NULL, "Says hello", "{\"type\":\"object\"}", on, 16, 1, 1, hello, NULL, { 0, 0, 0 } };
 static mcp_tool *table[1];
-static mcp_server srv = { "provtest", "0", NULL, table, 1, 0, NULL, 0, NULL };
+static mcp_server srv = { "provtest", "0", NULL, table, 1, 0, NULL, 0, NULL, 0 };
 
 static int round_(void)
 {

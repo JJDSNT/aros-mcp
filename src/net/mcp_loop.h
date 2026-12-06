@@ -70,6 +70,7 @@ typedef struct {
     int status;
     uint32_t deadline;              /* as the connection's while it runs */
     mcp_span id;                    /* under the pool's lock; p NULL until known */
+    int legacy;                     /* the request's era, told with it (ISSUE-0021) */
     mcp_http_req q;
 } mcp_job;
 

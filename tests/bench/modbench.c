@@ -15,7 +15,7 @@ static unsigned long long us(void) { struct timeval t; GetSysTime(&t); return (u
 static int text(mcp_writer *w, const char *s) { mcp_w_cstr(w, s); return 0; }
 static mcp_node nodes[128];
 static mcp_tool *table[1];
-static mcp_server srv = { "b", "0", NULL, table, 1, 0, nodes, 128, NULL };
+static mcp_server srv = { "b", "0", NULL, table, 1, 0, nodes, 128, NULL, 0 };
 #define BODY "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"tools/call\",\"params\":{\"_meta\":{\"io.modelcontextprotocol/protocolVersion\":\"2026-07-28\",\"io.modelcontextprotocol/clientCapabilities\":{}},\"name\":\"m_hello\",\"arguments\":{\"a\":1}}}"
 int main(int argc, char **argv)
 {

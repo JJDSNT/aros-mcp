@@ -1,10 +1,15 @@
-/* Stateless MCP 2026-07-28 request dispatch. Internal prototype, not an ABI.
- * Synchronous and single-threaded; lifecycle and cancellation are M0b. */
+/* Stateless MCP request dispatch, dual-era (ISSUE-0021): 2026-07-28 (modern, per-request _meta)
+ * and 2025-11-25 (legacy, initialize). One dispatcher: the era is decided per request and only the
+ * few places that differ branch on it. The legacy era stays stateless too: no session is minted,
+ * so a legacy request is served on its own, without proof of a prior initialize.
+ * Internal prototype, not an ABI. Synchronous and single-threaded; lifecycle and cancellation
+ * are M0b. */
 #ifndef MCP_SERVER_H
 #define MCP_SERVER_H
 #include "mcp_json.h"
 
 #define MCP_PROTOCOL_VERSION "2026-07-28"
+#define MCP_LEGACY_VERSION "2025-11-25"     /* the handshake revision served, unless no_legacy */
 #define MCP_MAX_ID 256
 #define MCP_MIN_OUT 1024
 
@@ -18,6 +23,7 @@ enum {
 typedef struct {
     int (*cancelled)(void *ctx);
     void (*id)(void *ctx, mcp_span id);         /* optional: told the request's id */
+    void (*era)(void *ctx, int legacy);         /* optional: told when the request is legacy */
     int (*enter)(void *ctx);                    /* optional: 0, no turn for a plain tool now */
     void *ctx;
     void *req;                                  /* for deferral, opaque here */
@@ -56,7 +62,7 @@ typedef struct {
     void (*drop)(void *ctx, void *hold);
     /* 1: deferred, the caller must not touch the request again */
     int (*defer)(void *ctx, void *hold, const mcp_tool *t, mcp_span args, const mcp_token *tok);
-    int (*complete)(struct mcp_server *s, void *req, mcp_span id, char *out, size_t cap, size_t *out_len);
+    int (*complete)(struct mcp_server *s, void *req, mcp_span id, int legacy, char *out, size_t cap, size_t *out_len);
     void *ctx;
 } mcp_dir;
 
@@ -69,6 +75,7 @@ typedef struct mcp_server {
     mcp_node *nodes;                            /* request scratch */
     int node_cap;
     const mcp_dir *dir;                         /* optional */
+    int no_legacy;                              /* 1: modern only (initialize refused, as before) */
 } mcp_server;
 
 /* NULL on success, else a static reason. */
@@ -82,8 +89,8 @@ void mcp_server_list_tool(mcp_writer *w, const mcp_tool *t);
 typedef struct { mcp_span version, method, name; } mcp_meta;
 
 /* Answers a deferred tools/call: answer is one JSON value, or UTF-8 text when
- * is_error. id as told through the token. */
-int mcp_server_complete(mcp_server *s, mcp_span id, mcp_span answer, int is_error,
+ * is_error. id and era as told through the token. */
+int mcp_server_complete(mcp_server *s, mcp_span id, int legacy, mcp_span answer, int is_error,
                         char *out, size_t cap, size_t *out_len);
 
 /* A request that ended without its tool's result: JSON-RPC error whose data says

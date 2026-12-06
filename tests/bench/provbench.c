@@ -37,7 +37,7 @@ static mcp_node sn[16];
 static mcp_tool tool = { "hello", NULL, "x", "{\"type\":\"object\"}", sn, 16, 1, 1, hello, NULL, { 0, 0, 0 }, 0 };
 static mcp_tool *table[1];
 static mcp_node nodes[2][128];
-static mcp_server srv = { "b", "0", NULL, table, 1, 0, nodes[0], 128, NULL };
+static mcp_server srv = { "b", "0", NULL, table, 1, 0, nodes[0], 128, NULL, 0 };
 static mcp_server wsrv;
 static mcp_pool pool;
 static plat net;

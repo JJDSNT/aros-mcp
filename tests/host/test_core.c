@@ -183,6 +183,7 @@ static int has(const char *s)
 }
 
 #define EXPECT(s, c) CHECK(st == (s) && code == (c))
+#define DUAL (!fx.no_legacy)
 
 static void t_envelope(void)
 {
@@ -195,7 +196,9 @@ static void t_envelope(void)
     sendn("{\"jsonrpc\":\"2.0\",\"id\":[],\"method\":\"tools/list\"}"); EXPECT(400, -32600);
     sendn("{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":{}}"); EXPECT(400, -32600);
     sendn("{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"tools/list\",\"params\":[]}"); EXPECT(400, -32602);
-    sendn("{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"tools/list\"}"); EXPECT(400, -32602); CHECK(has("\"id\":1"));
+    sendn("{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"tools/list\"}");
+    if (DUAL) { EXPECT(200, 0); CHECK(has("list_volumes") && !has("resultType")); }   /* legacy now */
+    else { EXPECT(400, -32602); CHECK(has("\"id\":1")); }
     sendn("{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"tools/list\",\"params\":{\"_meta\":{\"io.modelcontextprotocol/protocolVersion\":\"2026-07-28\"}}}");
     EXPECT(400, -32602);
     sendn("{\"jsonrpc\":\"2.0\",\"method\":\"notifications/cancelled\",\"params\":{\"requestId\":1}}");
@@ -206,9 +209,12 @@ static void t_envelope(void)
     sendn("{\"jsonrpc\":\"2.0\",\"id\":\"a\\\"\\u00e9\",\"method\":\"tools/list\",\"params\":{" META "}}");
     EXPECT(200, 0); CHECK(has("\"id\":\"a\\\"\\u00e9\""));
     sendn("{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"tools/list\",\"params\":{\"_meta\":{\"io.modelcontextprotocol/protocolVersion\":\"1900-01-01\"}}}");
-    EXPECT(400, -32022); CHECK(has("\"supported\":[\"2026-07-28\"],\"requested\":\"1900-01-01\""));
+    EXPECT(400, -32022);
+    CHECK(has(DUAL ? "\"supported\":[\"2026-07-28\",\"2025-11-25\"],\"requested\":\"1900-01-01\""
+                   : "\"supported\":[\"2026-07-28\"],\"requested\":\"1900-01-01\""));
     sendn("{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"initialize\",\"params\":{\"protocolVersion\":\"2025-11-25\"}}");
-    CHECK(st == 400 && has("2026-07-28"));
+    if (DUAL) { EXPECT(200, 0); CHECK(has("\"protocolVersion\":\"2025-11-25\"")); }
+    else CHECK(st == 400 && has("2026-07-28"));
     sendn(REQ("subscriptions/listen", "")); EXPECT(404, -32601);
     sendn(REQ("nope", "")); EXPECT(404, -32601);
 }
@@ -216,7 +222,8 @@ static void t_envelope(void)
 static void t_methods(void)
 {
     sendn(REQ("server/discover", "")); EXPECT(200, 0);
-    CHECK(has("\"supportedVersions\":[\"2026-07-28\"]") && has("\"resultType\":\"complete\"") && has("\"ttlMs\":0"));
+    CHECK(has(DUAL ? "\"supportedVersions\":[\"2026-07-28\",\"2025-11-25\"]" : "\"supportedVersions\":[\"2026-07-28\"]") &&
+          has("\"resultType\":\"complete\"") && has("\"ttlMs\":0"));
     CHECK(has("\"cacheScope\":\"private\"") && has("\"tools\":{}") && has("serverInfo"));
     sendn(REQ("tools/list", "")); EXPECT(200, 0); CHECK(has("\"name\":\"list_volumes\"") && has("\"ttlMs\":0"));
     sendn(REQ("tools/list", ",\"cursor\":\"x\"")); EXPECT(200, -32602);
@@ -280,7 +287,8 @@ static void t_headers(void)
     /* data after padding; a lax decoder would read "a`" */
     send_h(CALL("a`", "{}"), V, "tools/call", "=?base64?YW=x?="); EXPECT(400, -32020);
     send_h("{\"jsonrpc\":\"2.0\",\"id\":0,\"method\":\"initialize\",\"params\":{}}", NULL, NULL, NULL);
-    CHECK(st == 400 && has("2026-07-28"));
+    if (DUAL) EXPECT(200, -32602);              /* legacy: protocolVersion is required */
+    else CHECK(st == 400 && has("2026-07-28"));
 }
 
 static const char *hosts[] = { "127.0.0.1:8080", "localhost:8080", NULL };
@@ -388,10 +396,122 @@ static void t_budgets(void)
     }
 }
 
+/* ---- ISSUE-0021: the legacy era ---- */
+#define LREQ(m, p) "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"" m "\",\"params\":{" p "}}"
+#define LCALL(n, a) LREQ("tools/call", "\"name\":\"" n "\",\"arguments\":" a)
+
+static void t_legacy(void)
+{
+    mcp_span id = sp("1");
+    fx.no_legacy = 0;
+    sendn(LREQ("initialize", "\"protocolVersion\":\"2025-11-25\",\"capabilities\":{},\"clientInfo\":{\"name\":\"c\",\"version\":\"1\"}"));
+    EXPECT(200, 0);
+    CHECK(has("\"protocolVersion\":\"2025-11-25\"") && has("\"capabilities\":{\"tools\":{}}"));
+    CHECK(has("\"serverInfo\":{\"name\":\"fixture\",\"version\":\"0.0\"}") && has("\"instructions\":\"Test server.\""));
+    CHECK(!has("resultType") && !has("io.modelcontextprotocol"));
+    sendn(LREQ("initialize", "\"protocolVersion\":\"2025-06-18\""));      /* an older one: ours is the answer */
+    EXPECT(200, 0); CHECK(has("\"protocolVersion\":\"2025-11-25\""));
+    sendn(LREQ("initialize", "\"protocolVersion\":5")); EXPECT(200, -32602);
+    sendn("{\"jsonrpc\":\"2.0\",\"method\":\"notifications/initialized\"}"); CHECK(st == 202 && out_len == 0);
+    sendn(LREQ("ping", "")); EXPECT(200, 0); CHECK(out_len == 36 && !memcmp(out, "{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":{}}", 36));
+    sendn(REQ("ping", "")); EXPECT(404, -32601);                          /* removed in the modern era */
+    sendn(LREQ("tools/list", "")); EXPECT(200, 0);
+    CHECK(has("\"name\":\"list_volumes\"") && !has("resultType") && !has("ttlMs") && !has("cacheScope") && !has("serverInfo"));
+    CHECK(out_len > 30 && !memcmp(out, "{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":{\"tools\":[", 30));
+    sendn(LREQ("tools/list", "\"cursor\":\"x\"")); EXPECT(200, -32602);
+    sendn(LCALL("list_volumes", "{}")); EXPECT(200, 0); CHECK(isErr == 0 && !has("resultType"));
+    CHECK(has("\"result\":{\"structuredContent\":{\"volumes\":[\"Caf\xc3\xa9\",\"Work\"]}") && has("\"content\":[{\"type\":\"text\""));
+    sendn(LCALL("test_simple_text", "{}")); EXPECT(200, 0);
+    CHECK(has("\"result\":{\"content\":[{\"type\":\"text\",\"text\":\"This is a simple text response for testing.\"}],\"isError\":false}"));
+    fx_calls = 0;
+    sendn(LCALL("echo", "{\"n\":11}")); CHECK(st == 200 && isErr == 1 && fx_calls == 0);
+    sendn(LCALL("nope", "{}")); EXPECT(200, -32602);
+    sendn(LCALL("fail", "{}")); CHECK(st == 200 && isErr == 1 && !has("resultType"));
+    sendn(LCALL("bad", "{}")); EXPECT(200, -32603);                       /* a legacy error goes in a 200 */
+    sendn(LREQ("server/discover", "")); EXPECT(200, -32601);
+    sendn(LREQ("nope", "")); EXPECT(200, -32601);
+    /* headers: 2025-11-25 or none is legacy, the modern one keeps the modern rules, another is refused */
+    send_h(LREQ("tools/list", ""), "2025-11-25", NULL, NULL); EXPECT(200, 0); CHECK(!has("resultType"));
+    send_h(LREQ("tools/list", ""), NULL, NULL, NULL); EXPECT(200, 0);
+    send_h(LCALL("list_volumes", "{}"), "2025-11-25", "tools/list", "echo"); EXPECT(200, 0); CHECK(isErr == 0);
+    send_h(LREQ("tools/list", ""), "2025-06-18", NULL, NULL); EXPECT(400, -32022);
+    CHECK(has("\"supported\":[\"2026-07-28\",\"2025-11-25\"],\"requested\":\"2025-06-18\""));
+    send_h(LREQ("tools/list", ""), "2026-07-28", "tools/list", NULL); EXPECT(400, -32602);   /* as before */
+    /* modern keys decide: one alone is a modern error; the legacy version in _meta is not served there */
+    sendn("{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"tools/list\",\"params\":{\"_meta\":{\"io.modelcontextprotocol/clientCapabilities\":{}}}}");
+    EXPECT(400, -32602);
+    sendn("{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"tools/list\",\"params\":{\"_meta\":{\"io.modelcontextprotocol/protocolVersion\":\"2025-11-25\",\"io.modelcontextprotocol/clientCapabilities\":{}}}}");
+    EXPECT(400, -32022);
+    sendn(LREQ("tools/list", "\"_meta\":{\"progressToken\":3}")); EXPECT(200, 0);   /* other _meta keys stay legacy */
+    /* a deferred answer is shaped for its era */
+    CHECK(mcp_server_complete(&fx, id, 1, sp("[1,2]"), 0, out, sizeof out, &out_len) == 200); decode();
+    CHECK(out_len && !has("structuredContent") && has("\"result\":{\"content\":[{\"type\":\"text\",\"text\":\"[1,2]\"}],\"isError\":false}"));
+    CHECK(mcp_server_complete(&fx, id, 1, sp(" 7 "), 0, out, sizeof out, &out_len) == 200); decode();
+    CHECK(has("\"result\":{\"content\":[{\"type\":\"text\",\"text\":\"7\"}],\"isError\":false}"));
+    CHECK(mcp_server_complete(&fx, id, 1, sp("{\"a\":1}"), 0, out, sizeof out, &out_len) == 200); decode();
+    CHECK(has("\"result\":{\"structuredContent\":{\"a\":1}") && !has("resultType"));
+    CHECK(mcp_server_complete(&fx, id, 0, sp("[1,2]"), 0, out, sizeof out, &out_len) == 200); decode();
+    CHECK(has("\"structuredContent\":[1,2]") && has("\"resultType\":\"complete\""));
+    CHECK(mcp_server_complete(&fx, id, 1, sp("oops"), 1, out, sizeof out, &out_len) == 200); decode();
+    CHECK(isErr == 1 && !has("resultType"));
+    /* modern only: initialize refused as before */
+    fx.no_legacy = 1;
+    sendn(LREQ("initialize", "\"protocolVersion\":\"2025-11-25\"")); CHECK(st == 400 && has("2026-07-28"));
+    sendn(LREQ("ping", "")); CHECK(st == 400);
+    fx.no_legacy = 0;
+}
+
+/* Every modern request: the same bytes from a dual-era server as from a modern-only one, except
+ * the lists of versions served, which name 2025-11-25 too. */
+static void t_parity_modern(void)
+{
+    static const char *const bodies[] = {
+        REQ("server/discover", ""), REQ("tools/list", ""), REQ("tools/list", ",\"cursor\":\"x\""),
+        CALL("list_volumes", "{}"), CALL("list_volumes", "{\"x\":1}"), CALL("list_volumes", "[]"), CALL("nope", "{}"),
+        CALL("fail", "{}"), CALL("hidden", "{}"), CALL("test_simple_text", "{}"), CALL("bad", "{}"), CALL("huge", "{}"),
+        CALL("echo", "{\"n\":1}"), CALL("echo", "{\"n\":1.5}"), REQ("ping", ""), REQ("nope", ""), REQ("initialize", ""),
+        REQ("subscriptions/listen", ""),
+        "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"tools/list\",\"params\":{\"_meta\":{\"io.modelcontextprotocol/protocolVersion\":\"1900-01-01\"}}}",
+        "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"tools/list\",\"params\":{\"_meta\":{\"io.modelcontextprotocol/protocolVersion\":\"2026-07-28\"}}}",
+        "{\"jsonrpc\":\"2.0\",\"method\":\"tools/call\",\"params\":{" META ",\"name\":\"echo\",\"arguments\":{\"n\":1}}}",
+    };
+    static const char *const hdr[][3] = {
+        { "2026-07-28", "tools/list", NULL }, { NULL, "tools/list", NULL }, { "2026-07-28", NULL, NULL },
+        { "2026-07-28", "tools/call", NULL }, { "2025-11-25", "tools/list", NULL }, { "1900-01-01", "tools/list", NULL },
+    };
+    static char a[16384];
+    size_t i, k, an;
+    int sa;
+    for (i = 0; i < sizeof bodies / sizeof *bodies + sizeof hdr / sizeof *hdr; i++) {
+        int with = i >= sizeof bodies / sizeof *bodies;
+        const char *b = with ? REQ("tools/list", "") : bodies[i];
+        for (k = 0; k < 2; k++) {
+            fx.no_legacy = !k;
+            if (with) send_h(b, hdr[i - sizeof bodies / sizeof *bodies][0], hdr[i - sizeof bodies / sizeof *bodies][1], NULL);
+            else sendn(b);
+            if (!k) { memcpy(a, out, out_len); an = out_len; sa = st; }
+        }
+        {   /* drop the one difference allowed: ,"2025-11-25" in a list of versions */
+            static const char extra[] = ",\"2025-11-25\"";
+            size_t j, n = sizeof extra - 1;
+            for (j = 0; j + n <= out_len; j++)
+                if (!memcmp(out + j, extra, n)) { memmove(out + j, out + j + n, out_len - j - n); out_len -= n; break; }
+        }
+        if (!(sa == st && an == out_len && !memcmp(a, out, an))) printf("parity %lu: %.*s\n   vs %.*s\n", (unsigned long)i, (int)an, a, (int)out_len, out);
+        CHECK(sa == st && an == out_len && !memcmp(a, out, an));
+    }
+    fx.no_legacy = 0;
+}
+
 int main(void)
 {
     CHECK(fx_init(8) == NULL);
-    t_json(); t_int(); t_writer(); t_schema(); t_envelope(); t_methods(); t_headers(); t_http(); t_budgets();
+    t_json(); t_int(); t_writer(); t_schema();
+    fx.no_legacy = 1;                           /* modern only: exactly as before ISSUE-0021 */
+    t_envelope(); t_methods(); t_headers();
+    fx.no_legacy = 0;                           /* dual-era, the default */
+    t_envelope(); t_methods(); t_headers(); t_legacy(); t_parity_modern();
+    t_http(); t_budgets();
     printf("%d checks, %d failures\n", checks, failures);
     return failures != 0;
 }

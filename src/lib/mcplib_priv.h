@@ -95,6 +95,7 @@
 #define MCPA_TlsCert       (MCPA_Base + 51)  /* CONST_STRPTR: the certificate, PEM */
 #define MCPA_TlsKey        (MCPA_Base + 52)  /* CONST_STRPTR: its private key, PEM */
 #define MCPA_HandshakeMs   (MCPA_Base + 53)  /* a handshake's whole time from accept; default 10000 */
+#define MCPA_Legacy        (MCPA_Base + 54)  /* serve 2025-11-25 beside 2026-07-28 (ISSUE-0021); default TRUE */
 
 /* EpSessionOpen tags. The tools are the provider's and must stay, unchanged, until the
  * session is no longer pinned (EpSessionQuery MCPX_PINNED). */

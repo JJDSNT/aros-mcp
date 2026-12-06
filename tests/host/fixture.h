@@ -93,7 +93,7 @@ static mcp_tool fx_tools[8] = {
 };
 static mcp_tool *fx_table[8];
 static mcp_node fx_nodes[256];
-static mcp_server fx = { "fixture", "0.0", "Test server.", fx_table, 8, 0, fx_nodes, 256, NULL };
+static mcp_server fx = { "fixture", "0.0", "Test server.", fx_table, 8, 0, fx_nodes, 256, NULL, 0 };
 
 static const char *fx_init(int count)
 {

@@ -105,7 +105,7 @@ static void ready(void *v)
 }
 
 static mcp_tool *table[1];
-static mcp_server srv = { "provhost", "0", NULL, table, 1, 0, NULL, 0, NULL };
+static mcp_server srv = { "provhost", "0", NULL, table, 1, 0, NULL, 0, NULL, 0 };
 
 int main(int argc, char **argv)
 {

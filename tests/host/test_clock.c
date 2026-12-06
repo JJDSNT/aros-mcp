@@ -52,7 +52,7 @@ static mcp_tool thold = { "hold", NULL, "x", "{\"type\":\"object\"}", ln[1], 8, 
 static mcp_node sn[8];
 static mcp_tool tool = { "slow", NULL, "x", "{\"type\":\"object\"}", sn, 8, 1, 1, slow, NULL, { 0, 0, 0 }, 0 };
 static mcp_tool *table[3];
-static mcp_server srv = { "s", "0", NULL, table, 3, 0, NULL, 0, NULL };
+static mcp_server srv = { "s", "0", NULL, table, 3, 0, NULL, 0, NULL, 0 };
 static plat net;
 static int up;
 static void request(char *req, const char *name)

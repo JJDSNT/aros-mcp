@@ -46,7 +46,10 @@ typedef struct {
     mcp_span id;                /* raw lexeme, n == 0 when unknown */
     char *out;
     size_t cap, *out_len;
+    int legacy;                 /* the era of this request (ISSUE-0021) */
 } call;
+
+static void versions(call *c, mcp_writer *w);
 
 static mcp_span cs(const char *s)
 {
@@ -78,10 +81,13 @@ static int finish(call *c, mcp_writer *w, int status)
     return status;
 }
 
-/* requested >= 0 adds the UnsupportedProtocolVersion data. */
-static int fail_v(call *c, int status, int code, const char *msg, int requested)
+/* requested.p adds the UnsupportedProtocolVersion data: the versions served, and requested,
+ * a JSON string lexeme (raw) or plain bytes. A legacy request's errors go with HTTP 200: the
+ * 2025-11-25 transport gives JSON-RPC errors no status of their own. */
+static int fail_s(call *c, int status, int code, const char *msg, mcp_span requested, int raw)
 {
     mcp_writer w;
+    if (c->legacy) status = 200;
     envelope(c, &w);
     mcp_w_key(&w, "error");
     mcp_w_obj(&w);
@@ -89,15 +95,14 @@ static int fail_v(call *c, int status, int code, const char *msg, int requested)
     mcp_w_int(&w, code);
     mcp_w_key(&w, "message");
     mcp_w_cstr(&w, msg);
-    if (requested >= 0) {
+    if (requested.p) {
         mcp_w_key(&w, "data");
         mcp_w_obj(&w);
         mcp_w_key(&w, "supported");
-        mcp_w_arr(&w);
-        mcp_w_cstr(&w, MCP_PROTOCOL_VERSION);
-        mcp_w_arr_end(&w);
+        versions(c, &w);
         mcp_w_key(&w, "requested");
-        mcp_w_raw(&w, mcp_json_raw(&c->d, requested));
+        if (raw) mcp_w_raw(&w, requested);
+        else mcp_w_str(&w, requested.p, requested.n);
         mcp_w_obj_end(&w);
     }
     mcp_w_obj_end(&w);
@@ -105,9 +110,27 @@ static int fail_v(call *c, int status, int code, const char *msg, int requested)
     return finish(c, &w, status);
 }
 
+static int fail_v(call *c, int status, int code, const char *msg, int requested)
+{
+    mcp_span r;
+    r.p = NULL;
+    r.n = 0;
+    if (requested >= 0) r = mcp_json_raw(&c->d, requested);
+    return fail_s(c, status, code, msg, r, 1);
+}
+
 static int fail(call *c, int status, int code, const char *msg)
 {
     return fail_v(c, status, code, msg, -1);
+}
+
+/* The versions this server serves, modern first. */
+static void versions(call *c, mcp_writer *w)
+{
+    mcp_w_arr(w);
+    mcp_w_cstr(w, MCP_PROTOCOL_VERSION);
+    if (c->s && !c->s->no_legacy) mcp_w_cstr(w, MCP_LEGACY_VERSION);
+    mcp_w_arr_end(w);
 }
 
 static int is(const call *c, int node, int type)
@@ -115,11 +138,14 @@ static int is(const call *c, int node, int type)
     return node >= 0 && c->d.nodes[node].type == type;
 }
 
+/* A legacy result has none of the modern fields: no resultType, no serverInfo in _meta, no cache
+ * hints (serverInfo went once, in the initialize answer). */
 static void result_begin(call *c, mcp_writer *w)
 {
     envelope(c, w);
     mcp_w_key(w, "result");
     mcp_w_obj(w);
+    if (c->legacy) return;
     mcp_w_key(w, "resultType");
     mcp_w_cstr(w, "complete");
     mcp_w_key(w, "_meta");
@@ -143,8 +169,9 @@ static int result_end(call *c, mcp_writer *w)
 }
 
 /* Conservative: never shared between callers, always revalidated. */
-static void cache_hints(mcp_writer *w)
+static void cache_hints(call *c, mcp_writer *w)
 {
+    if (c->legacy) return;
     mcp_w_key(w, "ttlMs");
     mcp_w_int(w, 0);
     mcp_w_key(w, "cacheScope");
@@ -156,9 +183,7 @@ static int do_discover(call *c)
     mcp_writer w;
     result_begin(c, &w);
     mcp_w_key(&w, "supportedVersions");
-    mcp_w_arr(&w);
-    mcp_w_cstr(&w, MCP_PROTOCOL_VERSION);
-    mcp_w_arr_end(&w);
+    versions(c, &w);
     mcp_w_key(&w, "capabilities");
     mcp_w_obj(&w);
     mcp_w_key(&w, "tools");
@@ -169,7 +194,7 @@ static int do_discover(call *c)
         mcp_w_key(&w, "instructions");
         mcp_w_cstr(&w, c->s->instructions);
     }
-    cache_hints(&w);
+    cache_hints(c, &w);
     return result_end(c, &w);
 }
 
@@ -218,7 +243,7 @@ static int do_list(call *c, int params)
         mcp_w_key(&w, "nextCursor");
         mcp_w_cstr(&w, more);
     }
-    cache_hints(&w);
+    cache_hints(c, &w);
     return result_end(c, &w);
 }
 
@@ -329,12 +354,15 @@ static int emit(call *c, mcp_tool_fn fn, void *user, const mcp_doc *ad, int args
     if (w.buf[start] == '"') {
         /* Plain text: slide the encoded string to its place under content. */
         static const char pre[] = ",\"content\":[{\"type\":\"text\",\"text\":";
-        size_t at = plain.len + sizeof pre - 1;
+        /* without the comma when it is the result's first field (a legacy result) */
+        size_t skip = plain.buf[plain.len - 1] == '{', np = sizeof pre - 1 - skip;
+        size_t at = plain.len + np;
         if (at + inner.len > plain.cap)
             return tool_error(c, "Tool output exceeds the configured limit", 40);
         memmove(plain.buf + at, plain.buf + start, inner.len);
-        memcpy(plain.buf + plain.len, pre, sizeof pre - 1);
+        memcpy(plain.buf + plain.len, pre + skip, np);
         w = plain;
+        w.has_item |= (uint32_t)1 << (w.depth - 1);     /* the result has a field now */
         w.len = at + inner.len;
         if (w.cap - w.len < 2) w.err = MCP_W_FULL;
         else {
@@ -342,10 +370,19 @@ static int emit(call *c, mcp_tool_fn fn, void *user, const mcp_doc *ad, int args
             w.len += 2;
         }
     } else {
-        w.len += inner.len;
+        size_t end = start + inner.len;
+        w.len = end;
         w.after_key = 0;
         /* Serialized copy for clients that only read text content. */
         text_content(&w, w.buf + start, inner.len);
+        if (c->legacy && w.buf[start] != '{' && !w.err) {
+            /* 2025-11-25: structuredContent is an object only; another value goes as its text
+             * copy alone. Drop the key and the value: the content follows them, so it slides
+             * back over them, without its comma when nothing came before the key. */
+            size_t from = end + (w.buf[plain.len] == ',' ? 0 : 1);
+            memmove(w.buf + plain.len, w.buf + from, w.len - from);
+            w.len -= from - plain.len;
+        }
     }
     if (w.err == MCP_W_FULL)
         return tool_error(c, "Tool output exceeds the configured limit", 40);
@@ -367,6 +404,7 @@ static int do_call(call *c, const mcp_meta *meta, int params)
     int args = mcp_json_get(&c->d, params, "arguments");
     int i, key;
 
+    if (c->legacy) meta = NULL;                 /* header mirroring is modern only */
     if (meta && !meta->name.p)
         return fail(c, 400, MCP_E_HEADER, "Missing required header: Mcp-Name");
     if (!is(c, name, MCP_J_STR))
@@ -430,6 +468,51 @@ static int starts(const call *c, int node, const char *pfx)
     return r.n >= n + 2 && !memcmp(r.p + 1, pfx, n);
 }
 
+static int span_is(mcp_span h, const char *v)
+{
+    size_t n = strlen(v);
+    return h.p && h.n == n && !memcmp(h.p, v, n);
+}
+
+/* The legacy era (2025-11-25): initialize, ping and the tools, answered on their own. */
+static int legacy(call *c, int method, int params)
+{
+    mcp_writer w;
+    if (mcp_json_str_eq(&c->d, method, "initialize", 10)) {
+        /* Whatever legacy version was asked, 2025-11-25 is the answer: the client decides. */
+        if (!is(c, mcp_json_get(&c->d, params, "protocolVersion"), MCP_J_STR))
+            return fail(c, 200, MCP_E_PARAMS, "params.protocolVersion must be a string");
+        result_begin(c, &w);
+        mcp_w_key(&w, "protocolVersion");
+        mcp_w_cstr(&w, MCP_LEGACY_VERSION);
+        mcp_w_key(&w, "capabilities");
+        mcp_w_obj(&w);
+        mcp_w_key(&w, "tools");
+        mcp_w_obj(&w);
+        mcp_w_obj_end(&w);
+        mcp_w_obj_end(&w);
+        mcp_w_key(&w, "serverInfo");
+        mcp_w_obj(&w);
+        mcp_w_key(&w, "name");
+        mcp_w_cstr(&w, c->s->name);
+        mcp_w_key(&w, "version");
+        mcp_w_cstr(&w, c->s->version);
+        mcp_w_obj_end(&w);
+        if (c->s->instructions) {
+            mcp_w_key(&w, "instructions");
+            mcp_w_cstr(&w, c->s->instructions);
+        }
+        return result_end(c, &w);
+    }
+    if (mcp_json_str_eq(&c->d, method, "ping", 4)) {
+        result_begin(c, &w);
+        return result_end(c, &w);
+    }
+    if (mcp_json_str_eq(&c->d, method, "tools/list", 10)) return do_list(c, params);
+    if (mcp_json_str_eq(&c->d, method, "tools/call", 10)) return do_call(c, NULL, params);
+    return fail(c, 200, MCP_E_METHOD, "Method not found");
+}
+
 int mcp_server_handle(mcp_server *s, const mcp_meta *meta, const mcp_token *tok,
                       const char *body, size_t len, char *out, size_t cap, size_t *out_len)
 {
@@ -480,8 +563,28 @@ int mcp_server_handle(mcp_server *s, const mcp_meta *meta, const mcp_token *tok,
         return fail(&c, 400, MCP_E_REQUEST, "request requires an id");
     }
 
-    /* Legacy clients learn the supported version from whichever error. */
     init = mcp_json_str_eq(&c.d, method, "initialize", 10);
+    m = mcp_json_get(&c.d, params, "_meta");
+    /* The era (ISSUE-0021): either modern _meta key makes the request modern (one missing key is
+     * then an error, not a legacy request); without them, initialize, or a request whose
+     * MCP-Protocol-Version header is 2025-11-25 or absent, is legacy. Another version in the
+     * header of a request without modern keys is refused naming the versions served. */
+    if (!s->no_legacy && !(is(&c, m, MCP_J_OBJ) &&
+                           (mcp_json_get(&c.d, m, META_VERSION) >= 0 || mcp_json_get(&c.d, m, META_CAPS) >= 0))) {
+        mcp_span hv;
+        hv.p = NULL;
+        hv.n = 0;
+        if (meta) hv = meta->version;
+        if (init || !hv.p || span_is(hv, MCP_LEGACY_VERSION)) {
+            c.legacy = 1;
+            if (tok && tok->era) tok->era(tok->ctx, 1);
+            return legacy(&c, method, params);
+        }
+        if (!span_is(hv, MCP_PROTOCOL_VERSION))
+            return hv.n <= 66 ? fail_s(&c, 400, MCP_E_VERSION, "Unsupported protocol version", hv, 0)
+                              : fail(&c, 400, MCP_E_PARAMS, "Protocol version too long");
+    }
+    /* Legacy clients learn the supported version from whichever error. */
     if (meta) {
         if (!meta->version.p)
             return fail(&c, 400, MCP_E_HEADER, init
@@ -494,7 +597,6 @@ int mcp_server_handle(mcp_server *s, const mcp_meta *meta, const mcp_token *tok,
         if (!header_eq(&c, meta->method, method))
             return fail(&c, 400, MCP_E_HEADER, "Mcp-Method header does not match method");
     }
-    m = mcp_json_get(&c.d, params, "_meta");
     ver = is(&c, m, MCP_J_OBJ) ? mcp_json_get(&c.d, m, META_VERSION) : -1;
     if (!is(&c, ver, MCP_J_STR))
         return fail(&c, 400, MCP_E_PARAMS, init
@@ -530,13 +632,14 @@ static int copy_value(void *user, const mcp_token *tok, const mcp_doc *a, int n,
     return 0;
 }
 
-int mcp_server_complete(mcp_server *s, mcp_span id, mcp_span answer, int is_error,
+int mcp_server_complete(mcp_server *s, mcp_span id, int legacy, mcp_span answer, int is_error,
                         char *out, size_t cap, size_t *out_len)
 {
     call c;
     memset(&c, 0, sizeof c);
     c.s = s;
     c.id = id;
+    c.legacy = legacy;
     c.out = out;
     c.cap = cap;
     c.out_len = out_len;

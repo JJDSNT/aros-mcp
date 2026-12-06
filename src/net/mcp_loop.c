@@ -56,6 +56,15 @@ static void got_id(void *ctx, mcp_span id)
     p->ops.unlock(p->ops.ctx);
 }
 
+static void got_era(void *ctx, int legacy)
+{
+    mcp_req *r = ((serving *)ctx)->r;
+    mcp_pool *p = r->pool;
+    p->ops.lock(p->ops.ctx);
+    ((mcp_job *)r->data)->legacy = legacy;
+    p->ops.unlock(p->ops.ctx);
+}
+
 static void worker(void *arg, int index)
 {
     mcp_loop *l = arg;
@@ -69,6 +78,7 @@ static void worker(void *arg, int index)
             sv.in = 0;
             tok.cancelled = is_cancelled;
             tok.id = got_id;
+            tok.era = got_era;
             tok.enter = turn;
             tok.ctx = &sv;
             tok.req = r;
@@ -77,7 +87,7 @@ static void worker(void *arg, int index)
                 tok.left_ms = left > 0 ? (uint32_t)left : 1;
             }
             if (r->call) {
-                j->status = l->server->dir->complete(&l->wserver[index], r, j->id,
+                j->status = l->server->dir->complete(&l->wserver[index], r, j->id, j->legacy,
                                                      j->out, l->prof.out, &j->out_len);
                 mcp_req_finish(r);
                 mcp_req_release(r);
@@ -260,6 +270,7 @@ static void accept_one(mcp_loop *l, int ls)
         j = c->req->data;
         j->id.p = NULL;
         j->id.n = 0;
+        j->legacy = 0;
         j->in_len = j->head_len = j->out_len = j->rhead_len = j->sent = 0;
         c->fd = fd;
         c->slot = i;

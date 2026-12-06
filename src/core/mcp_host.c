@@ -94,9 +94,9 @@ static int defer(void *ctx, void *hold, const mcp_tool *t, mcp_span args, const 
     return mcp_prov_post(c, tok->req);
 }
 
-static int complete(mcp_server *s, void *req, mcp_span id, char *out, size_t cap, size_t *out_len)
+static int complete(mcp_server *s, void *req, mcp_span id, int legacy, char *out, size_t cap, size_t *out_len)
 {
-    return mcp_host_complete(s, req, id, out, cap, out_len);
+    return mcp_host_complete(s, req, id, legacy, out, cap, out_len);
 }
 
 void mcp_host_init(mcp_host *h, mcp_server *server, mcp_session **sessions, int count, mcp_pool *pool)
@@ -168,14 +168,14 @@ int mcp_host_done(mcp_host *h)
     return 1;
 }
 
-int mcp_host_complete(mcp_server *s, mcp_req *r, mcp_span id, char *out, size_t cap, size_t *out_len)
+int mcp_host_complete(mcp_server *s, mcp_req *r, mcp_span id, int legacy, char *out, size_t cap, size_t *out_len)
 {
     mcp_pcall *c = r->call;
     mcp_span a;
     int st;
     a.p = c->buf;
     a.n = c->len <= c->cap ? c->len : 0;
-    st = mcp_server_complete(s, id, a, c->is_error, out, cap, out_len);
+    st = mcp_server_complete(s, id, legacy, a, c->is_error, out, cap, out_len);
     mcp_prov_consumed(c, r);
     return st;
 }

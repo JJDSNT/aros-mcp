@@ -67,8 +67,8 @@ static const struct { const char *name, *title, *description, *schema; mcp_tool_
 };
 
 /* TLS through mcp.library, which opens mcptls.library only for an endpoint that asks (T3). */
-#define TEMPLATE "EXPOSE/M,LISTEN/K,PORT/K/N,HOST/K,RUNMS/K/N,PUBLISH/K,SMALL/S,PLAIN/S,TLSCERT/K,TLSKEY/K,HANDSHAKEMS/K/N"
-enum { A_EXPOSE, A_LISTEN, A_PORT, A_HOST, A_RUNMS, A_PUBLISH, A_SMALL, A_PLAIN, A_TLSCERT, A_TLSKEY, A_HANDSHAKEMS, A_COUNT };
+#define TEMPLATE "EXPOSE/M,LISTEN/K,PORT/K/N,HOST/K,RUNMS/K/N,PUBLISH/K,SMALL/S,PLAIN/S,NOLEGACY/S,TLSCERT/K,TLSKEY/K,HANDSHAKEMS/K/N"
+enum { A_EXPOSE, A_LISTEN, A_PORT, A_HOST, A_RUNMS, A_PUBLISH, A_SMALL, A_PLAIN, A_NOLEGACY, A_TLSCERT, A_TLSKEY, A_HANDSHAKEMS, A_COUNT };
 
 /* A PEM file, whole and NUL-terminated, at most 16 KB; FreeVec it. */
 static char *pem(const char *path)
@@ -126,6 +126,7 @@ int main(void)
             { crt ? MCPA_TlsCert : TAG_IGNORE, (IPTR)crt },
             { key ? MCPA_TlsKey : TAG_IGNORE, (IPTR)key },
             { MCPA_HandshakeMs, args[A_HANDSHAKEMS] ? (IPTR)*(LONG *)args[A_HANDSHAKEMS] : 10000 },
+            { MCPA_Legacy, args[A_NOLEGACY] ? FALSE : TRUE },
             { MCPA_Error, (IPTR)&err },
             { TAG_DONE, 0 }
         };
@@ -190,15 +191,15 @@ static mcp_tool tools[] = {
       sn[1], 32, 1, 0, test_sleep, NULL, { 0, 0, 0 } },
 };
 static mcp_tool *table[4];
-static mcp_server server = { "aros-mcp", "0.1", "Read-only information about an AROS system.", table, 4, 0, NULL, 0, NULL };
+static mcp_server server = { "aros-mcp", "0.1", "Read-only information about an AROS system.", table, 4, 0, NULL, 0, NULL, 0 };
 
 #ifdef MCP_TLS
 #include "../net/mcp_tls.h"
-#define TEMPLATE "EXPOSE/M,LISTEN/K,PORT/K/N,HOST/K,RUNMS/K/N,PUBLISH/K,SMALL/S,PLAIN/S,TLSCERT/K,TLSKEY/K,HANDSHAKEMS/K/N"
+#define TEMPLATE "EXPOSE/M,LISTEN/K,PORT/K/N,HOST/K,RUNMS/K/N,PUBLISH/K,SMALL/S,PLAIN/S,NOLEGACY/S,TLSCERT/K,TLSKEY/K,HANDSHAKEMS/K/N"
 #else
-#define TEMPLATE "EXPOSE/M,LISTEN/K,PORT/K/N,HOST/K,RUNMS/K/N,PUBLISH/K,SMALL/S,PLAIN/S"
+#define TEMPLATE "EXPOSE/M,LISTEN/K,PORT/K/N,HOST/K,RUNMS/K/N,PUBLISH/K,SMALL/S,PLAIN/S,NOLEGACY/S"
 #endif
-enum { A_EXPOSE, A_LISTEN, A_PORT, A_HOST, A_RUNMS, A_PUBLISH, A_SMALL, A_PLAIN, A_TLSCERT, A_TLSKEY, A_HANDSHAKEMS, A_COUNT };
+enum { A_EXPOSE, A_LISTEN, A_PORT, A_HOST, A_RUNMS, A_PUBLISH, A_SMALL, A_PLAIN, A_NOLEGACY, A_TLSCERT, A_TLSKEY, A_HANDSHAKEMS, A_COUNT };
 
 #ifdef MCP_TLS
 /* A PEM file, whole and NUL-terminated, at most 16 KB; FreeVec it. */
@@ -240,6 +241,7 @@ int main(void)
          ip[0] > 255 || ip[1] > 255 || ip[2] > 255 || ip[3] > 255))
         err = "bad LISTEN address";
     if (port < 1 || port > 65535) err = "bad PORT";
+    server.no_legacy = args[A_NOLEGACY] != 0;
     for (i = 0; i < sizeof tools / sizeof *tools; i++) {
         char **e;
         for (e = (char **)args[A_EXPOSE]; e && *e; e++)

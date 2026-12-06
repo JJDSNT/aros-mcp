@@ -28,7 +28,7 @@ const char *mcp_host_open(mcp_host *h, mcp_session *s, const void *evidence);
  * no change while a session is open or anything of one is in use. */
 int mcp_host_done(mcp_host *h);
 /* Worker: answer of r's call, which is consumed. Returns the HTTP status. */
-int mcp_host_complete(mcp_server *s, mcp_req *r, mcp_span id, char *out, size_t cap, size_t *out_len);
+int mcp_host_complete(mcp_server *s, mcp_req *r, mcp_span id, int legacy, char *out, size_t cap, size_t *out_len);
 /* Did anything change since asked? Takes the marks of all sessions. */
 int mcp_host_changed(mcp_host *h);
 #endif

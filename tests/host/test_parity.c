@@ -88,7 +88,7 @@ static void both(const char *body, int *st)
         CHECK(mcp_prov_answer(c, c->serial, len, err) == 1);
         t = mcp_pool_take(&pool);
         CHECK(t == r);
-        st[1] = mcp_host_complete(&sv[1], t, idspan, out[1], sizeof out[1], &on[1]);
+        st[1] = mcp_host_complete(&sv[1], t, idspan, 0, out[1], sizeof out[1], &on[1]);
     }
     CHECK(mcp_req_finish(t) == 1);          /* exactly one conclusion, DONE, both ways */
     CHECK(mcp_req_outcome(r) == MCP_O_DONE && mcp_req_cancel(r, MCP_O_TIMEOUT) == 0);
@@ -265,12 +265,12 @@ int main(void)
         mcp_tool t2 = ptools[0];
         id.p = "1"; id.n = 1;
         v.p = " \n{\"a\":1} \t"; v.n = 11;
-        CHECK(mcp_server_complete(&sv[1], id, v, 0, out[0], sizeof out[0], &on[0]) == 200);
+        CHECK(mcp_server_complete(&sv[1], id, 0, v, 0, out[0], sizeof out[0], &on[0]) == 200);
         v.p = "{\"a\":1}"; v.n = 7;
-        CHECK(mcp_server_complete(&sv[1], id, v, 0, out[1], sizeof out[1], &on[1]) == 200);
+        CHECK(mcp_server_complete(&sv[1], id, 0, v, 0, out[1], sizeof out[1], &on[1]) == 200);
         CHECK(on[0] == on[1] && !memcmp(out[0], out[1], on[0]));
         v.n = 0;
-        CHECK(mcp_server_complete(&sv[1], id, v, 0, out[0], sizeof out[0], &on[0]) == 500);
+        CHECK(mcp_server_complete(&sv[1], id, 0, v, 0, out[0], sizeof out[0], &on[0]) == 500);
         /* names are taken, whoever asks; a session tool has no callback */
         {
             static mcp_session s2;
@@ -316,7 +316,7 @@ int main(void)
                 CHECK(c == MCP_DEFERRED);
                 { mcp_pcall *pcx = mcp_prov_take(&s2, s2.gen); mcp_prov_answer(pcx, pcx->serial, 1000, 0); }
                 t = mcp_pool_take(&pool);
-                CHECK(mcp_host_complete(&sv[1], t, id, out[0], sizeof out[0], &on[0]) == 500);
+                CHECK(mcp_host_complete(&sv[1], t, id, 0, out[0], sizeof out[0], &on[0]) == 500);
                 CHECK(t->call == NULL);
                 mcp_req_finish(t); mcp_req_release(t); mcp_req_release(r);
                 CHECK(mcp_prov_close(&s2, s2.gen) == 1 && mcp_prov_idle(&s2));      /* no reference forgotten */
