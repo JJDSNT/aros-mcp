@@ -131,6 +131,7 @@
  * creation), verifying the server's certificate against these authorities and its name against
  * MCPC_TlsName; there is no unverified mode. The PEM is copied into the call's block. */
 #define MCPC_TlsCA         (MCPA_Base + 93)  /* CONST_STRPTR: trusted authorities (or the server's own certificate), PEM, at most 64 KB */
+#define MCPC_Era           (MCPA_Base + 95)  /* ISSUE-0021: MCPC_ERA_AUTO (default), _MODERN, _LEGACY */
 #define MCPC_TlsName       (MCPA_Base + 94)  /* the server's name or address to verify; default the host
                                                 part of MCPC_Host, else the address dotted */
 
@@ -150,6 +151,13 @@
 #define MCPR_NODNSSD   12           /* no dnssd.library, or no session or browse with it */
 #define MCPR_TLS       13           /* TLS refused: the certificate, the name, the handshake, or no
                                        entropy; nothing of the request sent (MCPQC_TLS_WHY says why) */
+#define MCPR_STALE     14           /* the era or legacy session the call held is gone: the request was
+                                       refused before it was carried out; run again (ISSUE-0021) */
+#define MCPR_ERA       15           /* the server's era could not be found or used (MCPQC_STATUS) */
+/* MCPC_Era, and MCPQC_ERA's answer (0 there: not known yet) */
+#define MCPC_ERA_AUTO   0           /* a modern probe (server/discover) once, then legacy if it says so */
+#define MCPC_ERA_MODERN 1
+#define MCPC_ERA_LEGACY 2
 /* What is known of the effect on the server */
 #define MCPF_NONE      0            /* nothing was sent */
 #define MCPF_UNKNOWN   1
@@ -163,6 +171,9 @@
 #define MCPQC_RUNNING  6
 #define MCPQC_TLS_FLAGS 7           /* the last run's verification flags (MBEDTLS_X509_BADCERT_*) */
 #define MCPQC_TLS_WHY  8            /* CONST_STRPTR: why the last run's TLS failed, or NULL; static */
+#define MCPQC_ERA      9            /* the server's era as the call knows it: MCPC_ERA_*, 0 unknown */
+#define MCPQC_PROBES   10           /* server/discover probes over the call's lifetime */
+#define MCPQC_INITS    11           /* legacy initialize handshakes over the call's lifetime */
 
 /* FindCreate tags (ISSUE-0014): discovery of endpoints announced by DNS-SD. */
 #define MCPD_Max           (MCPA_Base + 100) /* entries kept; default 16 */

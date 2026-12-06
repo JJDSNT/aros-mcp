@@ -140,3 +140,18 @@ with `-j1`.
   `tools/host-tap.sh`, so that the host's Avahi sees it (the TLS acceptance).
 - A plaintext endpoint is announced only with `PLAIN`; every bench script that publishes plaintext
   says so.
+
+## Dual-era benches (ISSUE-0021)
+
+- `make test-era` (opt-in, network the first time): installs the test-only Python `mcp` 2.3.0
+  (`build/era-venv`, with `uv`) and the TypeScript SDK 1.32.2 and server-everything 2026.8.31
+  (`build/era-node`); never a runtime dependency. Runs `tests/host/era_check.py` (D1: the SDK
+  clients against `posix_server`, dual and `NOLEGACY`), then `tests/host/era_client_check.py`
+  with `build/era_client` under ASan and under TSAN (D2: our client against our server, the
+  counting legacy stub `era_stub.py`, the Python SDK server `era_py_server.py` and
+  server-everything; servers swapped under a cached call; deadline and cancel in probe and
+  handshake).
+- `make test-era-tls` (needs the mbedTLS build of `make test-tls`): `tests/host/era_tls_check.py`,
+  each mode over TLS against `posix_server_tls`, dual and modern-only.
+- `mcpcall`: `MCP_ERA=auto|modern|legacy`, `MCP_SHOWERA=1` prints the era and the probe and
+  handshake counts.

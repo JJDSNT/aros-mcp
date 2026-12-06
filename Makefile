@@ -7,7 +7,7 @@ CORE = $(wildcard src/core/*.c)
 DEPS = $(CORE) $(wildcard src/core/*.h) tests/host/fixture.h
 B = build
 
-.PHONY: test-era check-noalloc check-plain all test test-tls fuzz size-m68k clean
+.PHONY: test-era test-era-tls check-noalloc check-plain all test test-tls fuzz size-m68k clean
 NET = src/net/mcp_loop.c src/net/plat_posix.c
 all: $(B)/mcpcall $(B)/test_client $(B)/test_core $(B)/test_pool $(B)/test_prov $(B)/test_ledger $(B)/test_park $(B)/test_parity $(B)/test_start $(B)/test_clock $(B)/two_loops $(B)/two_loops_tsan $(B)/fuzz $(B)/json_cli $(B)/posix_server $(B)/posix_server_tsan
 
@@ -71,8 +71,20 @@ $(ERAPY):
 $(B)/era-node/node_modules:
 	mkdir -p $(B)/era-node && cd $(B)/era-node && npm init -y >/dev/null && \
 	  npm install --silent @modelcontextprotocol/sdk@1.32.2 @modelcontextprotocol/server-everything@2026.8.31
-test-era: $(B)/posix_server $(ERAPY) $(B)/era-node/node_modules
+# D2: the client, kept across runs (ASan, TSAN; TLS in a build with mbedTLS, in test-era-tls).
+$(B)/era_client: tests/host/era_client.c $(DEPS) $(NET) src/net/mcp_call.c $(wildcard src/net/*.h)
+	$(CC) $(WARN) $(SAN) -o $@ $< $(CORE) $(NET) src/net/mcp_call.c -lpthread
+$(B)/era_client_tsan: tests/host/era_client.c $(DEPS) $(NET) src/net/mcp_call.c $(wildcard src/net/*.h)
+	$(CC) $(WARN) -g -O1 -fsanitize=thread -o $@ $< $(CORE) $(NET) src/net/mcp_call.c -lpthread
+$(B)/era_client_tls: tests/host/era_client.c $(DEPS) $(NET) src/net/mcp_call.c src/net/mcp_tls.c src/net/mcp_arena.c $(wildcard src/net/*.h) $(MBED)/libmbedtls-mcp.a
+	$(CC) -std=c99 -Wall -Wextra -Werror -g -O1 -fsanitize=address,undefined -fno-sanitize-recover=all $(TLSFLAGS) \
+	  -o $@ $< $(CORE) $(NET) src/net/mcp_call.c src/net/mcp_tls.c src/net/mcp_arena.c $(MBED)/libmbedtls-mcp.a -lpthread
+test-era: $(B)/posix_server $(B)/era_client $(B)/era_client_tsan $(ERAPY) $(B)/era-node/node_modules
 	$(ERAPY) tests/host/era_check.py $(B)/posix_server
+	$(ERAPY) tests/host/era_client_check.py $(B)/era_client $(B)/posix_server
+	TSAN_OPTIONS=halt_on_error=1 setarch $$(uname -m) -R $(ERAPY) tests/host/era_client_check.py $(B)/era_client_tsan $(B)/posix_server
+test-era-tls: $(B)/era_client_tls $(B)/posix_server_tls
+	python3 tests/host/era_tls_check.py $(B)/era_client_tls $(B)/posix_server_tls
 
 $(B)/posix_server_tsan: tests/host/posix_server.c $(DEPS) $(NET) $(wildcard src/net/*.h)
 	$(CC) $(WARN) -g -O1 -fsanitize=thread -o $@ $< $(CORE) $(NET) -lpthread

@@ -108,7 +108,7 @@ static int call(int port, const char *word)
     static char req[2048], buf[8192];
     static mcp_node nodes[256];
     char host[32];
-    mcp_peer peer = { "sesstest", "0", host, "/mcp" };
+    mcp_peer peer = { "sesstest", "0", host, "/mcp" , 0, NULL, NULL };
     mcp_rx rx;
     mcp_doc d;
     int node;

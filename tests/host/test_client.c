@@ -123,7 +123,7 @@ static void t_request(void)
 {
     static const char *hosts[] = { "h:1", NULL };
     static const mcp_http_config cfg = { "/mcp", NULL, hosts, 4096 };
-    const mcp_peer p = { "c", "1", "h:1", "/mcp" };
+    const mcp_peer p = { "c", "1", "h:1", "/mcp" , 0, NULL, NULL };
     static const char *schema = "{\"type\":\"object\",\"properties\":{\"a\":{\"type\":\"string\",\"x-mcp-header\":\"A\"},"
         "\"b\":{\"type\":\"object\",\"properties\":{\"n\":{\"type\":\"integer\",\"x-mcp-header\":\"N\"},\"t\":{\"type\":\"boolean\",\"x-mcp-header\":\"T\"}}}}}";
     mcp_node sn[64];
@@ -194,9 +194,76 @@ static void t_tools(void)
     }
 }
 
+/* ---- ISSUE-0021: the legacy era on the client ---- */
+static int contains(const char *b, size_t bn, const char *x) { size_t k = strlen(x), i; for (i = 0; i + k <= bn; i++) if (!memcmp(b + i, x, k)) return 1; return 0; }
+
+static void t_era(void)
+{
+    static char ob[4096];
+    mcp_peer p = { "c", "1", "h:1", "/mcp", 0, NULL, NULL };
+    size_t len;
+    mcp_node en[64];
+    mcp_doc ed;
+    int e;
+    /* modern, unchanged: _meta and the Mcp-* headers */
+    len = mcp_client_request(&p, 2, "tools/call", "t", "{\"a\":1}", NULL, -1, ob, sizeof ob);
+    CHECK(len && contains(ob, len, "MCP-Protocol-Version: 2026-07-28\r\n") && contains(ob, len, "Mcp-Method: tools/call\r\n") &&
+          contains(ob, len, "Mcp-Name: t\r\n") && contains(ob, len, "\"_meta\":{\"io.modelcontextprotocol/protocolVersion\""));
+    /* legacy: no _meta, no Mcp-* headers, the agreed version and the session */
+    p.legacy = 1; p.lversion = "2025-06-18"; p.session = "abc-123";
+    len = mcp_client_request(&p, 2, "tools/call", "t", "{\"a\":1}", NULL, -1, ob, sizeof ob);
+    CHECK(len && contains(ob, len, "MCP-Protocol-Version: 2025-06-18\r\nMCP-Session-Id: abc-123\r\n") && !contains(ob, len, "Mcp-Method") &&
+          !contains(ob, len, "Mcp-Name") && !contains(ob, len, "_meta"));
+    CHECK(contains(ob, len, "{\"jsonrpc\":\"2.0\",\"id\":2,\"method\":\"tools/call\",\"params\":{\"name\":\"t\",\"arguments\":{\"a\":1}}}"));
+    p.session = NULL;
+    len = mcp_client_list(&p, 1, NULL, -1, ob, sizeof ob);
+    CHECK(len && contains(ob, len, "\"params\":{}}") && !contains(ob, len, "MCP-Session-Id") && contains(ob, len, "MCP-Protocol-Version: 2025-06-18"));
+    len = mcp_client_initialize(&p, 1, ob, sizeof ob);
+    CHECK(len && contains(ob, len, "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"initialize\",\"params\":{\"protocolVersion\":\"2025-11-25\","
+                                "\"capabilities\":{},\"clientInfo\":{\"name\":\"c\",\"version\":\"1\"}}}"));
+    CHECK(!contains(ob, len, "MCP-Protocol-Version") && !contains(ob, len, "Mcp-Method"));
+    p.session = "s1";
+    len = mcp_client_initialized(&p, ob, sizeof ob);
+    CHECK(len && contains(ob, len, "{\"jsonrpc\":\"2.0\",\"method\":\"notifications/initialized\"}") && contains(ob, len, "MCP-Session-Id: s1\r\n"));
+    CHECK(mcp_client_initialize(&p, 1, ob, 100) == 0);
+    /* the session id from the head: visible ASCII, at most 128 bytes */
+    CHECK(feed(H "Mcp-Session-Id: 5f1e-9a\r\nContent-Length: 59\r\n\r\n" OKR, 4096, 0) == MCP_C_RESULT && rx.sid_n == 7 && !strcmp(rx.sid, "5f1e-9a"));
+    CHECK(feed(H "Content-Length: 59\r\n\r\n" OKR, 4096, 0) == MCP_C_RESULT && rx.sid_n == 0);
+    CHECK(feed(H "mcp-session-id: a b\r\nContent-Length: 59\r\n\r\n" OKR, 4096, 0) == MCP_C_RESULT && rx.sid_n == -1);
+    {
+        static char big[600];
+        memset(big, 0, sizeof big);
+        strcpy(big, H "Mcp-Session-Id: ");
+        memset(big + strlen(big), 'x', 129);
+        strcat(big, "\r\nContent-Length: 59\r\n\r\n" OKR);
+        CHECK(feed(big, 4096, 0) == MCP_C_RESULT && rx.sid_n == -1);
+    }
+    /* 202: taken, no message */
+    CHECK(feed("HTTP/1.1 202 Accepted\r\nContent-Length: 0\r\n\r\n", 4096, 0) == MCP_C_INVALID && st == MCP_RX_DONE && rx.status == 202);
+    /* the probe's rules */
+#define PR(status, json) (mcp_json_parse(json, strlen(json), en, 64, &ed) == 0 ? \
+        mcp_client_probe(status, mcp_json_get(&ed, 0, "error") >= 0 ? MCP_C_ERROR : MCP_C_RESULT, &ed, \
+                         mcp_json_get(&ed, 0, "error") >= 0 ? mcp_json_get(&ed, 0, "error") : 0) : -9)
+    CHECK(PR(200, "{\"result\":{}}") == MCP_ERA_MODERN);
+    CHECK(PR(400, "{\"error\":{\"code\":-32022,\"message\":\"x\",\"data\":{\"supported\":[\"2025-11-25\"]}}}") == MCP_ERA_LEGACY);
+    CHECK(PR(400, "{\"error\":{\"code\":-32022,\"message\":\"x\",\"data\":{\"supported\":[\"2026-07-28\"]}}}") == -1);
+    CHECK(PR(400, "{\"error\":{\"code\":-32022,\"message\":\"x\",\"data\":{\"supported\":[\"2027-01-01\"]}}}") == -1);
+    CHECK(PR(400, "{\"error\":{\"code\":-32022,\"message\":\"x\"}}") == -1);
+    CHECK(PR(400, "{\"error\":{\"code\":-32020,\"message\":\"x\"}}") == -1);
+    CHECK(PR(400, "{\"error\":{\"code\":-32021,\"message\":\"x\"}}") == -1);
+    CHECK(PR(400, "{\"error\":{\"code\":-32000,\"message\":\"Bad Request: no session\"}}") == MCP_ERA_LEGACY);
+    CHECK(PR(200, "{\"error\":{\"code\":-32601,\"message\":\"Method not found\"}}") == MCP_ERA_LEGACY);
+    CHECK(mcp_client_probe(400, MCP_C_INVALID, &ed, 0) == MCP_ERA_LEGACY);
+    CHECK(mcp_client_probe(405, MCP_C_INVALID, &ed, 0) == MCP_ERA_LEGACY);
+    CHECK(mcp_client_probe(500, MCP_C_INVALID, &ed, 0) == -1);
+    CHECK(mcp_client_probe(200, MCP_C_INVALID, &ed, 0) == -1);
+    e = mcp_json_parse("{\"code\":-32601,\"message\":\"m\"}", 29, en, 64, &ed);
+    CHECK(e == 0 && mcp_client_code(&ed, 0) == -32601);
+}
+
 int main(void)
 {
-    t_rx(); t_request(); t_tools();
+    t_rx(); t_request(); t_tools(); t_era();
     /* noise: no crash, no hang */
     {
         unsigned s = 1;

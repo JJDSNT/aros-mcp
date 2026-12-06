@@ -18,7 +18,11 @@
  * dispose; its block and the PEM copy are part of the call's block. Each run makes its client in
  * the running task and frees it before the run ends, whatever the outcome; the deadline and the
  * cancel cover the handshake as the rest. A run whose task died with the client alive (L5) leaves
- * the block to the library that lists its arena: such a call is never freed (ADR 006). */
+ * the block to the library that lists its arena: such a call is never freed (ADR 006).
+ *
+ * Eras (ISSUE-0021): MCPC_Era, auto by default. The era found, and a legacy session id, stay in
+ * the call across runs; a run never sends twice what it was asked for (see mcp_run_call). No
+ * DELETE ends a legacy session at dispose (dispose may run in a task without the network). */
 #include "mcplib_int.h"
 #include "../net/mcp_call.h"
 #include "../tls/mcptls.h"
@@ -61,6 +65,7 @@ struct mcp_ccall {
     char *ca, *tlsname;             /* both in the block, when TLS */
     const char *tlswhy;             /* the last run's, static in mcptls.library */
     ULONG tlsflags;
+    mcp_era era;                    /* ISSUE-0021: the server's era and legacy session, across runs */
 };
 
 static void hostport(char *b, size_t cap, uint32_t ip, unsigned port)
@@ -96,7 +101,7 @@ mcp_ccall *call_create(struct McpBase *b, struct TagItem *tags)
     size_t reqcap = GetTagData(MCPC_Request, 8192, tags), anscap = GetTagData(MCPC_Answer, 65536, tags);
     size_t lstcap = GetTagData(MCPC_List, 65536, tags), size;
     int ncap = (int)GetTagData(MCPC_Nodes, 2048, tags), lncap = (int)GetTagData(MCPC_ListNodes, 2048, tags);
-    ULONG port = GetTagData(MCPC_Port, 8765, tags);
+    ULONG port = GetTagData(MCPC_Port, 8765, tags), mode = GetTagData(MCPC_Era, MCPC_ERA_AUTO, tags);
     const char *host = (const char *)GetTagData(MCPC_Host, 0, tags);
     const char *ca = (const char *)GetTagData(MCPC_TlsCA, 0, tags), *tname = (const char *)GetTagData(MCPC_TlsName, 0, tags);
     size_t calen = 0, tlssize = 0;
@@ -105,8 +110,9 @@ mcp_ccall *call_create(struct McpBase *b, struct TagItem *tags)
     char *m;
     if (why) *why = NULL;
     if (reqcap < 512 || reqcap > 0x100000 || anscap < 1024 || anscap > 0x1000000 || lstcap > 0x1000000 ||
-        ncap < 16 || ncap > 0xFFFF || lncap < 0 || lncap > 0xFFFF || port < 1 || port > 65535 || (lstcap && lncap < 16)) {
-        if (why) *why = "invalid sizes or port";
+        ncap < 16 || ncap > 0xFFFF || lncap < 0 || lncap > 0xFFFF || port < 1 || port > 65535 || (lstcap && lncap < 16) ||
+        mode > MCPC_ERA_LEGACY) {
+        if (why) *why = "invalid sizes, port or era";
         return NULL;
     }
     if (ca) {
@@ -158,6 +164,7 @@ mcp_ccall *call_create(struct McpBase *b, struct TagItem *tags)
     c->peer.version = (const char *)GetTagData(MCPC_Version, (IPTR)"0", tags);
     c->peer.host = c->host;
     c->peer.path = (const char *)GetTagData(MCPC_Path, (IPTR)"/mcp", tags);
+    c->era.mode = (int)mode;
     InitSemaphore(&c->sem);
     c->magic = CALL_MAGIC;
     c->outcome = MCPR_NONE;
@@ -200,15 +207,13 @@ static int code(int rc)
     return MCPR_PROTOCOL;
 }
 
+/* The run's network part is the shared one (mcp_run_call, ISSUE-0021): the era found once and
+ * kept in the call, the tools/list pages for a tools/call's schema, the request; nothing asked for
+ * is sent twice. */
 LONG call_run(mcp_ccall *c, const char *method, const char *tool, const char *args)
 {
-    const mcp_doc *schema = NULL;
-    int snode = -1, rc = MCP_CALL_OK, page, tool_ok = 1;
-    uint32_t start;
-    size_t n;
-    mcp_rx rx;
-    long left;
-    const mcp_transport *tr;
+    int rc = MCP_CALL_OK;
+    mcp_run r;
     if (!(c = valid(c)) || !method) return MCPR_BADARGS;
     ObtainSemaphore(&c->sem);
     if (c->state == CS_ABANDONED) c->state = CS_IDLE;    /* its runner is gone; usable again */
@@ -252,8 +257,16 @@ LONG call_run(mcp_ccall *c, const char *method, const char *tool, const char *ar
     c->state = CS_RUNNING;                          /* from here a cancel may stop the net */
     ReleaseSemaphore(&c->sem);
 
-    start = plat_ms(&c->net);
-    tr = NULL;
+    memset(&r, 0, sizeof r);
+    r.p = &c->net;
+    r.ip = c->ip;
+    r.port = c->port;
+    r.peer = &c->peer;
+    r.era = &c->era;
+    r.timeout = c->timeout;
+    r.req = c->req; r.reqcap = c->reqcap;
+    r.ans = c->ans; r.anscap = c->anscap; r.nodes = c->nodes; r.ncap = c->ncap;
+    r.lst = c->lst; r.lstcap = c->lstcap; r.lnodes = c->lnodes; r.lncap = c->lncap;
     if (c->tlsbase) {                               /* this run's client, in this task */
         APTR t = NULL;
         const char *w = (const char *)TlsClientInit(c->tlsbase, c->tlsmem, c->tlssize, 0, c->ca, &t);
@@ -261,48 +274,17 @@ LONG call_run(mcp_ccall *c, const char *method, const char *tool, const char *ar
         else {
             c->tls = t;
             if (TlsClientName(c->tlsbase, t, c->tlsname)) { c->tlswhy = "TLS: the name to verify was refused"; rc = MCP_CALL_TLS; }
-            tr = (const mcp_transport *)TlsTransport(c->tlsbase, t);
+            r.tls = (const mcp_transport *)TlsTransport(c->tlsbase, t);
         }
     }
-    if (rc == MCP_CALL_OK && tool && !strcmp(method, "tools/call") && c->lst) {
-        /* The schema says which parameters must be mirrored into headers; bounded pages. */
-        n = mcp_client_list(&c->peer, 1, NULL, -1, c->req, c->reqcap);
-        for (page = 0; n && page < 64 && !schema && rc == MCP_CALL_OK; page++) {
-            mcp_rx lrx;
-            mcp_doc ld;
-            int node, list, t;
-            left = c->timeout - (long)(plat_ms(&c->net) - start);
-            if (left <= 0) { rc = MCP_CALL_TIMEOUT; break; }
-            mcp_rx_init(&lrx, 1, c->lst, c->lstcap, c->lnodes, c->lncap);
-            rc = mcp_call_tls(&c->net, c->ip, c->port, c->req, n, &lrx, left, tr);
-            if (rc != MCP_CALL_OK) break;
-            if (mcp_rx_answer(&lrx, &ld, &node) != MCP_C_RESULT) break;
-            c->doc = ld;
-            n = mcp_client_list(&c->peer, 1, &ld, node, c->req, c->reqcap);
-            list = mcp_json_get(&ld, node, "tools");
-            if (list >= 0 && ld.nodes[list].type == MCP_J_ARR)
-                for (t = list + 1; t < ld.nodes[list].end; t = ld.nodes[t].end)
-                    if (mcp_json_str_eq(&ld, mcp_json_get(&ld, t, "name"), tool, strlen(tool))) {
-                        tool_ok = mcp_client_tool_ok(&ld, t);
-                        schema = &c->doc;
-                        snode = mcp_json_get(&ld, t, "inputSchema");
-                    }
-        }
-    }
-    if (rc == MCP_CALL_OK && !tool_ok) rc = -1;     /* tool definition rejected */
     if (rc == MCP_CALL_OK) {
-        n = mcp_client_request(&c->peer, 2, method, tool, args, schema, snode, c->req, c->reqcap);
-        left = c->timeout - (long)(plat_ms(&c->net) - start);
-        if (!n) rc = -2;
-        else if (left <= 0) rc = MCP_CALL_TIMEOUT;
-        else {
-            mcp_rx_init(&rx, 2, c->ans, c->anscap, c->nodes, c->ncap);
-            rc = mcp_call_tls(&c->net, c->ip, c->port, c->req, n, &rx, left, tr);
-            c->status = rx.status;
-            if (rc == MCP_CALL_OK) c->kind = mcp_rx_answer(&rx, &c->doc, &c->node);
-        }
+        rc = mcp_run_call(&r, method, tool, args);
+        c->doc = r.doc;
+        c->node = r.node;
+        c->kind = r.kind;
+        c->status = r.status;
+        c->elapsed = r.elapsed;
     }
-    c->elapsed = plat_ms(&c->net) - start;
     if (c->tls) {                                   /* freed by this task, whatever the outcome */
         if (rc == MCP_CALL_TLS && !c->tlswhy) {
             c->tlswhy = (const char *)TlsClientWhy(c->tlsbase, c->tls);
@@ -313,11 +295,13 @@ LONG call_run(mcp_ccall *c, const char *method, const char *tool, const char *ar
     }
 
     ObtainSemaphore(&c->sem);
-    if (rc == -1) decide(c, MCPR_REJECTED, MCPF_NONE);
-    else if (rc == -2) decide(c, MCPR_BADARGS, MCPF_NONE);
+    if (rc == MCP_CALL_REJECTED) decide(c, MCPR_REJECTED, MCPF_NONE);
+    else if (rc == MCP_CALL_BADARGS) decide(c, MCPR_BADARGS, MCPF_NONE);
+    else if (rc == MCP_CALL_STALE) decide(c, MCPR_STALE, MCPF_NONE);    /* refused before carried out */
+    else if (rc == MCP_CALL_ERA) decide(c, MCPR_ERA, MCPF_NONE);
     else if (rc == MCP_CALL_OK && c->kind == MCP_C_INVALID) decide(c, MCPR_PROTOCOL, MCPF_UNKNOWN);
     else if (rc == MCP_CALL_OK) decide(c, MCPR_OK, MCPF_DONE);
-    else decide(c, code(rc), rc == MCP_CALL_CONNECT || rc == MCP_CALL_TLS ? MCPF_NONE : MCPF_UNKNOWN);
+    else decide(c, code(rc), !r.sent || rc == MCP_CALL_CONNECT || rc == MCP_CALL_TLS ? MCPF_NONE : MCPF_UNKNOWN);
     if (c->outcome != MCPR_OK) c->kind = MCP_C_INVALID;  /* a cancelled answer is not given */
     c->state = CS_IDLE;                             /* no cancel touches the net after this */
     not_running(c);
@@ -366,6 +350,9 @@ IPTR call_query(mcp_ccall *c, ULONG what)
     case MCPQC_RUNNING: r = (IPTR)(c->state == CS_SETUP || c->state == CS_RUNNING); break;
     case MCPQC_TLS_FLAGS: r = (IPTR)c->tlsflags; break;
     case MCPQC_TLS_WHY: r = (IPTR)c->tlswhy; break;
+    case MCPQC_ERA: r = (IPTR)c->era.era; break;
+    case MCPQC_PROBES: r = (IPTR)c->era.probes; break;
+    case MCPQC_INITS: r = (IPTR)c->era.inits; break;
     }
     ReleaseSemaphore(&c->sem);
     return r;

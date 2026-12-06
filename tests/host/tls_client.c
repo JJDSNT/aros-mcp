@@ -45,7 +45,7 @@ int main(int argc, char **argv)
     static char req[4096], ans[65536];
     static mcp_node nodes[1024];
     char host[64];
-    mcp_peer peer = { "tls_client", "0", host, "/mcp" };
+    mcp_peer peer = { "tls_client", "0", host, "/mcp" , 0, NULL, NULL };
     mcp_tls *t;
     void *mem;
     size_t size, base, n;

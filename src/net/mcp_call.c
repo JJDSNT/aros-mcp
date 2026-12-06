@@ -1,4 +1,5 @@
 #include "mcp_call.h"
+#include <string.h>
 #ifdef MCP_CALL_DEBUG
 #include <stdio.h>
 #define __SOCKET_NOLIBBASE__
@@ -105,4 +106,175 @@ int mcp_call_tls(plat *p, uint32_t ip, uint16_t port, const char *req, size_t le
     plat_close(p, fd);
     if (rc != MCP_CALL_OK) return rc;
     return st == MCP_RX_DONE ? MCP_CALL_OK : st == MCP_RX_LIMIT ? MCP_CALL_LIMIT : MCP_CALL_PROTOCOL;
+}
+
+/* ---- ISSUE-0021: one run, in either era ---- */
+
+static long left_ms(const mcp_run *r, uint32_t start) { return r->timeout - (long)(plat_ms(r->p) - start); }
+
+/* One exchange; the answer read into ans. */
+static int exchange(mcp_run *r, uint32_t start, size_t n, mcp_rx *rx, int id, char *buf, size_t cap,
+                    mcp_node *nodes, int ncap)
+{
+    long left = left_ms(r, start);
+    mcp_rx_init(rx, id, buf, cap, nodes, ncap);
+    if (!n) return MCP_CALL_BADARGS;
+    if (left <= 0) return MCP_CALL_TIMEOUT;
+    return mcp_call_tls(r->p, r->ip, r->port, r->req, n, rx, left, r->tls);
+}
+
+static void set_peer(mcp_run *r)
+{
+    r->peer->legacy = r->era->era == MCP_ERA_LEGACY;
+    r->peer->lversion = r->era->version;
+    r->peer->session = r->era->sid[0] ? r->era->sid : NULL;
+}
+
+static int accepted(const mcp_doc *d, int v, const char **out)
+{
+    static const char *const ok[] = { MCP_LEGACY_VERSION, "2025-06-18", "2025-03-26" };
+    size_t i;
+    for (i = 0; i < sizeof ok / sizeof *ok; i++)
+        if (mcp_json_str_eq(d, v, ok[i], strlen(ok[i]))) { *out = ok[i]; return 1; }
+    return 0;
+}
+
+/* The era, found if unknown; the peer set for it. */
+static int ensure(mcp_run *r, uint32_t start)
+{
+    mcp_era *e = r->era;
+    mcp_rx rx;
+    int rc, kind, node;
+    size_t n;
+    if (e->era == MCP_ERA_UNKNOWN && e->mode == MCP_ERA_MODERN) e->era = MCP_ERA_MODERN;
+    if (e->era == MCP_ERA_UNKNOWN && e->mode == MCP_ERA_UNKNOWN) {      /* auto: the probe */
+        r->peer->legacy = 0;
+        n = mcp_client_request(r->peer, 1, "server/discover", NULL, NULL, NULL, -1, r->req, r->reqcap);
+        rc = exchange(r, start, n, &rx, 1, r->ans, r->anscap, r->nodes, r->ncap);
+        e->probes++;
+        r->status = rx.status;
+        if (rc != MCP_CALL_OK && rc != MCP_CALL_PROTOCOL) return rc;
+        kind = rc == MCP_CALL_OK ? mcp_rx_answer(&rx, &r->doc, &node) : MCP_C_INVALID;
+        rc = mcp_client_probe(rx.status, kind, &r->doc, node);
+        if (rc < 0) return MCP_CALL_ERA;
+        e->era = rc;
+    }
+    if (e->era == MCP_ERA_UNKNOWN || (e->era == MCP_ERA_LEGACY && !e->version)) {   /* the handshake */
+        mcp_doc d;
+        r->peer->legacy = 1;
+        r->peer->session = NULL;
+        e->sid[0] = 0;
+        e->era = MCP_ERA_UNKNOWN;
+        n = mcp_client_initialize(r->peer, 1, r->req, r->reqcap);
+        rc = exchange(r, start, n, &rx, 1, r->ans, r->anscap, r->nodes, r->ncap);
+        e->inits++;
+        r->status = rx.status;
+        if (rc != MCP_CALL_OK && rc != MCP_CALL_PROTOCOL) return rc;
+        if (rc != MCP_CALL_OK || mcp_rx_answer(&rx, &d, &node) != MCP_C_RESULT ||
+            !accepted(&d, mcp_json_get(&d, node, "protocolVersion"), &e->version) || rx.sid_n < 0)
+            return MCP_CALL_ERA;
+        if (rx.sid_n > 0) memcpy(e->sid, rx.sid, (size_t)rx.sid_n + 1);
+        e->era = MCP_ERA_LEGACY;
+        set_peer(r);
+        n = mcp_client_initialized(r->peer, r->req, r->reqcap);
+        rc = exchange(r, start, n, &rx, 0, r->ans, r->anscap, r->nodes, r->ncap);
+        r->status = rx.status;
+        if (rc != MCP_CALL_OK) { e->era = MCP_ERA_UNKNOWN; e->version = NULL; return rc == MCP_CALL_PROTOCOL ? MCP_CALL_ERA : rc; }
+        if (rx.status < 200 || rx.status > 299) { e->era = MCP_ERA_UNKNOWN; e->version = NULL; return MCP_CALL_ERA; }
+    }
+    set_peer(r);
+    return MCP_CALL_OK;
+}
+
+/* After an exchange: is the era we hold stale? Then it is forgotten. */
+static int stale(mcp_run *r, int rc, const mcp_rx *rx, int kind, const mcp_doc *d, int node)
+{
+    mcp_era *e = r->era;
+    long code = kind == MCP_C_ERROR ? mcp_client_code(d, node) : 0;
+    int is = 0;
+    if (rc != MCP_CALL_OK && rc != MCP_CALL_PROTOCOL) return 0;
+    if (e->era == MCP_ERA_LEGACY && e->sid[0] && rx->status == 404) {     /* the session gone: */
+        e->version = NULL;                  /* initialize again, the era stays */
+        e->sid[0] = 0;
+        return 1;
+    }
+    if (e->mode != MCP_ERA_UNKNOWN || rx->status < 400 || rx->status > 499) is = 0;
+    else if (e->era == MCP_ERA_LEGACY)      /* a modern server's refusal of a legacy request */
+        is = code == MCP_E_VERSION || code == -32020 || code == -32021;
+    else                                    /* modern: refused as a legacy server refuses it */
+        is = kind != MCP_C_ERROR || code == MCP_E_VERSION ||
+             (code >= -32099 && code <= -32000 && code != -32020 && code != -32021);
+    if (is) { e->era = MCP_ERA_UNKNOWN; e->version = NULL; e->sid[0] = 0; }
+    return is;
+}
+
+/* The tools/list pages until the tool is found: its schema says which arguments go in headers. */
+static int lookup(mcp_run *r, uint32_t start, const char *tool, const mcp_doc **schema, int *snode, int *tool_ok)
+{
+    size_t n = mcp_client_list(r->peer, 1, NULL, -1, r->req, r->reqcap);
+    int page, rc = MCP_CALL_OK;
+    for (page = 0; n && page < 64 && !*schema; page++) {
+        mcp_rx lrx;
+        mcp_doc ld;
+        int node = -1, list, t, kind;
+        rc = exchange(r, start, n, &lrx, 1, r->lst, r->lstcap, r->lnodes, r->lncap);
+        r->status = lrx.status;
+        kind = rc == MCP_CALL_OK ? mcp_rx_answer(&lrx, &ld, &node) : MCP_C_INVALID;
+        if (stale(r, rc, &lrx, kind, &ld, node)) return MCP_CALL_STALE;
+        if (rc != MCP_CALL_OK) return rc;
+        if (kind != MCP_C_RESULT) break;
+        r->doc = ld;
+        n = mcp_client_list(r->peer, 1, &ld, node, r->req, r->reqcap);
+        list = mcp_json_get(&ld, node, "tools");
+        if (list >= 0 && ld.nodes[list].type == MCP_J_ARR)
+            for (t = list + 1; t < ld.nodes[list].end; t = ld.nodes[t].end)
+                if (mcp_json_str_eq(&ld, mcp_json_get(&ld, t, "name"), tool, strlen(tool))) {
+                    *tool_ok = mcp_client_tool_ok(&ld, t);
+                    *schema = &r->doc;
+                    *snode = mcp_json_get(&ld, t, "inputSchema");
+                }
+    }
+    return MCP_CALL_OK;
+}
+
+int mcp_run_call(mcp_run *r, const char *method, const char *tool, const char *args)
+{
+    uint32_t start = plat_ms(r->p);
+    int safe = !strcmp(method, "tools/list") || !strcmp(method, "server/discover");
+    int attempt, rc = MCP_CALL_OK;
+    r->kind = MCP_C_INVALID;
+    r->node = -1;
+    r->status = 0;
+    r->sent = 0;
+    for (attempt = 0; attempt < 2; attempt++) {
+        const mcp_doc *schema = NULL;
+        int snode = -1, tool_ok = 1;
+        mcp_rx rx;
+        size_t n;
+        rc = ensure(r, start);
+        if (rc == MCP_CALL_OK && tool && !strcmp(method, "tools/call") && r->lst) {
+            rc = lookup(r, start, tool, &schema, &snode, &tool_ok);
+            if (rc == MCP_CALL_STALE && !attempt) continue;     /* a list changes nothing: again */
+        }
+        if (rc == MCP_CALL_OK && !tool_ok) rc = MCP_CALL_REJECTED;
+        if (rc != MCP_CALL_OK) break;
+        n = mcp_client_request(r->peer, 2, method, tool, args, schema, snode, r->req, r->reqcap);
+        if (!n) { rc = MCP_CALL_BADARGS; break; }
+        r->sent = 1;
+        rc = exchange(r, start, n, &rx, 2, r->ans, r->anscap, r->nodes, r->ncap);
+        r->status = rx.status;
+        if (rc == MCP_CALL_OK || rc == MCP_CALL_PROTOCOL) {
+            int kind = rc == MCP_CALL_OK ? mcp_rx_answer(&rx, &r->doc, &r->node) : MCP_C_INVALID;
+            if (stale(r, rc, &rx, kind, &r->doc, r->node)) {
+                rc = MCP_CALL_STALE;
+                r->kind = MCP_C_INVALID;
+                if (safe && !attempt) { r->sent = 0; continue; }
+                break;
+            }
+            r->kind = kind;
+        }
+        break;
+    }
+    r->elapsed = plat_ms(r->p) - start;
+    return rc;
 }

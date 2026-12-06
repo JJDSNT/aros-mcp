@@ -35,7 +35,7 @@ decisions and the stated cancellation limitation:
 
 - [x] D0: specification differences, cMCP v0.12.0 evaluated, strategies, reuse decision, stages
 - [x] D1 accepted (criteria in D0 section 6)
-- [ ] D2 accepted
+- [x] D2 accepted
 - [ ] D3 accepted
 
 # Success / failure criterion
@@ -69,5 +69,25 @@ decisions and the stated cancellation limitation:
   suite and a byte-parity check of 27 modern requests (identical except the version lists);
   `make test-era`: Python SDK 2.3.0 in modes legacy, auto, 2026-07-28 and the TypeScript SDK
   1.32.2 (legacy) against `posix_server` dual and modern-only, tools/list, tools/call, invalid
-  arguments and a provider's deferred answer, 15 checks, 0 failures; `make test` 13 suites green.
+  arguments and a provider's deferred answer, 12 checks, 0 failures (first written as 15 here and
+  in commit `fab1738`; corrected); `make test` 13 suites green.
   m68k: `mcp_server.o` 9 201 -> 10 816 bytes of text (+1 615).
+- 2026-12-06: `44a4c2b` restores `posix_server`'s third worker, lost when D1 inserted the
+  `NOLEGACY` switch between the `SMALL` test and its `else`.
+- 2026-12-06: **D2 done** (client), [note](../research/2026-12-06-dual-era-d2.md). One run routine
+  (`mcp_run_call`) for mcp.library and the linked `mcpcall`, replacing their two copies of
+  list-then-call. Auto (default) probes once with `server/discover`, legacy initializes and keeps a
+  minted session, modern is unchanged. Nothing asked for is sent twice: a stale era or session
+  ends the run with `STALE` (effect none), and only `tools/list` or `server/discover` are sent again
+  in the same run; a legacy 404 re-initializes without a probe. `MCPC_Era`, `MCPR_STALE` 14,
+  `MCPR_ERA` 15, `MCPQC_ERA`/`PROBES`/`INITS`; `mcpcall` `MCP_ERA`. Tests: `test_client` 624;
+  `era_client_check.py` 58 under ASan and 58 under TSAN (our server dual and modern-only, a
+  legacy stub with counters, the Python SDK server, server-everything, servers changing era,
+  deadline and cancel in probe and handshake); `era_tls_check.py` 11; `make test`, `make test-tls`
+  green. m68k: mcp.library +3 064 bytes of text.
+- Deferred protocol limitations (to close with D3 or move to a follow-up issue): a cancel during
+  probe or handshake reports effect unknown; the cached-modern stale rule is a heuristic on
+  `-32000..-32099`; one modern version, no retry on `-32022`; no DELETE of a legacy session;
+  no legacy server-to-client features (GET stream, sampling, elicitation, roots); legacy
+  `notifications/cancelled` taken and not acted on, and a closed connection still cancels (D0);
+  no stdio era probing (ISSUE-0019).

@@ -8,7 +8,25 @@ typedef struct {
     const char *name, *version;     /* clientInfo */
     const char *host;               /* Host header, e.g. "192.168.0.2:8765" */
     const char *path;               /* "/mcp" */
+    /* ISSUE-0021: the 2025-11-25 era. Requests then carry no modern _meta and no Mcp-* headers,
+     * but MCP-Protocol-Version: lversion and, when the server minted one, MCP-Session-Id. */
+    int legacy;
+    const char *lversion;           /* the version initialize agreed */
+    const char *session;            /* NULL: none */
 } mcp_peer;
+
+/* initialize (2025-11-25, capabilities {}, clientInfo) and notifications/initialized. */
+size_t mcp_client_initialize(const mcp_peer *peer, int id, char *out, size_t cap);
+size_t mcp_client_initialized(const mcp_peer *peer, char *out, size_t cap);
+
+/* What a modern server/discover probe says of the server (2026-07-28 Versioning): a result, or
+ * -32022 naming our version, is modern; -32022 naming only 2025-11-25 is legacy; -32020 and
+ * -32021 are a modern server's complaint, neither era (-1); any other error, or an HTTP 4xx
+ * without a JSON-RPC answer, is legacy; anything else -1. */
+enum { MCP_ERA_UNKNOWN, MCP_ERA_MODERN, MCP_ERA_LEGACY };
+int mcp_client_probe(int status, int kind, const mcp_doc *d, int node);
+/* A JSON-RPC error's code, or 0. */
+long mcp_client_code(const mcp_doc *d, int error);
 
 /* A whole HTTP request, or 0 when it does not fit or arguments are invalid.
  * tool, args and schema only matter for tools/call: args is JSON text of an
@@ -27,6 +45,7 @@ size_t mcp_client_list(const mcp_peer *peer, int id, const mcp_doc *last, int re
 int mcp_client_tool_ok(const mcp_doc *d, int tool);
 
 enum { MCP_RX_MORE, MCP_RX_DONE, MCP_RX_BAD, MCP_RX_LIMIT };
+#define MCP_SID_MAX 128             /* a session id longer than this is refused */
 
 typedef struct {
     char *buf;                      /* head while it is read, then one message */
@@ -38,10 +57,13 @@ typedef struct {
     size_t line;                    /* SSE: start of the current line */
     size_t total;                   /* whole body, bounded */
     int last_cr, has_data;
+    int sid_n;                      /* MCP-Session-Id: bytes in sid, -1 when invalid or too long */
+    char sid[MCP_SID_MAX + 1];
 } mcp_rx;
 
 void mcp_rx_init(mcp_rx *rx, int id, char *buf, size_t cap, mcp_node *nodes, int node_cap);
-/* Feeds received bytes; n == 0 means the peer closed. */
+/* Feeds received bytes; n == 0 means the peer closed. A 202 is DONE with no message (the answer
+ * to a notification). */
 int mcp_rx_feed(mcp_rx *rx, const char *p, size_t n);
 
 enum { MCP_C_RESULT, MCP_C_ERROR, MCP_C_INVALID };

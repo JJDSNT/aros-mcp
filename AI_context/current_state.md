@@ -25,8 +25,12 @@ handshake, nothing is sent on a refusal; host (ASan, TSAN) and hosted AROS pass,
 expunges after use. T5: a TLS endpoint discovered and called as written on AROS, both sides
 through the library; the whole TLS matrix green from one build. **ISSUE-0021 (dual-era MCP,
 2025-11-25 and 2026-07-28)**: D0 evaluation done ([D0](research/2026-12-06-dual-era-d0.md)): one
-dispatcher with the era per request, a stateless legacy server, no cMCP source taken; stages D1 to
-D3 proposed, awaiting approval. The ARDA anomalies Claude
+dispatcher with the era per request, a stateless legacy server, no cMCP source taken; D1 to D3
+approved. D1 (server) done: the legacy era in the shared dispatcher, stateless, modern answers
+byte-identical, the Python and TypeScript SDK clients served. D2 (client) done
+([D2](research/2026-12-06-dual-era-d2.md)): one run routine for the library and `mcpcall`, auto
+probes once, legacy initializes, nothing asked for is sent twice (`MCPR_STALE`). D3 (AROS, Claude
+Code's native client, m68k) next. The ARDA anomalies Claude
 Code reported stay recorded as unverified leads ([ARDA](research/2026-12-05-arda.md)), outside
 the MCP scope.
 
@@ -107,7 +111,7 @@ what was learned, apart from MCP: [principles](../docs/operation-lifecycle.md).
 | [0018](issues/ISSUE-0018.md) | ARDA as the first use case of mcp.library | none | done (2026-12-06; limitations recorded) | high |
 | [0019](issues/ISSUE-0019.md) | More transports: stdio and Exec message ports | none | backlog (after L6, no priority change) | medium |
 | [0020](issues/ISSUE-0020.md) | TLS follow-ups: m68k, blocking, provisioning, packaging | none | backlog (after dual-era) | medium |
-| [0021](issues/ISSUE-0021.md) | Dual-era MCP: 2025-11-25 and 2026-07-28, client and server | none | doing (D0 done) | critical |
+| [0021](issues/ISSUE-0021.md) | Dual-era MCP: 2025-11-25 and 2026-07-28, client and server | none | doing (D0 to D2 done) | critical |
 
 ## Pinned revisions
 
@@ -137,8 +141,8 @@ ADR 011), with no further MIDI-specific testing.
 2. ~~Generic DNS-SD publication and discovery through the library (0014)~~: done.
 3. ~~ARDA provider (0018)~~: done (limitations recorded).
 4. ~~TLS (0013)~~: done on hosted AROS (T1 to T5); follow-ups in ISSUE-0020.
-5. **Dual-era support** (ISSUE-0021, maintainer, 2026-12-06): D0 done; D1 (server), D2 (client), D3
-   (AROS, Claude Code's native client) proposed.
+5. **Dual-era support** (ISSUE-0021, maintainer, 2026-12-06): D0, D1 (server) and D2 (client) done;
+   D3 (AROS both roles, Claude Code's native client, m68k, ADR 013) next.
 6. Later, not conditions of it: questions left by L6 for the ABI and optimisation, **not
    reopening ISSUE-0012**: split the monolithic library (client apart, sessions and directory on
    demand; principle 22), keep a call's network across runs (2 to 4 ms per call on m68k), async

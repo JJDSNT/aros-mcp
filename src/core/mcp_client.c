@@ -99,8 +99,10 @@ static void mirror(sbuf *b, const mcp_doc *s, int schema, const mcp_doc *a, int 
     }
 }
 
+enum { K_REQUEST, K_INIT, K_NOTE };
+
 static size_t build(const mcp_peer *peer, int id, const char *method, const char *tool, const char *args,
-                    const mcp_doc *schema, int schema_node, mcp_span cursor, char *out, size_t cap)
+                    const mcp_doc *schema, int schema_node, mcp_span cursor, char *out, size_t cap, int kind)
 {
     mcp_node an[128];
     mcp_doc ad;
@@ -115,12 +117,31 @@ static size_t build(const mcp_peer *peer, int id, const char *method, const char
     mcp_w_obj(&w);
     mcp_w_key(&w, "jsonrpc");
     mcp_w_cstr(&w, "2.0");
-    mcp_w_key(&w, "id");
-    mcp_w_int(&w, id);
+    if (kind != K_NOTE) {
+        mcp_w_key(&w, "id");
+        mcp_w_int(&w, id);
+    }
     mcp_w_key(&w, "method");
     mcp_w_cstr(&w, method);
+    if (kind == K_NOTE) goto body_done;
     mcp_w_key(&w, "params");
     mcp_w_obj(&w);
+    if (kind == K_INIT) {
+        mcp_w_key(&w, "protocolVersion");
+        mcp_w_cstr(&w, MCP_LEGACY_VERSION);
+        mcp_w_key(&w, "capabilities");
+        mcp_w_obj(&w);
+        mcp_w_obj_end(&w);
+        mcp_w_key(&w, "clientInfo");
+        mcp_w_obj(&w);
+        mcp_w_key(&w, "name");
+        mcp_w_cstr(&w, peer->name);
+        mcp_w_key(&w, "version");
+        mcp_w_cstr(&w, peer->version);
+        mcp_w_obj_end(&w);
+        goto params_done;
+    }
+    if (peer->legacy) goto meta_done;
     mcp_w_key(&w, "_meta");
     mcp_w_obj(&w);
     mcp_w_key(&w, "io.modelcontextprotocol/protocolVersion");
@@ -136,6 +157,7 @@ static size_t build(const mcp_peer *peer, int id, const char *method, const char
     mcp_w_obj(&w);
     mcp_w_obj_end(&w);
     mcp_w_obj_end(&w);
+meta_done:
     if (tool) {
         mcp_w_key(&w, "name");
         mcp_w_cstr(&w, tool);
@@ -151,7 +173,9 @@ static size_t build(const mcp_peer *peer, int id, const char *method, const char
         mcp_w_key(&w, "cursor");
         mcp_w_raw(&w, cursor);
     }
+params_done:
     mcp_w_obj_end(&w);
+body_done:
     mcp_w_obj_end(&w);
     if (w.err) return 0;
 
@@ -167,11 +191,23 @@ static size_t build(const mcp_peer *peer, int id, const char *method, const char
     sstr(&b, " HTTP/1.1\r\nHost: ");
     sstr(&b, peer->host);
     sstr(&b, "\r\nConnection: close\r\nContent-Type: application/json\r\n"
-             "Accept: application/json, text/event-stream\r\n"
-             "MCP-Protocol-Version: " MCP_PROTOCOL_VERSION "\r\nMcp-Method: ");
-    sstr(&b, method);
-    sstr(&b, "\r\n");
-    if (tool) {
+             "Accept: application/json, text/event-stream\r\n");
+    if (kind == K_INIT) ;                   /* the version is in the body; no session yet */
+    else if (peer->legacy) {
+        sstr(&b, "MCP-Protocol-Version: ");
+        sstr(&b, peer->lversion ? peer->lversion : MCP_LEGACY_VERSION);
+        sstr(&b, "\r\n");
+        if (peer->session) {
+            sstr(&b, "MCP-Session-Id: ");
+            sstr(&b, peer->session);
+            sstr(&b, "\r\n");
+        }
+    } else {
+        sstr(&b, "MCP-Protocol-Version: " MCP_PROTOCOL_VERSION "\r\nMcp-Method: ");
+        sstr(&b, method);
+        sstr(&b, "\r\n");
+    }
+    if (tool && !peer->legacy) {
         sstr(&b, "Mcp-Name: ");
         svalue(&b, tool, strlen(tool));
         sstr(&b, "\r\n");
@@ -189,7 +225,53 @@ size_t mcp_client_request(const mcp_peer *peer, int id, const char *method, cons
                           const char *args, const mcp_doc *schema, int schema_node, char *out, size_t cap)
 {
     mcp_span none = { NULL, 0 };
-    return build(peer, id, method, tool, args, schema, schema_node, none, out, cap);
+    return build(peer, id, method, tool, args, schema, schema_node, none, out, cap, K_REQUEST);
+}
+
+size_t mcp_client_initialize(const mcp_peer *peer, int id, char *out, size_t cap)
+{
+    mcp_span none = { NULL, 0 };
+    return build(peer, id, "initialize", NULL, NULL, NULL, -1, none, out, cap, K_INIT);
+}
+
+size_t mcp_client_initialized(const mcp_peer *peer, char *out, size_t cap)
+{
+    mcp_span none = { NULL, 0 };
+    return build(peer, 0, "notifications/initialized", NULL, NULL, NULL, -1, none, out, cap, K_NOTE);
+}
+
+long mcp_client_code(const mcp_doc *d, int error)
+{
+    int64_t v;
+    int c = mcp_json_get(d, error, "code");
+    return c >= 0 && d->nodes[c].type == MCP_J_NUM && mcp_json_int(d, c, &v) == MCP_INT_OK &&
+           v >= -2147483647 && v <= 2147483647 ? (long)v : 0;
+}
+
+static int names(const mcp_doc *d, int arr, const char *v)
+{
+    int i;
+    if (arr < 0 || d->nodes[arr].type != MCP_J_ARR) return 0;
+    for (i = arr + 1; i < d->nodes[arr].end; i = d->nodes[i].end)
+        if (mcp_json_str_eq(d, i, v, strlen(v))) return 1;
+    return 0;
+}
+
+int mcp_client_probe(int status, int kind, const mcp_doc *d, int node)
+{
+    long code;
+    if (kind == MCP_C_RESULT) return MCP_ERA_MODERN;
+    if (kind == MCP_C_ERROR) {
+        code = mcp_client_code(d, node);
+        if (code == MCP_E_VERSION) {
+            int sup = mcp_json_get(d, mcp_json_get(d, node, "data"), "supported");
+            if (names(d, sup, MCP_PROTOCOL_VERSION)) return -1;    /* refused what it names */
+            return names(d, sup, MCP_LEGACY_VERSION) ? MCP_ERA_LEGACY : -1;
+        }
+        if (code == -32020 || code == -32021) return -1;
+        return MCP_ERA_LEGACY;
+    }
+    return status >= 400 && status < 500 ? MCP_ERA_LEGACY : -1;
 }
 
 size_t mcp_client_list(const mcp_peer *peer, int id, const mcp_doc *last, int result, char *out, size_t cap)
@@ -200,7 +282,7 @@ size_t mcp_client_list(const mcp_peer *peer, int id, const mcp_doc *last, int re
         if (n < 0 || last->nodes[n].type != MCP_J_STR) return 0;
         cursor = mcp_json_raw(last, n);
     }
-    return build(peer, id, "tools/list", NULL, NULL, NULL, -1, cursor, out, cap);
+    return build(peer, id, "tools/list", NULL, NULL, NULL, -1, cursor, out, cap, K_REQUEST);
 }
 
 /* ---- x-mcp-header rules for tools/list ---- */
@@ -339,8 +421,15 @@ static void head_done(mcp_rx *rx)
             json = vstart(v, "application/json");
             rx->sse = vstart(v, "text/event-stream");
         } else if (hname(p, e, "content-encoding", &v) && !vstart(v, "identity")) return;
+        else if (hname(p, e, "mcp-session-id", &v)) {
+            rx->sid_n = v.n && v.n <= MCP_SID_MAX ? (int)v.n : -1;
+            for (i = 0; i < v.n && rx->sid_n > 0; i++)
+                if (v.p[i] < 0x21 || v.p[i] > 0x7E) rx->sid_n = -1;    /* visible ASCII only */
+            if (rx->sid_n > 0) { memcpy(rx->sid, v.p, v.n); rx->sid[v.n] = 0; }
+        }
     }
     rx->len = rx->line = 0;
+    if (rx->status == 202) { rx->st = S_DONE; return; }    /* a notification taken: no body */
     if (rx->status < 200) { rx->st = rx->status == 101 ? S_BAD : S_HEAD; return; }
     if (rx->framing == F_CHUNKED && have_len) return;
     if (!json && !rx->sse) return;

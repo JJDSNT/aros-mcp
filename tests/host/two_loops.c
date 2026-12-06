@@ -55,7 +55,7 @@ static int call(int i, const char *tool, int big)
     static mcp_node nodes[256];
     plat p;
     char h[32];
-    mcp_peer peer = { "t", "0", h, "/mcp" };
+    mcp_peer peer = { "t", "0", h, "/mcp" , 0, NULL, NULL };
     mcp_rx rx;
     mcp_doc d;
     int node, rc;

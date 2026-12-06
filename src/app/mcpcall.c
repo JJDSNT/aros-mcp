@@ -14,6 +14,13 @@
 static const char version[] __attribute__((used)) = "\0$VER: mcpcall 0.1 (30.11.2026)";
 #endif
 
+/* MCP_ERA (ISSUE-0021): auto (default), modern or legacy; 0 for auto or unknown. */
+static int era_mode(const char *s)
+{
+    if (!s) return 0;
+    return !strcmp(s, "modern") ? 1 : !strcmp(s, "legacy") ? 2 : 0;
+}
+
 static int parse_ip(const char *s, uint32_t *ip)
 {
     unsigned a, b, c, d;
@@ -47,7 +54,8 @@ int main(int argc, char **argv)
 {
     static const char *why[] = { "none", "ok", "cannot connect", "timeout", "cancelled", "connection closed",
                                  "protocol error", "answer too large", "bad arguments", "busy", "no network",
-                                 "tool definition rejected", "no dnssd", "TLS refused" };
+                                 "tool definition rejected", "no dnssd", "TLS refused", "stale era: run again",
+                                 "the server's era not found" };
     const char *err = NULL, *text, *tlsname = getenv("MCP_TLSNAME");
     char *ca = getenv("MCP_TLSCA") ? slurp(getenv("MCP_TLSCA")) : NULL;
     ULONG len;
@@ -66,6 +74,7 @@ int main(int argc, char **argv)
     {
         struct TagItem t[] = { { MCPC_Address, ip }, { MCPC_Port, (IPTR)atoi(argv[2]) }, { MCPC_Path, (IPTR)argv[3] },
                                { MCPC_Name, (IPTR)"mcpcall" }, { MCPC_Version, (IPTR)"0.1" }, { MCPC_TimeoutMs, (IPTR)timeout },
+                               { MCPC_Era, (IPTR)era_mode(getenv("MCP_ERA")) },
                                { ca ? MCPC_TlsCA : TAG_IGNORE, (IPTR)ca }, { tlsname ? MCPC_TlsName : TAG_IGNORE, (IPTR)tlsname },
                                { MCPC_Error, (IPTR)&err }, { TAG_DONE, 0 } };
         c = McpCallCreate(t);
@@ -74,11 +83,14 @@ int main(int argc, char **argv)
     if (!c) { printf("FAILED: %s\n", err ? err : "no call"); CloseLibrary(McpLibBase); return 20; }
     rc = McpCallRun(c, argv[4], argc > 5 ? argv[5] : NULL, argc > 6 ? argv[6] : NULL);
     if (getenv("MCP_ELAPSED")) printf("ELAPSED %lu\n", (unsigned long)McpCallQuery(c, MCPQC_ELAPSED));
+    if (getenv("MCP_SHOWERA")) printf("ERA %s probes %lu inits %lu\n", McpCallQuery(c, MCPQC_ERA) == 2 ? "legacy" :
+                                      McpCallQuery(c, MCPQC_ERA) == 1 ? "modern" : "unknown",
+                                      (unsigned long)McpCallQuery(c, MCPQC_PROBES), (unsigned long)McpCallQuery(c, MCPQC_INITS));
     kind = (int)McpCallQuery(c, MCPQC_KIND);
     if (rc == MCPR_BADARGS) printf("bad arguments\n");
     else if (rc == MCPR_REJECTED) printf("tool definition rejected\n");
     else if (rc == MCPR_TLS) printf("FAILED: %s\n", McpCallQuery(c, MCPQC_TLS_WHY) ? (const char *)McpCallQuery(c, MCPQC_TLS_WHY) : why[rc]);
-    else if (rc != MCPR_OK) printf("FAILED: %s (HTTP %d)\n", rc >= 0 && rc <= 13 ? why[rc] : "?", (int)McpCallQuery(c, MCPQC_STATUS));
+    else if (rc != MCPR_OK) printf("FAILED: %s (HTTP %d)\n", rc >= 0 && rc <= 15 ? why[rc] : "?", (int)McpCallQuery(c, MCPQC_STATUS));
     else if (!kind || !McpCallAnswer(c, &text, &len)) printf("FAILED: invalid answer (HTTP %d)\n", (int)McpCallQuery(c, MCPQC_STATUS));
     else printf("%s: %.*s\n", kind == 1 ? "RESULT" : "ERROR", (int)len, text);
     McpCallDispose(c);
@@ -90,70 +102,51 @@ int main(int argc, char **argv)
 int main(int argc, char **argv)
 {
     static const char *why[] = { "ok", "cannot connect", "send failed", "timeout", "break", "connection closed",
-                                 "protocol error", "answer too large" };
-    static char req[8192], buf[65536];
-    static mcp_node nodes[2048], sn[2048];
-    static char sbuf_[65536];
+                                 "protocol error", "answer too large", "TLS", "tool definition rejected",
+                                 "bad arguments", "stale era: run again", "the server's era not found" };
+    static char req[8192], buf[65536], lst[65536];
+    static mcp_node nodes[2048], lnodes[2048];
     static plat net;
+    static mcp_era era;
     char host[64];
-    mcp_peer peer = { "mcpcall", "0.1", host, NULL };
-    mcp_rx rx, lrx;
-    mcp_doc d, ld;
-    const mcp_doc *schema = NULL;
-    int node, snode = -1, rc, kind, tool_ok = 1;
-    const char *tool, *args;
-    size_t n;
-    uint32_t ip, started;
-    long timeout = 35000;
+    mcp_peer peer = { "mcpcall", "0.1", host, NULL, 0, NULL, NULL };
+    mcp_run r;
+    int rc;
 
-    if (argc < 5 || !parse_ip(argv[1], &ip)) {
+    if (argc < 5 || !parse_ip(argv[1], &r.ip)) {
         printf("usage: mcpcall IP PORT PATH METHOD [TOOL [ARGS]]\n");
         return 20;
     }
-    if (getenv("MCP_TIMEOUT")) timeout = atol(getenv("MCP_TIMEOUT"));
     if (getenv("MCP_TLSCA")) { printf("FAILED: TLS only through mcp.library\n"); return 20; }
+    if (!(era.mode = era_mode(getenv("MCP_ERA")) ) && getenv("MCP_ERA") && strcmp(getenv("MCP_ERA"), "auto")) {
+        printf("FAILED: MCP_ERA is auto, modern or legacy\n");
+        return 20;
+    }
     sprintf(host, "%.20s:%.5s", argv[1], argv[2]);
     peer.path = argv[3];
-    tool = argc > 5 ? argv[5] : NULL;
-    args = argc > 6 ? argv[6] : NULL;
+    r.p = &net;
+    r.port = (uint16_t)atoi(argv[2]);
+    r.tls = NULL;
+    r.peer = &peer;
+    r.era = &era;
+    r.timeout = getenv("MCP_TIMEOUT") ? atol(getenv("MCP_TIMEOUT")) : 35000;
+    r.req = req; r.reqcap = sizeof req;
+    r.ans = buf; r.anscap = sizeof buf; r.nodes = nodes; r.ncap = 2048;
+    r.lst = lst; r.lstcap = sizeof lst; r.lnodes = lnodes; r.lncap = 2048;
     if (!plat_init(&net)) { printf("no network\n"); return 20; }
-
-    if (tool) {
-        /* The schema says which parameters must be mirrored into headers. */
-        int page;
-        n = mcp_client_list(&peer, 1, NULL, -1, req, sizeof req);
-        /* Bounded: a server that never ends its list is not followed for ever. */
-        for (page = 0; n && page < 64 && !schema; page++) {
-            int list, t;
-            mcp_rx_init(&lrx, 1, sbuf_, sizeof sbuf_, sn, 2048);
-            rc = mcp_call(&net, ip, (uint16_t)atoi(argv[2]), req, n, &lrx, timeout);
-            if (rc != MCP_CALL_OK || mcp_rx_answer(&lrx, &ld, &node) != MCP_C_RESULT) break;
-            n = mcp_client_list(&peer, 1, &ld, node, req, sizeof req);
-            list = mcp_json_get(&ld, node, "tools");
-            if (list >= 0 && ld.nodes[list].type == MCP_J_ARR)
-                for (t = list + 1; t < ld.nodes[list].end; t = ld.nodes[t].end)
-                    if (mcp_json_str_eq(&ld, mcp_json_get(&ld, t, "name"), tool, strlen(tool))) {
-                        tool_ok = mcp_client_tool_ok(&ld, t);
-                        schema = &ld;
-                        snode = mcp_json_get(&ld, t, "inputSchema");
-                    }
-        }
-        if (!tool_ok) { printf("tool definition rejected\n"); plat_done(&net); return 10; }
-    }
-    n = mcp_client_request(&peer, 2, argv[4], tool, args, schema, snode, req, sizeof req);
-    if (!n) { printf("bad arguments\n"); plat_done(&net); return 20; }
-    mcp_rx_init(&rx, 2, buf, sizeof buf, nodes, 2048);
-    started = plat_ms(&net);
-    rc = mcp_call(&net, ip, (uint16_t)atoi(argv[2]), req, n, &rx, timeout);
-    if (getenv("MCP_ELAPSED")) printf("ELAPSED %lu\n", (unsigned long)(plat_ms(&net) - started));
+    rc = mcp_run_call(&r, argv[4], argc > 5 ? argv[5] : NULL, argc > 6 ? argv[6] : NULL);
     plat_done(&net);
-    if (rc != MCP_CALL_OK) { printf("FAILED: %s (HTTP %d)\n", why[rc], rx.status); return 10; }
-    kind = mcp_rx_answer(&rx, &d, &node);
-    if (kind == MCP_C_INVALID) { printf("FAILED: invalid answer (HTTP %d)\n", rx.status); return 10; }
+    if (getenv("MCP_ELAPSED")) printf("ELAPSED %lu\n", (unsigned long)r.elapsed);
+    if (getenv("MCP_SHOWERA")) printf("ERA %s probes %lu inits %lu\n", era.era == MCP_ERA_LEGACY ? "legacy" :
+                                      era.era == MCP_ERA_MODERN ? "modern" : "unknown", era.probes, era.inits);
+    if (rc == MCP_CALL_BADARGS) { printf("bad arguments\n"); return 20; }
+    if (rc == MCP_CALL_REJECTED) { printf("tool definition rejected\n"); return 10; }
+    if (rc != MCP_CALL_OK) { printf("FAILED: %s (HTTP %d)\n", why[rc], r.status); return 10; }
+    if (r.kind == MCP_C_INVALID) { printf("FAILED: invalid answer (HTTP %d)\n", r.status); return 10; }
     {
-        mcp_span s = mcp_json_raw(&d, node);
-        printf("%s: %.*s\n", kind == MCP_C_RESULT ? "RESULT" : "ERROR", (int)s.n, s.p);
+        mcp_span s = mcp_json_raw(&r.doc, r.node);
+        printf("%s: %.*s\n", r.kind == MCP_C_RESULT ? "RESULT" : "ERROR", (int)s.n, s.p);
     }
-    return kind == MCP_C_RESULT ? 0 : 5;
+    return r.kind == MCP_C_RESULT ? 0 : 5;
 }
 #endif
