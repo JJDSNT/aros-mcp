@@ -6,7 +6,8 @@ The engine runs on another machine and calls tools that a native AROS endpoint e
 program opens the connection outbound: nothing dials into AROS.
 
 This is the reference implementation for phase 1 of the OpenCode workstream (O1 to O5,
-[ISSUE-0023](../../AI_context/issues/ISSUE-0023.md); plan in
+[ISSUE-0023](../../AI_context/issues/ISSUE-0023.md), and the O5.1 follow-up,
+[ISSUE-0025](../../AI_context/issues/ISSUE-0025.md); plan in
 [opencode-interoperability.md](../../docs/opencode-interoperability.md)). It is an example, not
 part of `mcp.library`. It defines no public ABI. The engine's routes it uses are experimental
 upstream; the work is pinned to engine v2.4.5.
@@ -81,12 +82,15 @@ changes this work caused are general:
 | Structured refusal | Event `refused`: call id, reason `busy`, effect `none`, connection generation, slots occupied. Emitted by `oca_core` (transport-free) | `test_oca`; host bench checks every field; the Zune list shows "refused, busy (4 running), nothing sent" |
 | Completion wakes the loop | A worker ends with `wake_owner`; the net task sleeps in `plat_select(-1)` | TSAN-clean host bench; the window's longest gap on AROS 115 ms over 165 ticks of 100 ms |
 | Cancel reaches running calls | The engine's `notifications/cancelled` or the window: `plat_stop` / the library's cancel on that slot's call | Host and AROS benches: effect `unknown`, nothing answered after the cancel |
-| Cancel of a call not yet begun | A worker checks `cancel` under the lock before arming: CANCELLED, effect none, nothing sent | Code path (`oca_bridge.c`, `worker`); the interval is too short to bench deterministically |
+| Cancel of a call not yet begun | A worker checks `cancel` under the lock before arming; a cancel after arming reaches the caller before it sends: CANCELLED, effect none, nothing sent | Deterministic (O5.1): a bench-only gate (`test_gate`, `OCA_TEST_GATE` / `GATE`) holds the worker at each of the two points (taken, armed) until the cancel was taken, by the engine and on AROS; host and AROS: 4/4 cancelled, effect none; the AROS endpoint counted `test_sleep runs 1` (only the call let go) |
 | Disconnect invalidates replies | Each connection has a generation; a completion of an older one is `undeliverable` and never sent | Host and AROS benches: "lost call" not replayed, counter `undeliverable` |
 | Ownership of buffers | Each worker owns its argument and answer buffers; the core reads them only once the worker is done; a link message stays the link's until the next call | ASan/UBSan and TSAN host benches (a TSAN report on the catalog read was fixed: the result is read only after `done`) |
 | Effects NONE / UNKNOWN / DONE | From the caller: none when nothing was sent, done when the server answered, unknown otherwise | Host bench: native errors answered with effect done, cancels unknown, refusals none |
 | No automatic replay | Nothing is sent twice: a lost call ends as `undeliverable` | Benches above |
 | Slow test tools not in production catalogs | `mcpserver` registers `test_*` only with `TEST`; `EXPOSE test_sleep` without it fails | `ocapp.script`: refused at start; the app's catalog has 1 tool, no `test_sleep` |
+| Native era independent of the engine's | The engine leg is the route's (legacy); the native leg is `ERA` / `OCA_ERA` (auto, modern, legacy) | O5.1, host and AROS: one dual endpoint per native era, read from its era counters (auto and modern served modern only, legacy legacy only); same answer to the engine; a `NOLEGACY` endpoint serves auto and refuses legacy for its version |
+| Several clients in one location | Attachments are keyed by name and location | O5.1: two bridges under different names called from one script, each took only its own call; host: a third under a taken name attached too, and a call reached exactly one of them |
+| No silent weak randomness, no hang | `oca_link_global` asks OpenSSL for random bytes first and refuses with the reason | O5.1, m68k (no `entropy.resource`): `mcpattach` refuses at start ("no entropy source"); without the check libcurl's global init never returned there |
 
 ## The WebSocket adapter: experimental
 
@@ -97,21 +101,28 @@ port's own configure options plus `--enable-websockets` (see Dependencies).
 
 Limitations:
 
-- **Plaintext only so far.** The engine leg runs over `http://`, with the password in Basic
-  authentication. `wss://` would work through libcurl and OpenSSL, but it is not tested here, and
-  the engine binds where you tell it. Use it only on a host-only or trusted network. WSS and a
-  shared WebSocket service belong to [aros-websockets](https://github.com/JJDSNT/aros-websockets)
-  and the TLS work; this example does not condition on them.
+- **WSS works, plaintext is still the default.** The engine serves plain HTTP only. Behind a TLS
+  front, `mcpattach ENGINE https://... ENGINECA file` (host: `OCA_ENGINE_CA`) gives `wss://`, curl
+  verifying the certificate with OpenSSL. Tested on the host and on hosted AROS: a call answered, and
+  a wrong authority refused ("self-signed certificate"). Over `http://` the password travels in
+  Basic authentication: use that only on a host-only or trusted network. A shared WebSocket service
+  belongs to [aros-websockets](https://github.com/JJDSNT/aros-websockets).
 - **The route is experimental upstream** (`/api/experimental/client-mcp`). It speaks the legacy
   MCP era (2025-11-25). The bridge pins it and checks it against engine v2.4.5 only.
-- **Authentication:** Basic only, no tickets. `mcpattach` reads the password from `PASSWORD` or
-  `ENV:OPENCODE_PASSWORD`; the patched app uses the password it connected with.
+- **Authentication to the engine:** Basic only, no tickets. `mcpattach` reads the password from
+  `PASSWORD` or `ENV:OPENCODE_PASSWORD`; the patched app uses the password it connected with.
+  Authentication of clients on the AROS endpoint (direct mode) is [ADR 015](../../docs/adr-015.md),
+  under analysis.
 - **Size.** libcurl, OpenSSL and the port's oc_ws are linked statically: `mcpattach` is 4.9 MB
   stripped, the patched app 6.0 MB stripped (x86_64). The app links them already, so the bridge
   adds little to it. A shared WebSocket service would remove the copy from `mcpattach`.
-- **m68k not built.** The port and contrib's curl/OpenSSL target x86_64 here.
-- **One client per location.** Two bridges with the same name in the same directory were not
-  tested; the engine keys attachments by name and location.
+- **m68k: builds, refuses.** `deps.sh aros` with `AROS_ARCH=m68k` and `make aros AROS_ARCH=m68k`
+  build contrib's OpenSSL and curl and `mcpattach` (6.5 MB) for m68k. The emulated 68030 has no
+  `entropy.resource`, so OpenSSL has no random bytes, and `mcpattach` refuses at start with that
+  reason. The patched app was not built for m68k.
+- **Names.** Attachments are keyed by name and location: give each bridge its own `NAME`. Two
+  attachments under one name were both accepted by the engine; which one a call reaches is the
+  engine's choice, so avoid it.
 
 ### Entropy
 
@@ -125,10 +136,14 @@ seeded from time and addresses when `entropy.resource` is missing (AROS CRT, ups
 This was a reason to drop the bridge's own earlier WebSocket client, which used it.
 
 Neither the bridge nor the app touches `entropy.resource`: applications go through the C library,
-which owns it. Limitations, recorded rather than reopened here:
+which owns it. Before libcurl starts, `oca_link_global` asks OpenSSL for 16 random bytes and refuses
+when there are none (O5.1). On m68k without `entropy.resource`, `RAND_bytes` fails loudly ("entropy
+source strength too weak"), while `curl_global_init()` was seen never to return
+(`tests/aros/ocinit.c` shows each step). Limitations, recorded rather than reopened here:
 
 - the quality of the software collector behind `entropy.resource`;
-- m68k systems without it.
+- m68k systems without it (the bridge refuses there; the patched app would meet the hang in its own
+  libcurl init).
 
 Masks protect intermediaries, not secrecy. The engine leg is plaintext regardless.
 
@@ -144,7 +159,8 @@ Every input is pinned by sha256 and fetched from its origin by [deps/deps.sh](de
 | OpenSSL | 4.0.1, sha256 `2db3f3a0…7dd09` | Apache-2.0 | libcurl's TLS and `Curl_rand`, static |
 | AROS contrib patches | commit `5783e056d45e3c8ba0409b551c56667098c58b07`: `curl-8.21.0-aros.diff`, `openssl-4.0.1-aros.diff` | as contrib | `Curl_aros_SocketBase`, the AROS ports |
 | jansson | 2.14.1, sha256 `2521cd51…e2b3` (GPG: Petri Lehtinen, B5D6 953E 6D50 59ED 7ADA 0F2F D365 7D24 D058 434C) | MIT | Only the patched app |
-| AROS toolchain | x86_64 cross gcc 10.5 (`x86_64-aros-gcc`) and an SDK of the same master | AROS | AROS builds |
+| AROS toolchain | x86_64 cross gcc 10.5 (`x86_64-aros-gcc`) and an SDK of the same master; m68k: the b35 gcc 6.5 and the mcpmaster m68k SDK | AROS | AROS builds |
+| aros-mcp's mbedTLS build | the root Makefile's `build/mbed-host` (from the AROS tree's mbedTLS sources) | Apache-2.0 | The host bridge's TLS to the native endpoint (`OCA_NATIVE_CA`), as `mcptls.library` on AROS |
 
 curl's configure options are those of the port's `ci/build-deps.sh`, with `--enable-websockets`.
 `deps.sh` refuses a curl without WebSockets or without OpenSSL. On the host, curl is built against
@@ -167,7 +183,13 @@ make -C examples/opencode4aros deps-aros          # OpenSSL, libcurl, jansson fo
 sh tools/build-aros.sh build/aros-x64             # mcp.library and mcpserver of this tree
 make -C examples/opencode4aros aros               # mcpattach
 make -C examples/opencode4aros port port-aros     # the port, patched, and the patched OpenCode app
+
+# m68k (builds; refuses to run without entropy.resource, see Entropy)
+AROS_ARCH=m68k AROS_CC=.../m68k-aros-gcc AROS_SDK=.../amiga-m68k/AROS/Developer \
+  sh examples/opencode4aros/deps/deps.sh aros && make -C examples/opencode4aros aros AROS_ARCH=m68k
 ```
+
+`mcpattach` and `mcp.library` carry the SDK they were built for in `$VER` (`Version FILE FULL`).
 
 Outputs: `build/oc4a/out/{ocabridge,ocabridge_tsan.sh,test_oca}` on the host,
 `build/oc4a/out/aros-x86_64/{mcpattach,OpenCode}` for AROS. `deps.sh` was run clean into a fresh
@@ -200,7 +222,12 @@ Then either front end.
   The password is `PASSWORD`, or else `ENV:OPENCODE_PASSWORD`. Its window shows the state, the
   catalog and each call; it can cancel the selected call, reconnect and quit. Other arguments:
   `NAME` (default `aros`), `DIR`, `NATIVE`/`NPORT` (default 127.0.0.1:8765), `ERA`, `TIMEOUT`,
-  `LOG`, `CMD`, `SECONDS` and `NOGUI`; see the header of `server/mcpattach.c`.
+  `LOG`, `CMD`, `SECONDS` and `NOGUI` (headless); `ENGINECA` (a `wss://` engine behind TLS),
+  `NATIVECA`/`NATIVENAME` (a TLS native endpoint, verified through `mcptls.library`), and `GATE`
+  (benches only); see the header of `server/mcpattach.c`.
+- **Unattended.** The patched app with `SECS` and `PROMPT` as well sends its prompt only once the
+  AROS tools are attached, then prints a summary line with `aros tools attached, N answered`, and
+  fails when none was answered (`ocapphl.script`).
 
 ![mcpattach on hosted AROS during a call](img/mcpattach.png)
 
@@ -214,9 +241,13 @@ All of them need the engine binary: `OPENCODE=path/to/opencode` (v2.4.5).
 |---|---|---|
 | Unit: `oca_core` | `make -C examples/opencode4aros test` (also in the root `make test`) | 47 checks, 0 failures |
 | Host bridge, ASan/UBSan, then TSAN | `make -C examples/opencode4aros check OPENCODE=...` | 24 passed, 0 failed, each |
-| Hosted AROS O3: `mcpattach` | `tests/aros/ocae2e.script` + `tests/opencode/run_aros_host.sh` | 13 passed; the window's longest gap 115 ms |
+| Host O5.1: eras, clients, deterministic cancel, WSS, native TLS; ASan/UBSan, then TSAN | `CHECK=o51_check.py POSIX_SERVER=... POSIX_SERVER_TLS=... tests/opencode/run_bridge.sh ...` | 27 passed, 0 failed, each |
+| Hosted AROS O3: `mcpattach` | `tests/aros/ocae2e.script` + `tests/opencode/run_aros_host.sh` | 13 passed; the window's longest gap 105 to 135 ms |
 | Hosted AROS: the patched app | `tests/aros/ocapp.script` + `CHECK=app_check.py run_aros_host.sh` | 6 passed |
+| Hosted AROS: the patched app unattended | `tests/aros/ocapphl.script` + `CHECK=app_headless_check.py` | 7 passed |
+| Hosted AROS O5.1: the same as on the host, through mcp.library, 12 bridges | `tests/aros/oc51.script` + `CHECK=aros51_check.py CERTS=...` | 24 passed |
 | Hosted AROS O4: the engine's own client, no bridge | `tests/aros/ocdirect.script` + `tests/opencode/run_direct_host.sh` | 37 passed |
+| Emulated m68k (68030) | `tests/aros/ocm68k.script` + `CHECK=m68k_check.py`, `run_amiga.py` | 3 passed: refused at start for want of entropy |
 | Era observability (host) | `make test-era` | 166 PASS, ASan and TSAN |
 
 How to run the hosted ones is in [docs/test-benches.md](../../docs/test-benches.md). O4 shows the
@@ -230,8 +261,14 @@ engine's `auto` setting negotiating the modern era in two independent ways:
 The `legacy` setting is refused by the modern-only endpoint (-32020) and counted as a version
 refusal there.
 
-Not run: m68k, two clients in one location, the bridge's name colliding with a configured server,
-WSS.
+Not run: the bridge's name colliding with a server configured in the engine, WSS with a real
+certificate authority, the patched app on m68k, a machine with `entropy.resource` on m68k.
+
+One observation from O5.1: an `mcp.library` endpoint runs one plain tool at a time with the default
+two workers (`max_sync = workers - 1`, so that slow tools cannot take the worker that serves
+listings). Two calls through two bridges to one endpoint took 2.3 s and 4.5 s for 2 s each. A
+program that wants more opens its endpoint with `MCPA_Workers` and `MCPA_MaxSync`; `mcpserver` has no
+switch for it.
 
 ## Licence
 

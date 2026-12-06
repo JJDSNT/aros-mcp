@@ -12,8 +12,9 @@ An application should not need its own MCP stack to take part. It describes what
 do; the protocol, the limits, the network and the life of each request are the
 infrastructure's business.
 
-> Experimental. There is working code, and no stable API or ABI. Connections are plain
-> HTTP without authentication: use it on a trusted test bench only. No claim of protocol
+> Experimental. There is working code, and no stable API or ABI. Endpoints have no client
+> authentication yet ([ADR 015](docs/adr-015.md), under analysis); TLS is optional and needs an
+> entropy source (not on m68k today). Use it on a trusted test bench only. No claim of protocol
 > conformance is made.
 
 ## What it is for
@@ -87,23 +88,29 @@ never a reason to trust it.
 
 | | Demonstrated on AROS | Planned or open |
 |---|---|---|
-| Provide | server over Streamable HTTP, several endpoints in one program, tools | resources, prompts, change notifications |
-| Consume | native client, checked against an official test tool | multi round-trip requests, TLS |
-| Discover | publish, browse and follow changes over DNS-SD | secure endpoints, several interfaces |
-| Providers | plain callbacks, another task, loaded module with deferred answers; small CAMD and ARexx providers, the same source as task, module and server of its own | registration and activation, providers with resources and bulk data |
-| Trust | per-tool exposure, bounded resources, strict input checking | TLS, authentication, policy by declared effects |
-| Form | programs and internal code | shared `mcp.library`, application SDK, system provider |
+| Provide | server over Streamable HTTP in both MCP eras (2025-11-25 and 2026-07-28), several endpoints in one program, tools, era counters | resources, prompts, change notifications |
+| Consume | native client in both eras (auto, modern, legacy), with why an era was chosen; Claude Code, the Python and TypeScript SDKs and the OpenCode engine as clients of AROS | multi round-trip requests |
+| Discover | publish, browse and follow changes over DNS-SD; builds without DNS-SD for SDKs that lack it | several interfaces |
+| Providers | plain callbacks, another task, loaded module with deferred answers; small CAMD and ARexx providers | registration and activation, providers with resources and bulk data |
+| Trust | per-tool exposure, test tools only with `TEST`, bounded resources, strict input checking, optional TLS (server and verified client, hosted AROS) | client authentication ([ADR 015](docs/adr-015.md)), TLS on m68k, policy by declared effects |
+| Form | `mcp.library` (internal, provisional), `mcptls.library`, programs | public SDK and ABI, system provider |
+| Applications | [OpenCode4Aros](examples/opencode4aros/README.md): AROS tools for the OpenCode engine through a bridge (the port's own WebSocket), in the port's Zune app; and the engine dialling AROS directly | phase 2: discovery and remote tools from the app |
 
 Evidence, limits and open work are in [AI_context](AI_context/current_state.md).
 
 ## Documentation
 
 - [Decisions](docs/decisions.md) and [ADR 011](docs/adr-011.md): provider, endpoint, transport
+- [OpenCode interoperability](docs/opencode-interoperability.md) and its [reference implementation](examples/opencode4aros/README.md)
 - [Provider model](docs/provider-model.md), [exercises](docs/provider-exercises.md), [lifecycle principles](docs/operation-lifecycle.md)
 - [Architecture](docs/architecture.md), [native library](docs/mcp-library.md), [system integration](docs/system-mcp.md)
 - [Discovery](docs/discovery.md), [security](docs/security.md), [portability](docs/portability.md)
 - [Use cases](docs/use-cases.md), [validation](docs/validation.md), [research](docs/research.md), [roadmap](docs/roadmap.md)
 
-`make test` builds and runs the host tests. `tools/build-aros.sh` cross-builds the programs.
+`make test` builds and runs the host tests; [test benches](docs/test-benches.md) lists the others
+(hosted AROS and emulated m68k). `tools/build-aros.sh OUT` cross-builds the programs, once per SDK:
+an AROS binary runs only on a system built from a matching SDK, and each `$VER` is stamped with
+the target, task layout and library-base convention it was built for. Options: `AROS_RTLIB`
+(instead of `-lgcc`), `AROS_NODNSSD=1` (no DNS-SD headers), `AROS_CFLAGS`, `AROS_BUILD_ID`.
 
 [MIT license](LICENSE).

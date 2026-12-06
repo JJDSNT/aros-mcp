@@ -65,18 +65,26 @@ superseded in part):
     ISSUE-0022.
 - **O5.** Done: README, Makefile, server, patches, client scope, pinned deps (a clean `deps.sh`
   run), screenshots, benches.
-- **Not run:**
-  - m68k for the bridge;
-  - WSS on the engine leg;
-  - two clients in one location;
-  - a deterministic cancel between hand-off and arming.
+- **O5.1** ([ISSUE-0025](issues/ISSUE-0025.md), [note](research/2026-12-06-opencode-o51.md)),
+  done, closure awaiting the maintainer's approval; Phase 2 not started:
+  - the patched app unattended (`SECS`, `PROMPT`, `AROSTOOLS`): 7 checks;
+  - the native era independent of the engine's, read from endpoint counters; two clients in one
+    location; cancel at both pre-send points made deterministic by bench-only gates; WSS on the
+    engine leg and TLS on the native leg, wrong authorities refused. Host 27 checks (ASan,
+    TSAN), hosted AROS 24 (12 bridges);
+  - m68k: `mcpattach` builds (contrib OpenSSL/curl for m68k) and refuses at start for want of
+    entropy, 3 checks; without the check libcurl's init never returned there;
+  - observation: an mcp.library endpoint runs one plain tool at a time by default
+    (`max_sync = workers - 1`);
+  - direct-mode authentication: [ADR 015](../docs/adr-015.md), proposed for analysis, nothing
+    implemented; what the downstream user means by "token auth" is being asked.
 
 **Builds per SDK** ([note](research/2026-12-06-sdk-builds.md), from a downstream user's report):
 `tools/build-aros.sh` takes `AROS_NODNSSD=1` (no `dnssd.h`: nothing announced, finds give
 `MCPR_NODNSSD`) and `AROS_RTLIB` (instead of `-lgcc`). Every `$VER` is stamped with target, task
 layout (`tc_SpinLock`) and library-base convention, read from the SDK
 (`tools/aros-build-id.sh`). Checked on x86_64 and m68k, and hosted (`nodnssdbuild.script`, and
-`find.script` as regression). Open: what "token auth" means to them; a run on a `tc_SpinLock` SDK.
+`find.script` as regression). Open: what "token auth" means to them (asked; direct-mode authentication is ADR 015); a run on a `tc_SpinLock` SDK; the r12 objdump heuristic was seen to give false positives with gcc and is not validated with clang.
 
 Next: phase 2 (O6 to O10, ISSUE-0024, assessed, not started). It covers discovery through
 `McpFind`, one Zune list of engine-known and discovered servers, connect and manage, and the

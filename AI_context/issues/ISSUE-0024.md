@@ -75,4 +75,6 @@ Nothing here waits for aros-websockets or for the TLS consolidation.
   servers" list (O7 must show them from the bridge).
 - The bridge's layers (`oca_core`, `oca_bridge`, a caller, `oca_link`, `oca_front`) are the base
   for O9.
+- 2026-12-06: not started. Phase 2 waits for the maintainer's approval of the O5.1 closure
+  (ISSUE-0025).
 

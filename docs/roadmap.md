@@ -20,8 +20,8 @@ This workstream is not a gate in the table above and does not change it. Plan an
 
 | Phase | Steps | Status |
 |---|---|---|
-| 1. AROS as an MCP server for the engine | O1 contract, O2 isolated attachment, O3 a native tool through mcp.library with Zune, O4 direct HTTP control, O5 reproducible example | Done on hosted AROS ([ISSUE-0023](../AI_context/issues/ISSUE-0023.md)); reference implementation in [examples/opencode4aros](../examples/opencode4aros/README.md). m68k not run. |
-| 2. AROS as an MCP client front end for the engine | O6 discovery through `McpFind`, O7 one list of engine-known and discovered servers, O8 connect and manage, O9 the engine using remote tools through mcp.library, O10 validation in both directions | Assessed, not started ([ISSUE-0024](../AI_context/issues/ISSUE-0024.md)) |
+| 1. AROS as an MCP server for the engine | O1 contract, O2 isolated attachment, O3 a native tool through mcp.library with Zune, O4 direct HTTP control, O5 reproducible example | Done on hosted AROS ([ISSUE-0023](../AI_context/issues/ISSUE-0023.md)); reference implementation in [examples/opencode4aros](../examples/opencode4aros/README.md). O5.1 follow-up ([ISSUE-0025](../AI_context/issues/ISSUE-0025.md)): headless app, eras, deterministic cancel, several clients, WSS and native TLS on host and hosted AROS; m68k builds and refuses for want of entropy. Closure awaits the maintainer; direct-mode authentication is [ADR 015](adr-015.md), proposed. |
+| 2. AROS as an MCP client front end for the engine | O6 discovery through `McpFind`, O7 one list of engine-known and discovered servers, O8 connect and manage, O9 the engine using remote tools through mcp.library, O10 validation in both directions | Assessed, not started; waits for the approval of the O5.1 closure ([ISSUE-0024](../AI_context/issues/ISSUE-0024.md)) |
 
 Neither phase waits for aros-websockets or for the TLS consolidation. The example is not part of
 mcp.library's ABI.
