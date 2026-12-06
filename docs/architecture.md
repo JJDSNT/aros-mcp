@@ -28,4 +28,4 @@ This is a future interoperability direction, not a new implementation milestone 
 
 The optional bidirectional adapter will initially be developed in the [aros-agents repository](https://github.com/JJDSNT/aros-agents/blob/main/docs/providers.md), as a separate component outside the agents.library core. Its implementation is not a responsibility of mcp.library or a deliverable of the current MCP roadmap. Neither library acquires a mandatory build-time or runtime dependency on the other.
 
-The adapter's packaging remains open; a separate repository may be considered later if its lifecycle warrants it.
+The adapter's packaging remains open. No third repository is planned. Any future consolidation of the two existing repositories would be an organizational decision and must preserve library independence.
