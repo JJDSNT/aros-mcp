@@ -1,13 +1,13 @@
 ---
 id: ISSUE-0018
 title: "ARDA as the first use case of mcp.library: diagnostics, then control"
-status: doing
+status: done
 priority: high
 type: feature
 owner: jaime
 milestone: none
 created_at: 2026-12-05
-updated_at: 2026-12-05
+updated_at: 2026-12-06
 blockers: []
 depends_on: [ISSUE-0012, ISSUE-0010, ISSUE-0013, ISSUE-0014]
 ---
@@ -189,3 +189,12 @@ Placed as **P1b**, after P1 works on loopback, and gated by the conditions above
   any use off a trusted bench (ISSUE-0013, ISSUE-0010); the real reboot not exercised; STACK by a
   CLI's command name refused by ARDA (by address works); Claude Code diagnosing through the ARDA
   endpoint (optional).
+- 2026-12-06: **done.** Claude Code found the ARDA endpoint by DNS-SD knowing nothing of it, learned
+  the protocol from the server's errors, called all 17 read-only diagnostics on the emulated m68k
+  and wrote a real diagnosis of the system, separating observation from inference; its first risk
+  was the endpoint's lack of authentication and TLS. Limitations kept: no authentication and
+  plaintext (ISSUE-0013, ISSUE-0010) before any use off a trusted bench, above all of P2 and P3;
+  control mode of ARDA itself has no authentication and local programs reach it; the real REBOOT
+  not exercised; STACK by a CLI's command name refused by ARDA; `ardamcp` keeps its answers within
+  4 096 JSON nodes and 128 KB (a larger system would need paging); the anomalies the agent
+  reported are leads, unverified. P2 and P3 stay off unless exposed by name.

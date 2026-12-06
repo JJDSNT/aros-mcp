@@ -1,0 +1,20 @@
+; ISSUE-0018: Claude Code finds the ARDA endpoint by itself (DNS-SD) and diagnoses this AROS
+; (agent_discover.sh with AGENT_PROMPT). Read-only diagnostic tools only; ARDA without CONTROL.
+Copy C:mcp.library LIBS:
+Execute SYS:System/Network/AROSTCP/S/startnet
+Wait 8
+Run >SYS:out/arda-agent.log SYS:Developer/Debug/ARDA
+Wait 2
+Run >SYS:out/ardamcp.log C:ardamcp DIAGNOSTICS LISTEN 0.0.0.0 PORT 8765 PUBLISH "AROS ARDA"
+Wait 4
+Echo >SYS:out/go go
+Lab wait
+If EXISTS SYS:out/host-done
+  Skip done
+EndIf
+Wait 3
+Skip wait BACK
+Lab done
+Status >ENV:pid COMMAND=C:ardamcp
+Break $pid C
+Wait 4

@@ -1,8 +1,18 @@
 # Current state — aros-mcp
 
-Updated: 2026-12-05
+Updated: 2026-12-06
 
-## Now (2026-12-05)
+## Now (2026-12-06)
+
+**ISSUE-0018 (ARDA) is done** ([evidence](research/2026-12-05-arda.md)): the ARDA client, the read-only
+diagnostics, memory reading and control behind exposure by name, publication by DNS-SD, and Claude
+Code finding the endpoint by itself and diagnosing the emulated m68k AROS. **ISSUE-0013 (TLS) is
+in progress**, step T1: TLS as an optional transport of the loop over a private mbedTLS, the linked
+`mcpserver` first ([T1](research/2026-12-06-tls.md), [ADR 012](../docs/adr-012.md), proposed);
+plaintext endpoints are announced only with `PLAIN`. Next: TLS in mcp.library, after measuring
+the shared-state options.
+
+## Before (2026-12-05)
 
 Resumed by the maintainer on 2026-12-05 for **ISSUE-0012, the internal mcp.library**. L1, the
 shell, L2, an endpoint through the library, and L3, provider sessions through it (trial C, D, A
@@ -76,7 +86,7 @@ what was learned, apart from MCP: [principles](../docs/operation-lifecycle.md).
 | [0015](issues/ISSUE-0015.md) | Architectural exercises for the provider contracts | none | done | high |
 | [0016](issues/ISSUE-0016.md) | Evaluate application.library before any new registry | none | doing | high |
 | [0017](issues/ISSUE-0017.md) | Refactor for the provider contract (R1 to R5, R7) | none | done | critical |
-| [0018](issues/ISSUE-0018.md) | ARDA as the first use case of mcp.library | none | doing (P0 to P3 built on the bench; auth/TLS before use off it) | high |
+| [0018](issues/ISSUE-0018.md) | ARDA as the first use case of mcp.library | none | done (2026-12-06; limitations recorded) | high |
 | [0019](issues/ISSUE-0019.md) | More transports: stdio and Exec message ports | none | backlog (after L6, no priority change) | medium |
 
 ## Pinned revisions
