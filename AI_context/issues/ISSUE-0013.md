@@ -69,5 +69,11 @@ Evaluate the mbedTLS port in the AROS tree for server and client; cost on m68k; 
   `mcptls.library`). Host: three TLS endpoints and a plain one under load, ASan and TSAN (mbedTLS
   instrumented) clean, every arena back to its base, an endpoint made again while the others
   serve. Hosted AROS 8 of 8. m68k A/B, host idle: handshakes +10 to 18 % (allocation cost); abnormal
-  removal inside a short locked section blocks other TLS endpoints (ADR 006), stated. Next: reduce
-  the allocation cost, then T3 (TLS in mcp.library), then client TLS.
+  removal inside a short locked section blocks other TLS endpoints (ADR 006), stated.
+- 2026-12-06: T2 cost located with a microbenchmark on m68k: the registry semaphore around each of
+  ~43 000 allocations (+19 %), not the arena (+0 %) nor mbedTLS's mutexes. Fixed with a lock-free
+  lookup of the calling task's own arena: +0.7 % in the same benchmark (T1's pool: +2.3 %); the
+  full m68k handshake run not repeated. Follow-ups kept open, not tuned now: **handshake latency
+  on m68k** (about 20 s) and **connection blocking** (a handshake blocks the other connections of
+  its endpoint). Next: T3, TLS in mcp.library (a CRT-free `mcptls.library` opened on demand),
+  then client TLS.

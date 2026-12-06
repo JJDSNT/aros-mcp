@@ -68,64 +68,90 @@ static void up_lock(void) { pthread_mutex_lock(&up_mx); }
 static void up_unlock(void) { pthread_mutex_unlock(&up_mx); }
 #endif
 
-/* ---- the arenas, chosen by the calling task ---- */
+/* ---- the arenas, chosen by the calling task ----
+ * About 43 000 allocations and frees per handshake's computation: on m68k a semaphore around each
+ * cost 20 % of it (tests/tls/allocbench.c). So the common path takes no lock:
+ * - a task only ever looks up its own entry in `attached`, and that entry is written only by the
+ *   task itself (attach, detach) or by mcp_tls_free once no attached task uses the instance; the
+ *   lookup reads it with atomic loads, writers serialise on the registry lock;
+ * - an instance's arena is used by its attached task only (mcp_tls.h), so allocating from it, or
+ *   freeing one of its blocks, needs no lock;
+ * - the global arena (unattached tasks: PSA's own state) and a block freed by a task that does not
+ *   own it go through the registry lock. */
 #define MAX_ATTACHED 32
 static struct { uintptr_t task; mcp_arena *arena; } attached[MAX_ATTACHED];
-static mcp_arena *arenas[MAX_ATTACHED];            /* every live instance's, for frees */
+static int n_hi;                                    /* entries in use lie below this index */
+static mcp_arena *arenas[MAX_ATTACHED];             /* every live instance's, for frees */
+static int n_arenas;
 static mcp_arena global_arena;
 static unsigned char global_mem[MCP_TLS_GLOBAL];
 static int instances;
 
-static mcp_arena *arena_of_task(uintptr_t t)
+static mcp_arena *own_arena(uintptr_t t)            /* no lock: see above */
 {
-    int i;
-    for (i = 0; i < MAX_ATTACHED; i++) if (attached[i].arena && attached[i].task == t) return attached[i].arena;
-    return &global_arena;                   /* PSA's own state, made during the global init */
+    int i, n = __atomic_load_n(&n_hi, __ATOMIC_ACQUIRE);
+    for (i = 0; i < n; i++) {
+        mcp_arena *a = __atomic_load_n(&attached[i].arena, __ATOMIC_ACQUIRE);
+        if (a && __atomic_load_n(&attached[i].task, __ATOMIC_RELAXED) == t) return a;
+    }
+    return NULL;
 }
 
 static void *a_calloc(size_t n, size_t size)
 {
+    mcp_arena *a;
     void *p;
     if (size && n > (size_t)-1 / size) return NULL;
+    if ((a = own_arena(me())) != NULL) return mcp_arena_alloc(a, n * size);
     reg_lock();
-    p = mcp_arena_alloc(arena_of_task(me()), n * size);
+    p = mcp_arena_alloc(&global_arena, n * size);
     reg_unlock();
     return p;
 }
 
 static void a_free(void *p)
 {
+    mcp_arena *a;
     int i;
     if (!p) return;
+    if ((a = own_arena(me())) != NULL && mcp_arena_owns(a, p)) { mcp_arena_free(a, p); return; }
     reg_lock();
-    for (i = 0; i < MAX_ATTACHED; i++)
-        if (arenas[i] && mcp_arena_owns(arenas[i], p)) { mcp_arena_free(arenas[i], p); break; }
-    if (i == MAX_ATTACHED) mcp_arena_free(&global_arena, p);    /* ignores what is not its own */
+    a = &global_arena;
+    for (i = 0; i < n_arenas; i++) if (mcp_arena_owns(arenas[i], p)) { a = arenas[i]; break; }
+    mcp_arena_free(a, p);                   /* ignores what is not its own */
     reg_unlock();
 }
 
 static int attach_task(mcp_arena *a, uintptr_t t)
 {
-    int i, free_at = -1;
+    int i, free_at = -1, rc = 0;
     reg_lock();
-    for (i = 0; i < MAX_ATTACHED; i++) {
-        if (attached[i].arena && attached[i].task == t) {   /* one arena per task at a time */
-            reg_unlock();
-            return attached[i].arena == a ? 0 : -1;
-        }
-        if (!attached[i].arena && free_at < 0) free_at = i;
+    for (i = 0; i < n_hi; i++) {
+        mcp_arena *x = attached[i].arena;
+        if (x && attached[i].task == t) break;      /* one arena per task at a time */
+        if (!x && free_at < 0) free_at = i;
     }
-    if (free_at >= 0) { attached[free_at].task = t; attached[free_at].arena = a; }
+    if (i < n_hi) rc = attached[i].arena == a ? 0 : -1;
+    else {
+        if (free_at < 0 && n_hi < MAX_ATTACHED) free_at = n_hi;
+        if (free_at < 0) rc = -1;
+        else {
+            __atomic_store_n(&attached[free_at].task, t, __ATOMIC_RELAXED);
+            __atomic_store_n(&attached[free_at].arena, a, __ATOMIC_RELEASE);
+            if (free_at == n_hi) __atomic_store_n(&n_hi, n_hi + 1, __ATOMIC_RELEASE);
+        }
+    }
     reg_unlock();
-    return free_at >= 0 ? 0 : -1;
+    return rc;
 }
 
 static void detach_task(mcp_arena *a, uintptr_t t, int all)
 {
     int i;
     reg_lock();
-    for (i = 0; i < MAX_ATTACHED; i++)
-        if (attached[i].arena == a && (all || attached[i].task == t)) attached[i].arena = NULL;
+    for (i = 0; i < n_hi; i++)
+        if (attached[i].arena == a && (all || attached[i].task == t))
+            __atomic_store_n(&attached[i].arena, (mcp_arena *)NULL, __ATOMIC_RELEASE);
     reg_unlock();
 }
 
@@ -301,19 +327,21 @@ static void t_detach(void *ctx) { detach_task(&((mcp_tls *)ctx)->arena, me(), 0)
 
 static int register_arena(mcp_arena *a)
 {
-    int i;
+    int ok;
     reg_lock();
-    for (i = 0; i < MAX_ATTACHED && arenas[i]; i++) ;
-    if (i < MAX_ATTACHED) arenas[i] = a;
+    ok = n_arenas < MAX_ATTACHED;
+    if (ok) arenas[n_arenas++] = a;
     reg_unlock();
-    return i < MAX_ATTACHED ? 0 : -1;
+    return ok ? 0 : -1;
 }
 
 static void unregister_arena(mcp_arena *a)
 {
     int i;
     reg_lock();
-    for (i = 0; i < MAX_ATTACHED; i++) if (arenas[i] == a) arenas[i] = NULL;
+    for (i = 0; i < n_arenas; )
+        if (arenas[i] == a) arenas[i] = arenas[--n_arenas];
+        else i++;
     reg_unlock();
 }
 

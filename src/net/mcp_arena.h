@@ -18,5 +18,10 @@ typedef struct {
 int mcp_arena_init(mcp_arena *a, void *mem, size_t size);
 void *mcp_arena_alloc(mcp_arena *a, size_t n);          /* zeroed; NULL when it does not fit */
 void mcp_arena_free(mcp_arena *a, void *p);             /* p from this arena, or NULL */
-int mcp_arena_owns(const mcp_arena *a, const void *p);
+/* Whether p lies inside the arena's block (inline: called on every free). */
+static inline int mcp_arena_owns(const mcp_arena *a, const void *p)
+{
+    const unsigned char *q = (const unsigned char *)p;
+    return a->base && q > a->base && q < a->base + a->size;
+}
 #endif

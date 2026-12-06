@@ -12,7 +12,8 @@
  *   fixed global arena. Nothing is allocated from the system.
  * - Tasks: every call for one instance is made by one task at a time (the loop's, which owns the
  *   sockets, attached while it runs; the creating task during init). A task is attached to one
- *   instance at most, so the arena charged is never ambiguous. mbedTLS's global state (PSA, its lazily built tables)
+ *   instance at most, so the arena charged is never ambiguous. An instance's blocks are freed by
+ *   its attached task, or after that task has stopped using it (its arena takes no lock). mbedTLS's global state (PSA, its lazily built tables)
  *   is protected by its own mutexes (MBEDTLS_THREADING_ALT, given here: pthread on the host,
  *   SignalSemaphores on AROS). Plain endpoints never take them.
  * - Entropy: the system's (entropy.resource through the port's hook; getrandom on the host).

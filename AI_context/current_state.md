@@ -13,7 +13,10 @@ plaintext endpoints are announced only with `PLAIN`. T2: several TLS endpoints a
 ([T2](research/2026-12-06-tls-t2.md)): per-instance arenas charged by task, mbedTLS's own mutexes
 (SignalSemaphores on AROS), no lock spanning a handshake, plain endpoints untouched, the transport
 independent of plat (no circular dependency for a `mcptls.library`); host ASan and TSAN clean.
-Next (T3): TLS in mcp.library's endpoint attributes, then client TLS. The ARDA anomalies Claude
+Its m68k cost (a semaphore per allocation, +19 %) was measured and removed (+0.7 %). Follow-ups
+kept open: handshake latency on m68k (about 20 s) and a handshake blocking the other connections
+of its endpoint. Next (T3): TLS in mcp.library (a CRT-free `mcptls.library` opened on demand), then
+client TLS. The ARDA anomalies Claude
 Code reported stay recorded as unverified leads ([ARDA](research/2026-12-05-arda.md)), outside
 the MCP scope.
 

@@ -35,12 +35,6 @@ int mcp_arena_init(mcp_arena *a, void *mem, size_t size)
     return 0;
 }
 
-int mcp_arena_owns(const mcp_arena *a, const void *p)
-{
-    const unsigned char *q = p;
-    return a->base && q >= a->base + HDR && q < a->base + a->size;
-}
-
 void *mcp_arena_alloc(mcp_arena *a, size_t n)
 {
     blk **pp, *b;
