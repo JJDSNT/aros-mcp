@@ -148,7 +148,12 @@ int mcp_http_parse(const mcp_http_config *cfg, const char *buf, size_t head_len,
     if (!in_list(q->host, cfg->hosts)) return 403;
     if (q->origin.p && !own_origin(q->origin, cfg->hosts) && !in_list(q->origin, cfg->origins))
         return 403;
-    if (!eq(q->target, cfg->path)) return 404;
+    {                                   /* origin-form: the path, and a query this endpoint ignores */
+        mcp_span path = q->target;
+        for (i = 0; i < path.n && path.p[i] != '?'; i++) ;
+        path.n = i;
+        if (!eq(path, cfg->path)) return 404;
+    }
     if (!eq(q->method, "POST")) return 405;
     ct = q->ctype;
     if (!ct.p) return 415;

@@ -332,6 +332,11 @@ static void t_http(void)
     CHECK(http("GET /mcp HTTP/1.1\r\n" HH E_) == 405);
     CHECK(http("DELETE /mcp HTTP/1.1\r\n" HH E_) == 405);
     CHECK(http("POST /mcp/ HTTP/1.1\r\n" HH HC HL E_) == 404);
+    CHECK(http("POST /mcp?codemode=false HTTP/1.1\r\n" HH HC HL E_) == 0);   /* a query is ignored */
+    CHECK(http("POST /mcp? HTTP/1.1\r\n" HH HC HL E_) == 0);
+    CHECK(http("POST /mcp/?a=b HTTP/1.1\r\n" HH HC HL E_) == 404);
+    CHECK(http("POST /mcpx?a=b HTTP/1.1\r\n" HH HC HL E_) == 404);
+    CHECK(http("POST ?/mcp HTTP/1.1\r\n" HH HC HL E_) == 404);
     CHECK(http(H0 HC HL E_) == 400);
     CHECK(http(H0 HH HH HC HL E_) == 400);
     CHECK(http(H0 "Host: evil.example\r\n" HC HL E_) == 403);
