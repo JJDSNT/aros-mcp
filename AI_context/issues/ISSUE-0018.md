@@ -182,3 +182,10 @@ Placed as **P1b**, after P1 works on loopback, and gated by the conditions above
   17 checks on hosted and m68k; the ARDA endpoint found by DNS-SD from the host knowing nothing of the
   AROS, and used (m68k). The maintainer: P2 and P3 do not wait for TLS to be built on the bench; use
   off a trusted bench still needs authentication and TLS.
+- 2026-12-05: **P2 and P3 built and tested on the bench** (hosted and m68k, 35 checks each): memory
+  reading (PEEK, STACK, BACKTRACE) and control (GETENV, SETENV, LOG CLEAR, BREAK, DIR, GET, PUT,
+  DELETE, MKDIR, REBOOT with confirmation), each off unless exposed, destructiveHint said, paths
+  only under ALLOW prefixes; RUN, JOBS and WAIT never offered. Open: authentication and TLS before
+  any use off a trusted bench (ISSUE-0013, ISSUE-0010); the real reboot not exercised; STACK by a
+  CLI's command name refused by ARDA (by address works); Claude Code diagnosing through the ARDA
+  endpoint (optional).

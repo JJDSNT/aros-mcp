@@ -125,7 +125,7 @@ static void pages(void)
     size_t cap, n;
     int i, k, page, seen[PS * PT + 1];
     char body[700], cur[40];
-    mcp_tool hello = { "own", NULL, "d", "{\"type\":\"object\"}", on_, 8, 1, 1, plain, NULL, { 0, 0, 0 } };
+    mcp_tool hello = { "own", NULL, "d", "{\"type\":\"object\"}", on_, 8, 1, 1, plain, NULL, { 0, 0, 0 }, 0 };
     static const char *const bad[] = { "\"\"", "\"x\"", "\"-1\"", "\"1280\"", "\"9999999999\"", "1", "null", "\"1 \"", "{}" };
     a2[0].max = a2[0].max_quarantined = 100000;
     one = hello;
@@ -149,7 +149,7 @@ static void pages(void)
             qc[i].buf = qb[i]; qc[i].cap = 16;
             q[i].calls = &qc[i]; q[i].ncalls = 1; q[i].max_quarantine = q[i].max_failures = 1; q[i].tools = qt[i]; q[i].ntools = PT; q[i].wake = nop; q[i].ledger = &l2; q[i].block = 100;
             for (k = 0; k < PT; k++) {
-                mcp_tool t = { nm[i][k], NULL, "d", "{\"type\":\"object\"}", qn[i][k], 8, 1, (i * 7 + k) % 9 != 0, NULL, NULL, { 0, 0, 0 } };
+                mcp_tool t = { nm[i][k], NULL, "d", "{\"type\":\"object\"}", qn[i][k], 8, 1, (i * 7 + k) % 9 != 0, NULL, NULL, { 0, 0, 0 }, 0 };
                 sprintf(nm[i][k], "t%d_%d", i, k);
                 qt[i][k] = t;
             }
@@ -224,7 +224,7 @@ int main(void)
     memset(&sess, 0, sizeof sess);
     mcp_pool_init(&pool, &ops, reqs, 2);
     for (k = 0; k <= N; k++) {
-        mcp_tool t = { k < N ? names[k] : "hidden", NULL, "d", SCHEMA, sn[0][k], 32, 1, k < N, plain, &kinds[k], { 0, 0, 0 } };
+        mcp_tool t = { k < N ? names[k] : "hidden", NULL, "d", SCHEMA, sn[0][k], 32, 1, k < N, plain, &kinds[k], { 0, 0, 0 }, 0 };
         kinds[k] = k;
         tools[k] = t;
         ptools[k] = t;

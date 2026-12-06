@@ -27,7 +27,7 @@ static int hello(void *u, const mcp_token *t, const mcp_doc *a, int n, mcp_write
     return 0;
 }
 static mcp_node sn[8];
-static mcp_tool tool = { "hello", NULL, "x", "{\"type\":\"object\"}", sn, 8, 1, 1, hello, NULL, { 0, 0, 0 } };
+static mcp_tool tool = { "hello", NULL, "x", "{\"type\":\"object\"}", sn, 8, 1, 1, hello, NULL, { 0, 0, 0 }, 0 };
 static mcp_tool *table[1];
 static mcp_server srv = { "s", "0", NULL, table, 1, 0, NULL, 0, NULL };
 static plat net;

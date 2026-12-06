@@ -34,7 +34,7 @@ static int hello(void *u, const mcp_token *t, const mcp_doc *a, int n, mcp_write
     return 0;
 }
 static mcp_node sn[16];
-static mcp_tool tool = { "hello", NULL, "x", "{\"type\":\"object\"}", sn, 16, 1, 1, hello, NULL, { 0, 0, 0 } };
+static mcp_tool tool = { "hello", NULL, "x", "{\"type\":\"object\"}", sn, 16, 1, 1, hello, NULL, { 0, 0, 0 }, 0 };
 static mcp_tool *table[1];
 static mcp_node nodes[2][128];
 static mcp_server srv = { "b", "0", NULL, table, 1, 0, nodes[0], 128, NULL };
@@ -89,7 +89,7 @@ static void __attribute__((noinline)) serve(mcp_req *r)
 }
 
 #ifndef PLAIN
-static mcp_tool ptool = { "p_hello", NULL, "x", "{\"type\":\"object\"}", NULL, 16, 1, 1, NULL, NULL, { 0, 0, 0 } };
+static mcp_tool ptool = { "p_hello", NULL, "x", "{\"type\":\"object\"}", NULL, 16, 1, 1, NULL, NULL, { 0, 0, 0 }, 0 };
 static mcp_node pn[16];
 static mcp_session sess;
 static mcp_session *sessions[1] = { &sess };

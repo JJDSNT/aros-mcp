@@ -83,6 +83,96 @@ int arda_command(arda_conn *c, const char *line, arda_rx *rx, ULONG abort, LONG 
     return st == ARDA_DONE ? ARDA_C_OK : st == ARDA_LIMIT ? ARDA_C_LIMIT : ARDA_C_PROTOCOL;
 }
 
+static int send_all(arda_conn *c, const char *p, size_t n, ULONG abort, LONG ms)
+{
+    BASE;
+    size_t sent = 0;
+    LONG k;
+    int r;
+    while (sent < n) {
+        if ((r = wait_fd(c, 1, abort, ms)) <= 0) return r < 0 ? ARDA_C_ABORTED : ARDA_C_TIMEOUT;
+        k = send(c->fd, (APTR)(p + sent), n - sent, 0);
+        if (k < 0 && Errno() != EAGAIN && Errno() != EWOULDBLOCK) return ARDA_C_CLOSED;
+        if (k > 0) sent += (size_t)k;
+    }
+    return ARDA_C_OK;
+}
+
+/* Reads one response line into rx, a byte at a time, so that nothing beyond it is taken. */
+static int read_line(arda_conn *c, arda_rx *rx, ULONG abort, LONG ms)
+{
+    BASE;
+    char ch;
+    LONG k;
+    int r, st = ARDA_MORE;
+    while (st == ARDA_MORE) {
+        if ((r = wait_fd(c, 0, abort, ms)) <= 0) return r < 0 ? ARDA_C_ABORTED : ARDA_C_TIMEOUT;
+        k = recv(c->fd, &ch, 1, 0);
+        if (k < 0) { if (Errno() == EAGAIN || Errno() == EWOULDBLOCK) continue; return ARDA_C_CLOSED; }
+        if (k == 0) return ARDA_C_CLOSED;
+        st = arda_rx_feed(rx, &ch, 1);
+    }
+    return st == ARDA_DONE ? ARDA_C_OK : st == ARDA_LIMIT ? ARDA_C_LIMIT : ARDA_C_PROTOCOL;
+}
+
+int arda_get(arda_conn *c, const char *path, char *out, size_t cap, size_t *n, arda_rx *rx, ULONG abort, LONG timeout_ms)
+{
+    BASE;
+    char line[ARDA_MAX_LINE + 2];
+    size_t size = 0, got = 0;
+    const char *t;
+    int rc;
+    LONG k;
+    *n = 0;
+    if (strlen(path) + 4 > ARDA_MAX_LINE) return ARDA_C_BADLINE;
+    strcpy(line, "GET ");
+    strcat(line, path);
+    if (!arda_request_ok(line)) return ARDA_C_BADLINE;
+    strcat(line, "\n");
+    if ((rc = send_all(c, line, strlen(line), abort, timeout_ms)) != ARDA_C_OK) return rc;
+    if ((rc = read_line(c, rx, abort, timeout_ms)) != ARDA_C_OK) return rc;
+    if (rx->kind == ARDA_ERR) return ARDA_C_OK;
+    t = arda_rx_text(rx);
+    if (rx->kind != ARDA_OK_LINE || strncmp(t, "SIZE ", 5)) return ARDA_C_PROTOCOL;
+    for (t += 5; *t >= '0' && *t <= '9'; t++) size = size * 10 + (size_t)(*t - '0');
+    if (*t) return ARDA_C_PROTOCOL;
+    if (size > cap) return ARDA_C_LIMIT;                       /* the stream is lost: close */
+    while (got < size) {
+        int r;
+        if ((r = wait_fd(c, 0, abort, timeout_ms)) <= 0) return r < 0 ? ARDA_C_ABORTED : ARDA_C_TIMEOUT;
+        k = recv(c->fd, out + got, size - got, 0);
+        if (k < 0) { if (Errno() == EAGAIN || Errno() == EWOULDBLOCK) continue; return ARDA_C_CLOSED; }
+        if (k == 0) return ARDA_C_CLOSED;
+        got += (size_t)k;
+    }
+    *n = size;
+    return ARDA_C_OK;
+}
+
+int arda_put(arda_conn *c, const char *path, const char *data, size_t n, arda_rx *rx, ULONG abort, LONG timeout_ms)
+{
+    char line[ARDA_MAX_LINE + 2], num[12];
+    size_t i = sizeof num - 1, v = n;
+    int rc;
+    num[i] = 0;
+    do num[--i] = (char)('0' + v % 10); while ((v /= 10) && i);
+    if (strlen(path) + strlen(num + i) + 6 > ARDA_MAX_LINE) return ARDA_C_BADLINE;
+    strcpy(line, "PUT ");
+    strcat(line, path);
+    strcat(line, " ");
+    strcat(line, num + i);
+    if (!arda_request_ok(line)) return ARDA_C_BADLINE;
+    strcat(line, "\n");
+    if ((rc = send_all(c, line, strlen(line), abort, timeout_ms)) != ARDA_C_OK) return rc;
+    if ((rc = read_line(c, rx, abort, timeout_ms)) != ARDA_C_OK) return rc;
+    if (rx->kind == ARDA_ERR) return ARDA_C_OK;
+    if (n == 0) return ARDA_C_OK;                              /* "OK WROTE 0", nothing more */
+    if (rx->kind != ARDA_OK_LINE || strcmp(arda_rx_text(rx), "READY")) return ARDA_C_PROTOCOL;
+    if ((rc = send_all(c, data, n, abort, timeout_ms)) != ARDA_C_OK) return rc;
+    arda_rx_init(rx, rx->buf, rx->cap);
+    return read_line(c, rx, abort, timeout_ms);
+}
+
 void arda_close(arda_conn *c)
 {
     if (c->sockbase) {

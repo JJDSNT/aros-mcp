@@ -21,5 +21,11 @@ int arda_connect(arda_conn *c, ULONG ip, UWORD port, ULONG abort, LONG timeout_m
  * response into rx (initialised by the caller). ARDA_C_OK: rx holds it, OK or ERR. Anything else:
  * the connection must be closed. */
 int arda_command(arda_conn *c, const char *line, arda_rx *rx, ULONG abort, LONG timeout_ms);
+/* Control mode (ARDA started with CONTROL): a file's bytes. GET: "OK SIZE n" then n raw bytes, read
+ * into out (at most cap; a larger file is ARDA_C_LIMIT and the connection must be closed); *n its
+ * size; an ERR answer is in rx. PUT: "PUT path size", "OK READY", the bytes, "OK WROTE size". path
+ * is checked as a request line. */
+int arda_get(arda_conn *c, const char *path, char *out, size_t cap, size_t *n, arda_rx *rx, ULONG abort, LONG timeout_ms);
+int arda_put(arda_conn *c, const char *path, const char *data, size_t n, arda_rx *rx, ULONG abort, LONG timeout_ms);
 void arda_close(arda_conn *c);
 #endif

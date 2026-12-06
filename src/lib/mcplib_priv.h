@@ -87,6 +87,7 @@
 #define MCPT_Function      (MCPA_Base + 46)  /* mcp_tool_fn */
 #define MCPT_UserData      (MCPA_Base + 47)
 #define MCPT_SchemaNodes   (MCPA_Base + 48)  /* of the endpoint's; default 32 */
+#define MCPT_Destructive   (MCPA_Base + 49)  /* with MCPT_ReadOnly FALSE: may destroy (destructiveHint) */
 
 /* EpSessionOpen tags. The tools are the provider's and must stay, unchanged, until the
  * session is no longer pinned (EpSessionQuery MCPX_PINNED). */

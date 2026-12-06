@@ -37,8 +37,8 @@ static mcp_pcall pcalls[2];
 static char pbuf[2][512];
 static mcp_node pn[2][16];
 static mcp_tool ptools[2] = {
-    { "p_echo", NULL, "Provider echo", "{\"type\":\"object\"}", pn[0], 16, 1, 1, NULL, NULL, { 0, 0, 0 } },
-    { "p_hang", NULL, "Provider that does not answer", "{\"type\":\"object\"}", pn[1], 16, 1, 1, NULL, NULL, { 0, 0, 0 } },
+    { "p_echo", NULL, "Provider echo", "{\"type\":\"object\"}", pn[0], 16, 1, 1, NULL, NULL, { 0, 0, 0 }, 0 },
+    { "p_hang", NULL, "Provider that does not answer", "{\"type\":\"object\"}", pn[1], 16, 1, 1, NULL, NULL, { 0, 0, 0 }, 0 },
 };
 static mcp_host host;
 static uint64_t pgen;
@@ -110,16 +110,16 @@ static void ready(void *v) { (void)v; want_open = 1; plat_set_tick(&net, 0, tick
 
 static mcp_node cn[4][8];
 static mcp_tool ctl[4] = {
-    { "c_release", NULL, "x", "{\"type\":\"object\"}", cn[0], 8, 0, 1, fx_ctl, &prelease, { 0, 0, 0 } },
-    { "c_gone", NULL, "x", "{\"type\":\"object\"}", cn[1], 8, 0, 1, fx_ctl, &want_gone, { 0, 0, 0 } },
-    { "c_open", NULL, "x", "{\"type\":\"object\"}", cn[2], 8, 0, 1, fx_ctl, &want_open, { 0, 0, 0 } },
-    { "c_signal", NULL, "x", "{\"type\":\"object\"}", cn[3], 8, 0, 1, fx_ctl, &want_signal, { 0, 0, 0 } },
+    { "c_release", NULL, "x", "{\"type\":\"object\"}", cn[0], 8, 0, 1, fx_ctl, &prelease, { 0, 0, 0 }, 0 },
+    { "c_gone", NULL, "x", "{\"type\":\"object\"}", cn[1], 8, 0, 1, fx_ctl, &want_gone, { 0, 0, 0 }, 0 },
+    { "c_open", NULL, "x", "{\"type\":\"object\"}", cn[2], 8, 0, 1, fx_ctl, &want_open, { 0, 0, 0 }, 0 },
+    { "c_signal", NULL, "x", "{\"type\":\"object\"}", cn[3], 8, 0, 1, fx_ctl, &want_signal, { 0, 0, 0 }, 0 },
 };
 
 static mcp_node sn[32];
 static mcp_tool t_sleep = { "sleep", NULL, "Waits",
     "{\"type\":\"object\",\"properties\":{\"ms\":{\"type\":\"integer\",\"minimum\":0,\"maximum\":60000}},\"required\":[\"ms\"]}",
-    sn, 32, 1, 1, fx_sleep, NULL, { 0, 0, 0 } };
+    sn, 32, 1, 1, fx_sleep, NULL, { 0, 0, 0 }, 0 };
 static mcp_tool *table[24];
 
 

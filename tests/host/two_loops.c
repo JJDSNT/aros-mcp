@@ -26,7 +26,7 @@ static int start(int i)
     ep *e = &E[i];
     const mcp_profile *prof = i ? &mcp_profile_small : &mcp_profile_default;
     mcp_loop_config cfg = { 0x7F000001u, (uint16_t)(18801 + i), { "/mcp", NULL, NULL, 0 }, 2000, 2000, 2000, 0, 0 };
-    mcp_tool t = { who[i], NULL, "x", "{\"type\":\"object\"}", e->sn, 8, 1, 1, hello, who[i], { 0, 0, 0 } };
+    mcp_tool t = { who[i], NULL, "x", "{\"type\":\"object\"}", e->sn, 8, 1, 1, hello, who[i], { 0, 0, 0 }, 0 };
     const char *why;
     memset(e, 0, sizeof *e);
     e->t = t;

@@ -47,10 +47,10 @@ static int hold(void *u, const mcp_token *t, const mcp_doc *a, int n, mcp_writer
     return 0;
 }
 static mcp_node ln[2][8];
-static mcp_tool tleft = { "left", NULL, "x", "{\"type\":\"object\"}", ln[0], 8, 1, 1, left, NULL, { 0, 0, 0 } };
-static mcp_tool thold = { "hold", NULL, "x", "{\"type\":\"object\"}", ln[1], 8, 1, 1, hold, NULL, { 0, 0, 0 } };
+static mcp_tool tleft = { "left", NULL, "x", "{\"type\":\"object\"}", ln[0], 8, 1, 1, left, NULL, { 0, 0, 0 }, 0 };
+static mcp_tool thold = { "hold", NULL, "x", "{\"type\":\"object\"}", ln[1], 8, 1, 1, hold, NULL, { 0, 0, 0 }, 0 };
 static mcp_node sn[8];
-static mcp_tool tool = { "slow", NULL, "x", "{\"type\":\"object\"}", sn, 8, 1, 1, slow, NULL, { 0, 0, 0 } };
+static mcp_tool tool = { "slow", NULL, "x", "{\"type\":\"object\"}", sn, 8, 1, 1, slow, NULL, { 0, 0, 0 }, 0 };
 static mcp_tool *table[3];
 static mcp_server srv = { "s", "0", NULL, table, 3, 0, NULL, 0, NULL };
 static plat net;

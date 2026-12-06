@@ -1,0 +1,21 @@
+; ISSUE-0018 P2, P3: memory reading and control through ardamcp, ARDA started with CONTROL on
+; loopback; checked from the host (ardactl_check.py). Paths allowed: RAM: only.
+Copy C:mcp.library LIBS:
+Execute SYS:System/Network/AROSTCP/S/startnet
+Wait 8
+Run >SYS:out/arda-agent.log SYS:Developer/Debug/ARDA CONTROL
+Run >NIL: C:Wait 600
+Wait 2
+Run >SYS:out/ardamcp.log C:ardamcp EXPOSE arda_libs arda_tasks arda_peek arda_stack arda_backtrace arda_getenv arda_setenv arda_log_clear arda_break arda_dir arda_get arda_put arda_delete arda_mkdir arda_reboot LISTEN 0.0.0.0 PORT 8765 ALLOW RAM: PUBLISH "AROS ARDA"
+Wait 4
+Echo >SYS:out/go go
+Lab wait
+If EXISTS SYS:out/host-done
+  Skip done
+EndIf
+Wait 2
+Skip wait BACK
+Lab done
+Status >ENV:pid COMMAND=C:ardamcp
+Break $pid C
+Wait 4

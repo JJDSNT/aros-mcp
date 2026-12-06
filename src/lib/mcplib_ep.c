@@ -249,6 +249,7 @@ const char *ep_add_tool(mcp_ep *e, struct TagItem *tags)
     t->description = (const char *)GetTagData(MCPT_Description, 0, tags);
     t->input_schema = (const char *)GetTagData(MCPT_Schema, (IPTR)"{\"type\":\"object\"}", tags);
     t->read_only = (int)GetTagData(MCPT_ReadOnly, TRUE, tags);
+    t->destructive = (int)GetTagData(MCPT_Destructive, FALSE, tags);
     t->exposed = (int)GetTagData(MCPT_Exposed, FALSE, tags);
     t->fn = (mcp_tool_fn)GetTagData(MCPT_Function, 0, tags);
     t->user = (void *)GetTagData(MCPT_UserData, 0, tags);

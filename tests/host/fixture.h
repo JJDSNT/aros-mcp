@@ -81,15 +81,15 @@ static mcp_tool fx_tools[8] = {
       "\"s\":{\"type\":\"string\",\"minLength\":1,\"maxLength\":3,\"enum\":[\"a\",\"\\u00e9\\u00e9\",\"abcd\"]},"
       "\"l\":{\"type\":\"array\",\"items\":{\"type\":\"boolean\"},\"minItems\":1,\"maxItems\":2},"
       "\"f\":{\"type\":\"number\"}},\"required\":[\"n\"],\"additionalProperties\":false}",
-      fx_sn[0], 64, 1, 1, fx_echo, NULL, { 0, 0, 0 } },
+      fx_sn[0], 64, 1, 1, fx_echo, NULL, { 0, 0, 0 }, 0 },
     { "list_volumes", NULL, "List volumes", "{\"type\":\"object\",\"additionalProperties\":false}",
-      fx_sn[1], 64, 1, 1, fx_volumes, NULL, { 0, 0, 0 } },
-    { "fail", NULL, "Fixture fail", "{\"type\":\"object\"}", fx_sn[2], 64, 1, 1, fx_fail, NULL, { 0, 0, 0 } },
-    { "bad", NULL, "Fixture bad", "{\"type\":\"object\"}", fx_sn[3], 64, 1, 1, fx_bad, NULL, { 0, 0, 0 } },
-    { "huge", NULL, "Fixture huge", "{\"type\":\"object\"}", fx_sn[4], 64, 1, 1, fx_huge, NULL, { 0, 0, 0 } },
-    { "test_simple_text", NULL, "Plain text", "{\"type\":\"object\"}", fx_sn[5], 64, 1, 1, fx_text, NULL, { 0, 0, 0 } },
-    { "test_error_handling", NULL, "Always fails", "{\"type\":\"object\"}", fx_sn[6], 64, 1, 1, fx_err, NULL, { 0, 0, 0 } },
-    { "hidden", NULL, "Not exposed", "{\"type\":\"object\"}", fx_sn[7], 64, 1, 0, fx_text, NULL, { 0, 0, 0 } },
+      fx_sn[1], 64, 1, 1, fx_volumes, NULL, { 0, 0, 0 }, 0 },
+    { "fail", NULL, "Fixture fail", "{\"type\":\"object\"}", fx_sn[2], 64, 1, 1, fx_fail, NULL, { 0, 0, 0 }, 0 },
+    { "bad", NULL, "Fixture bad", "{\"type\":\"object\"}", fx_sn[3], 64, 1, 1, fx_bad, NULL, { 0, 0, 0 }, 0 },
+    { "huge", NULL, "Fixture huge", "{\"type\":\"object\"}", fx_sn[4], 64, 1, 1, fx_huge, NULL, { 0, 0, 0 }, 0 },
+    { "test_simple_text", NULL, "Plain text", "{\"type\":\"object\"}", fx_sn[5], 64, 1, 1, fx_text, NULL, { 0, 0, 0 }, 0 },
+    { "test_error_handling", NULL, "Always fails", "{\"type\":\"object\"}", fx_sn[6], 64, 1, 1, fx_err, NULL, { 0, 0, 0 }, 0 },
+    { "hidden", NULL, "Not exposed", "{\"type\":\"object\"}", fx_sn[7], 64, 1, 0, fx_text, NULL, { 0, 0, 0 }, 0 },
 };
 static mcp_tool *fx_table[8];
 static mcp_node fx_nodes[256];

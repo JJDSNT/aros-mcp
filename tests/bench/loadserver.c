@@ -48,7 +48,7 @@ static int fx_sleep(void *u, const mcp_token *tok, const mcp_doc *a, int n, mcp_
     return 0;
 }
 static mcp_node sn[32];
-static mcp_tool t_sleep = { "sleep", NULL, "Waits", "{\"type\":\"object\"}", sn, 32, 1, 1, fx_sleep, NULL, { 0, 0, 0 } };
+static mcp_tool t_sleep = { "sleep", NULL, "Waits", "{\"type\":\"object\"}", sn, 32, 1, 1, fx_sleep, NULL, { 0, 0, 0 }, 0 };
 static mcp_tool *table[4];
 static mcp_server srv = { "load", "0", NULL, table, 4, 0, NULL, 0, NULL };
 static int by_index(void *c, const mcp_session *s, const void *e) { (void)c; (void)e; return s == sessions[0]; }
@@ -79,7 +79,7 @@ int main(int argc, char **argv)
     if (err) { fprintf(stderr, "%s\n", err); return 1; }
     for (i = 0; i < nprov; i++) {
         pthread_t t;
-        mcp_tool tt = { P[i].name, NULL, "Answers", "{\"type\":\"object\"}", P[i].n, 16, 1, 1, NULL, NULL, { 0, 0, 0 } };
+        mcp_tool tt = { P[i].name, NULL, "Answers", "{\"type\":\"object\"}", P[i].n, 16, 1, 1, NULL, NULL, { 0, 0, 0 }, 0 };
         sprintf(P[i].name, "p%d", i);
         P[i].t = tt;
         for (k = 0; k < 2; k++) { P[i].c[k].buf = P[i].buf[k]; P[i].c[k].cap = 256; }

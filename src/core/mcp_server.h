@@ -41,6 +41,7 @@ typedef struct {
     mcp_tool_fn fn;
     void *user;
     mcp_doc schema;                             /* set on registration */
+    int destructive;                            /* not read-only: may it destroy? (destructiveHint) */
 } mcp_tool;
 
 struct mcp_server;

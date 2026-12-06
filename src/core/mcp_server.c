@@ -191,6 +191,10 @@ void mcp_server_list_tool(mcp_writer *w, const mcp_tool *t)
     mcp_w_obj(w);
     mcp_w_key(w, "readOnlyHint");
     mcp_w_bool(w, t->read_only);
+    if (!t->read_only) {                        /* said either way: the default would be "destructive" */
+        mcp_w_key(w, "destructiveHint");
+        mcp_w_bool(w, t->destructive);
+    }
     mcp_w_obj_end(w);
     mcp_w_obj_end(w);
 }

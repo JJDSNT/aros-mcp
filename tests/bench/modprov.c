@@ -5,7 +5,7 @@ static int hello(void *u, const mcp_token *t, const mcp_doc *a, int n, mcp_write
 mcp_tool *mod_entry(int (**write_text)(mcp_writer *, const char *));
 static mcp_node sn[16];
 static int (*text)(mcp_writer *, const char *);
-static mcp_tool tool = { "m_hello", 0, "Module", "{\"type\":\"object\"}", sn, 16, 1, 1, hello, 0, { 0, 0, 0 } };
+static mcp_tool tool = { "m_hello", 0, "Module", "{\"type\":\"object\"}", sn, 16, 1, 1, hello, 0, { 0, 0, 0 }, 0 };
 __attribute__((section(".aros.startup"))) mcp_tool *mod_entry(int (**write_text)(mcp_writer *, const char *))
 {
     text = *write_text;
