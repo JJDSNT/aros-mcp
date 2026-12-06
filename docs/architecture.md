@@ -23,3 +23,9 @@ An optional external adapter may use both libraries to let native agents consume
 MCP remains protocol infrastructure, not an agent runtime or a replacement for native agent IPC. Conventional MCP applications must work without agents.library, and native agents must work without mcp.library.
 
 This is a future interoperability direction, not a new implementation milestone or public ABI commitment. Adapter design belongs to the aros-agents phase and does not change the current MCP roadmap.
+
+### Adapter ownership
+
+The optional bidirectional adapter will initially be developed in the [aros-agents repository](https://github.com/JJDSNT/aros-agents/blob/main/docs/providers.md), as a separate component outside the agents.library core. Its implementation is not a responsibility of mcp.library or a deliverable of the current MCP roadmap. Neither library acquires a mandatory build-time or runtime dependency on the other.
+
+The adapter's packaging remains open; a separate repository may be considered later if its lifecycle warrants it.
