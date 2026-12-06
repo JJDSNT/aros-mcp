@@ -63,9 +63,15 @@ the emulated AROS's address, host name or port**, discover the MCP endpoint it a
    `192.168.166.2`, no port, no host name. The gate of the benches is not used for it (it needs
    the address); the test fails on silence by itself.
 
-Optional, **not a blocker**: if Claude Code is available on the bench, point it at the discovered
-URL (as a remote MCP server) and have it list and call a tool. Its absence, or a version that
-cannot add the server, does not keep this issue open; record which.
+Optional, **not a blocker** (maintainer, 2026-12-05): **can an agent itself make use of the
+discovery?** With the emulated AROS as the server, Claude Code is given no URL, address, name or
+port, only an instruction in natural language, of the kind: "find the MCP endpoints announced on
+the local network, set up a connection to one and use one of its tools". It may use the Linux
+host's own commands (`avahi-browse`, `avahi-resolve`, `curl` and the like). Recorded: which commands
+it chose, whether it found the endpoint, how it configured the connection (as a remote MCP server or
+by speaking HTTP itself), which tool it called and with what result, and where it failed if it did.
+The URL found by the acceptance test above is not given to it. If Claude Code is not available on
+the bench, the scenario stays as a validation for later and does not keep this issue open.
 
 TLS (ISSUE-0013) is not required for this test: it is a bench on an isolated tap; the plaintext
 URL found is recorded as such.
@@ -79,7 +85,9 @@ URL found is recorded as such.
 - [ ] (after L6) publication as an endpoint option of mcp.library, withdrawn on stop
 - [ ] (after L6) discovery through the library
 - [ ] (after L6) acceptance: the host finds the emulated AROS's endpoint knowing nothing of it, and
-  uses it (MCP transaction); Claude Code optional
+  uses it (MCP transaction)
+- [ ] (optional, not a blocker) an agent (Claude Code) given only a natural-language instruction
+  discovers, connects and calls a tool on the emulated AROS
 
 # Success / failure criterion
 
@@ -92,3 +100,4 @@ URL found is recorded as such.
 - 2026-12-05: ISSUE-0018 (ARDA provider, after L6 of ISSUE-0012) uses publication and discovery of a diagnostic endpoint as an integration scenario that depends on this issue.
 - 2026-12-05: generic publication and discovery through mcp.library recorded as a step after L6 of ISSUE-0012; ISSUE-0018 is its first concrete use.
 - 2026-12-05: acceptance test set by the maintainer: discovery from the Linux host with no prior knowledge of address, name or port, URL resolution and an MCP transaction, on emulated m68k; Claude Code optional, not a blocker.
+- 2026-12-05: the Claude Code scenario is about the agent using discovery itself: no URL given, only a natural-language instruction; Linux commands allowed; emulated AROS as server; for later if unavailable, never a blocker.
