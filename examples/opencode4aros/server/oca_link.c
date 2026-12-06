@@ -2,13 +2,23 @@
 #include "oca_link.h"
 #include "oc_ws.h"
 #include <curl/curl.h>
+#include <openssl/rand.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 
-int oca_link_global(void) { return curl_global_init(CURL_GLOBAL_DEFAULT) == CURLE_OK ? 0 : -1; }
+int oca_link_global(const char **why)
+{
+    unsigned char probe[16];
+    if (RAND_bytes(probe, (int)sizeof probe) != 1) {
+        *why = "no entropy source: OpenSSL cannot make random bytes, so no WebSocket key (entropy.resource missing?)";
+        return -1;
+    }
+    if (curl_global_init(CURL_GLOBAL_DEFAULT) != CURLE_OK) { *why = "libcurl did not initialise"; return -1; }
+    return 0;
+}
 
-int oca_link_open(oca_link *l, const char *base, const char *name, const char *dir, const char *password,
+int oca_link_open(oca_link *l, const char *base, const char *name, const char *dir, const char *password, const char *cafile,
                   size_t max_message, int queue, void (*wake)(void *), void *ctx)
 {
     const char *query[] = { "name", name, dir && *dir ? "location[directory]" : NULL, dir, NULL };
@@ -20,6 +30,7 @@ int oca_link_open(oca_link *l, const char *base, const char *name, const char *d
     cfg.url = url;
     cfg.user = "opencode";
     cfg.password = password && *password ? password : NULL;
+    cfg.cafile = cafile && *cafile ? cafile : NULL;
     cfg.queue = queue;
     cfg.max_message = max_message;
     cfg.close_normal = 1;           /* a text socket: close 1000 */

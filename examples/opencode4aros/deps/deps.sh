@@ -4,8 +4,9 @@
 #
 #   deps.sh fetch                 download into $OC4A_DL and check every digest
 #   deps.sh host                  libcurl for the test host (system OpenSSL) into $OC4A_OUT/host
-#   deps.sh aros                  OpenSSL and libcurl for AROS x86_64 into $OC4A_OUT/aros-x86_64
-#                                 (AROS_CC: the cross gcc; AROS_SDK: the matching .../Developer)
+#   deps.sh aros                  OpenSSL and libcurl for AROS into $OC4A_OUT/aros-$AROS_ARCH
+#                                 (AROS_CC: the cross gcc; AROS_SDK: the matching .../Developer;
+#                                 AROS_ARCH: x86_64, the default, or m68k)
 #   deps.sh jansson               jansson for AROS (only the patched port app needs it)
 #   deps.sh port                  the port's source tree, unpacked, into $OC4A_OUT/port
 #
@@ -81,20 +82,21 @@ host() {
 
 aros() {
     : "${AROS_CC:?}" "${AROS_SDK:?}"
-    P=$OUT/aros-x86_64; W=$OUT/work/aros
+    A=${AROS_ARCH:-x86_64}
+    P=$OUT/aros-$A; W=$OUT/work/aros-$A
     CC="$AROS_CC --sysroot=$AROS_SDK"
     CF="-O2 -Wall -fno-stack-protector -fno-strict-aliasing -I$AROS_SDK/include"
     CPPDEFS="-D_XOPEN_SOURCE=600 -D__BSD_VISIBLE=1"
     TOOLS=${AROS_CC%gcc}
-    say "openssl (AROS x86_64)"
+    say "openssl (AROS $A)"
     unpack "$DL/openssl-4.0.1.tar.gz" "$W/openssl"
     cd "$W/openssl" && patch -p1 -s <"$DL/openssl-4.0.1-aros.diff"
     env AROS_CC="$CC" AROS_CFLAGS="$CF" AROS_RANLIB="${TOOLS}ranlib" AR="${TOOLS}ar" \
-        ./Configure aros-x86_64-buildsys no-threads no-ssl3 no-asm no-shared no-tests no-apps no-docs \
+        ./Configure aros-$A-buildsys no-threads no-ssl3 no-asm no-shared no-tests no-apps no-docs \
         --prefix="$P" --openssldir=/ENVARC/SSL >config.out 2>&1 || { tail -30 config.out; exit 1; }
     make -j"$J" build_libs >make.out 2>&1 || { grep -m20 -E "error|Error" make.out; tail -20 make.out; exit 1; }
     make install_dev >/dev/null
-    say "curl (AROS x86_64)"
+    say "curl (AROS $A)"
     unpack "$DL/curl-8.21.0.tar.xz" "$W/curl"
     cd "$W/curl" && patch -p1 -s <"$DL/curl-8.21.0-aros.diff"
     # As the port: AROSTCP refuses SO_NOSIGPIPE, and bsdsocket has no SIGPIPE.
@@ -102,7 +104,7 @@ aros() {
     grep -q "SO_NOSIGPIPE) && !defined(__AROS__)" lib/curl_setup.h
     L=$P/lib; [ -d "$P/lib64" ] && L="$P/lib64 -L$P/lib"
     CC="$CC" CFLAGS="$CF" CPPFLAGS="$CPPDEFS -I$P/include" LDFLAGS="-L$L -L$AROS_SDK/lib" AR="${TOOLS}ar" RANLIB="${TOOLS}ranlib" \
-    LIBS="-lmiami -lnet" ./configure --host=x86_64-aros --prefix="$P" $CURL_COMMON --with-openssl="$P" \
+    LIBS="-lmiami -lnet" ./configure --host=$A-aros --prefix="$P" $CURL_COMMON --with-openssl="$P" \
         --disable-threadsafe >config.out 2>&1 || { tail -40 config.log; exit 1; }
     make -j"$J" -C lib >make.out 2>&1 || { grep -m20 error make.out; exit 1; }
     make -C lib install >/dev/null && make -C include install >/dev/null

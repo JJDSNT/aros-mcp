@@ -8,6 +8,9 @@
 #endif
 #include "oca_bridge.h"
 #include "../../../src/net/mcp_call.h"
+#ifdef MCP_TLS
+#include "../../../src/net/mcp_tls.h"
+#endif
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -22,6 +25,11 @@ struct oca_caller {
     char host[32], path[64];
     char req[16384], ans[OCA_ANSWER_MAX + 4096], lst[65536];
     mcp_node nodes[4096], lnodes[4096];
+#ifdef MCP_TLS
+    mcp_tls *tls;                   /* O5.1: the native endpoint over TLS, verified; NULL plain */
+    void *tmem;
+    char tname[256];
+#endif
 };
 
 oca_caller *oca_caller_new(const oca_cfg *cfg, int index, const char **why)
@@ -40,10 +48,29 @@ oca_caller *oca_caller_new(const oca_cfg *cfg, int index, const char **why)
     c->timeout = cfg->call_timeout_ms;
     c->ip = cfg->native_ip;
     c->port = cfg->native_port;
+#ifdef MCP_TLS
+    if (cfg->native_ca) {
+        size_t size = mcp_tls_size(1, 0);
+        const char *w;
+        snprintf(c->tname, sizeof c->tname, "%s", cfg->native_name ? cfg->native_name : c->host);
+        if (!cfg->native_name) *strchr(c->tname, ':') = 0;
+        if (!(c->tmem = malloc(size))) { *why = "no memory"; free(c); return NULL; }
+        if ((w = mcp_tls_client_init(c->tmem, size, 0, cfg->native_ca, &c->tls)) != NULL) { *why = w; free(c->tmem); free(c); return NULL; }
+    }
+#else
+    if (cfg->native_ca) { *why = "built without TLS"; free(c); return NULL; }
+#endif
     return c;
 }
 
-void oca_caller_free(oca_caller *c) { free(c); }
+void oca_caller_free(oca_caller *c)
+{
+#ifdef MCP_TLS
+    if (c->tls) mcp_tls_free(c->tls);
+    free(c->tmem);
+#endif
+    free(c);
+}
 int oca_caller_arm(oca_caller *c) { return plat_init(&c->p) ? 0 : -1; }
 void oca_caller_cancel(oca_caller *c) { plat_stop(&c->p); }
 void oca_caller_disarm(oca_caller *c) { plat_done(&c->p); }
@@ -82,6 +109,12 @@ void oca_caller_run(oca_caller *c, const char *method, const char *tool, const c
     r.req = c->req; r.reqcap = sizeof c->req;
     r.ans = c->ans; r.anscap = sizeof c->ans; r.nodes = c->nodes; r.ncap = 4096;
     r.lst = c->lst; r.lstcap = sizeof c->lst; r.lnodes = c->lnodes; r.lncap = 4096;
+#ifdef MCP_TLS
+    if (c->tls) {
+        if (mcp_tls_client_name(c->tls, c->tname)) { res->outcome = OCA_R_TLS; res->effect = OCA_F_NONE; res->kind = OCA_K_NONE; res->len = 0; return; }
+        r.tls = mcp_tls_transport(c->tls);
+    }
+#endif
     rc = mcp_run_call(&r, method, tool, args);
     res->len = 0;
     res->kind = OCA_K_NONE;

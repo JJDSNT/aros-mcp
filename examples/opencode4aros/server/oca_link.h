@@ -26,10 +26,14 @@ typedef struct {
     char why[200];                  /* why it ended */
 } oca_link;
 
-int oca_link_global(void);          /* once per program, before any link: 0 ok */
+/* Once per program, before any link: 0 ok, -1 with *why. It first asks OpenSSL for random bytes
+ * (the source of curl's WebSocket key and masks) and refuses when there are none: on an AROS
+ * without entropy.resource (m68k today) OpenSSL fails loudly there, while curl_global_init() was
+ * seen never to return (O5.1). */
+int oca_link_global(const char **why);
 /* base: the engine's http://host:port; the client-MCP route with name and location is added here.
  * 0 started (the outcome arrives through wake), -1 no memory. */
-int oca_link_open(oca_link *l, const char *base, const char *name, const char *dir, const char *password,
+int oca_link_open(oca_link *l, const char *base, const char *name, const char *dir, const char *password, const char *cafile,
                   size_t max_message, int queue, void (*wake)(void *), void *ctx);
 int oca_link_send(oca_link *l, const char *text, size_t n);    /* 0 queued, -1 ended or full */
 /* 1 a message (*msg, *n), 0 nothing now, -1 the link ended (why, status). Also sets open. */

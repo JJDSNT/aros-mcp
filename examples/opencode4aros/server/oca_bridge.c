@@ -42,6 +42,7 @@ static void worker(void *arg, int i)
         if (!w->has_job || w->running || w->done) { UNLOCK(b); continue; }
         w->running = 1;
         method = w->method; tool = w->tool; args = w->args;
+        if (b->cfg.test_gate && !strcmp(method, "tools/call")) { UNLOCK(b); b->cfg.test_gate(b->cfg.event_ctx, OCA_GATE_HANDED, i); LOCK(b); }
         if (w->cancel || !c) {                  /* cancelled before it began: nothing is sent */
             w->res.outcome = c ? OCA_R_CANCELLED : OCA_R_NONET;
             w->res.kind = OCA_K_NONE;
@@ -55,6 +56,7 @@ static void worker(void *arg, int i)
         } else {
             w->armed = 1;
             UNLOCK(b);
+            if (b->cfg.test_gate && !strcmp(method, "tools/call")) b->cfg.test_gate(b->cfg.event_ctx, OCA_GATE_ARMED, i);
             oca_caller_run(c, method, tool, args, w->answer, sizeof w->answer, &w->res);
             LOCK(b);
             w->armed = 0;
@@ -109,10 +111,16 @@ static void op_cancel(void *ctx, int slot)
 {
     oca_bridge *b = ctx;
     oca_worker *w = &b->wk[slot];
+    char text[64];
+    int armed, running;
     LOCK(b);
     w->cancel = 1;
-    if (w->armed) oca_caller_cancel(w->caller);
+    armed = w->armed;
+    running = w->running;
+    if (armed) oca_caller_cancel(w->caller);
     UNLOCK(b);
+    snprintf(text, sizeof text, "cancel slot %d: %s", slot, armed ? "armed" : running ? "taken, not armed" : "not taken");
+    note(b, OCA_EV_NOTE, text);
 }
 
 static void op_event(void *ctx, const oca_event *e)
@@ -260,7 +268,7 @@ int oca_bridge_run(oca_bridge *b, const oca_cfg *cfg)
         note(b, OCA_EV_STATE, "connecting");
         b->connects++;
         b->dropped = 0;
-        if (oca_link_open(&b->link, cfg->engine, cfg->name, cfg->dir, cfg->password, LINK_MAX, LINK_QUEUE, wake, b)) {
+        if (oca_link_open(&b->link, cfg->engine, cfg->name, cfg->dir, cfg->password, cfg->engine_ca, LINK_MAX, LINK_QUEUE, wake, b)) {
             snprintf(t, sizeof t, "not attached: %s", b->link.why);
             note(b, OCA_EV_STATE, t);
             break;

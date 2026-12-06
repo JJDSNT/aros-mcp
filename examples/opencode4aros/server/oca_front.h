@@ -9,7 +9,9 @@
  *   if (!oca_front_running(f)) ...                          the bridge ended (quit, max_connects)
  *   oca_front_stop(f);                                      quit, wait for the process, free
  *
- * The strings of cfg are copied. The event log (JSON lines) is optional. AROS only. */
+ * The strings of cfg are copied (native_ca too). The event log (JSON lines) is optional. AROS only.
+ * Benches: a non-NULL cfg.test_gate (any function) makes each worker wait at the bridge's gates
+ * (OCA_GATE_*), noted as "gate handed|armed slot N", until oca_front_release(), at most 60 s. */
 #ifndef OCA_FRONT_H
 #define OCA_FRONT_H
 #include "oca_bridge.h"
@@ -33,7 +35,8 @@ int oca_front_running(oca_front *f);
 int oca_front_lost(oca_front *f);                   /* events dropped because the ring was full */
 int oca_front_cancel(oca_front *f, int slot);
 int oca_front_drop(oca_front *f);
-void oca_front_quit(oca_front *f);                 /* ask it to end; oca_front_running turns 0 */
+void oca_front_quit(oca_front *f);
+void oca_front_release(oca_front *f);              /* benches: let a worker held at a gate go on */                 /* ask it to end; oca_front_running turns 0 */
 void oca_front_log(oca_front *f, const char *line); /* a line of the program's own in the log */
 const oca_bridge *oca_front_bridge(oca_front *f);   /* counters; read after it stopped, or roughly */
 void oca_front_stop(oca_front *f);

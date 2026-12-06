@@ -13,7 +13,9 @@
 struct oca_front {
     oca_bridge b;                   /* first: the bridge's own memory, fixed */
     oca_cfg cfg;
-    char engine[200], name[64], dir[400], password[128], tools[400], path[64];
+    char engine[200], name[64], dir[400], password[128], tools[400], path[64], engine_ca[256], native_name[256];
+    char *native_ca;                /* AllocVec'd copy, or NULL */
+    int released;                   /* atomic: oca_front_release() for a held worker */
     struct SignalSemaphore sem;     /* the ring and the log */
     oca_front_ev ring[RING];
     int head, tail, lost;
@@ -85,6 +87,24 @@ static void event(void *ctx, const oca_event *e)
     Signal(f->ui, 1UL << f->sig);
 }
 
+/* Benches only (cfg.test_gate given): a worker is held at each gate until oca_front_release(), at
+ * most 60 s, and says so in the log and the ring first. */
+static void gate(void *ctx, int where, int slot)
+{
+    oca_front *f = ctx;
+    oca_event e;
+    char text[48];
+    int i;
+    snprintf(text, sizeof text, "gate %s slot %d", where == OCA_GATE_HANDED ? "handed" : "armed", slot);
+    memset(&e, 0, sizeof e);
+    e.kind = OCA_EV_NOTE;
+    e.slot = slot;
+    e.gen = f->b.core.gen;
+    e.text = text;
+    event(f, &e);
+    for (i = 0; i < 3000 && !__atomic_exchange_n(&f->released, 0, __ATOMIC_ACQ_REL); i++) Delay(1);
+}
+
 /* The bridge's process. It ends under Forbid() so its code stays until it is gone. */
 static void net_entry(void)
 {
@@ -113,6 +133,14 @@ oca_front *oca_front_start(const oca_cfg *cfg, const char *log, const char **why
     f->cfg.password = copy(f->password, sizeof f->password, cfg->password);
     f->cfg.tools = copy(f->tools, sizeof f->tools, cfg->tools);
     f->cfg.native_path = copy(f->path, sizeof f->path, cfg->native_path ? cfg->native_path : "/mcp");
+    f->cfg.engine_ca = copy(f->engine_ca, sizeof f->engine_ca, cfg->engine_ca);
+    f->cfg.native_name = copy(f->native_name, sizeof f->native_name, cfg->native_name);
+    if (cfg->native_ca) {
+        if (!(f->native_ca = AllocVec(strlen(cfg->native_ca) + 1, MEMF_ANY))) { *why = "no memory"; FreeVec(f); return NULL; }
+        strcpy(f->native_ca, cfg->native_ca);
+    }
+    f->cfg.native_ca = f->native_ca;
+    f->cfg.test_gate = cfg->test_gate ? gate : NULL;
     f->cfg.event = event;
     f->cfg.event_ctx = f;
     InitSemaphore(&f->sem);
@@ -136,6 +164,7 @@ const oca_bridge *oca_front_bridge(oca_front *f) { return &f->b; }
 int oca_front_cancel(oca_front *f, int slot) { return oca_bridge_cancel(&f->b, slot); }
 int oca_front_drop(oca_front *f) { return oca_bridge_drop(&f->b); }
 void oca_front_quit(oca_front *f) { oca_bridge_quit(&f->b); }
+void oca_front_release(oca_front *f) { __atomic_store_n(&f->released, 1, __ATOMIC_RELEASE); }
 
 int oca_front_take(oca_front *f, oca_front_ev *e)
 {
@@ -167,5 +196,6 @@ void oca_front_stop(oca_front *f)
     if (f->log) Close(f->log);
     if (f->sig >= 0) FreeSignal(f->sig);
     if (f->done_sig >= 0) FreeSignal(f->done_sig);
+    if (f->native_ca) FreeVec(f->native_ca);
     FreeVec(f);
 }

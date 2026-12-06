@@ -13,12 +13,16 @@
  * its iterations, reported in the log: evidence that the window was never blocked.
  *
  * ENGINE/A,PORT/N,TOOLS/K/A,NAME/K,DIR/K,PASSWORD/K,NATIVE/K,NPORT/N,ERA/K,TIMEOUT/N,LOG/K,CMD/K,
- * SECONDS/N,NOGUI/S
+ * SECONDS/N,NOGUI/S,ENGINECA/K,NATIVECA/K,NATIVENAME/K,GATE/S
  *   ENGINE: the engine's base URL (http://host:port), or an address with PORT.
  *   PASSWORD: else ENV:OPENCODE_PASSWORD. NATIVE: default 127.0.0.1, NPORT 8765. ERA: legacy
  *   (default, the engine's era), auto or modern. LOG: the event log (default T:mcpattach.log).
  *   CMD: a file polled every 100 ms for test automation ("cancel N", "cancelsel", "drop", "quit"),
- *   doing exactly what the buttons do. SECONDS: quit after that long. */
+ *   doing exactly what the buttons do. SECONDS: quit after that long.
+ *   O5.1: ENGINECA: a PEM file of authorities for a wss:// engine (https:// in ENGINE), checked by
+ *   curl. NATIVECA: a PEM file; the native endpoint is then spoken to only over TLS, verified
+ *   (mcptls.library), against NATIVENAME (default its address). GATE: benches only, each call
+ *   waits at the bridge's two gates until "release" in CMD. */
 #define MCP_VIA_LIB
 #include "../../../src/app/mcp_build.h"
 #include "oca_front.h"
@@ -36,6 +40,25 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+
+/* GATE: oca_front holds the workers itself; any function asks for it. */
+static void gate_any(void *ctx, int where, int slot) { (void)ctx; (void)where; (void)slot; }
+
+/* A PEM file into memory, at most 64 KB; NULL if not readable. */
+static char *slurp(const char *path)
+{
+    BPTR fh = Open((CONST_STRPTR)path, MODE_OLDFILE);
+    char *b = NULL;
+    LONG n = 0, k;
+    if (!fh) return NULL;
+    if ((b = malloc(65537))) {
+        while (n < 65536 && (k = Read(fh, b + n, 65536 - n)) > 0) n += k;
+        if (n <= 0 || n >= 65536) { free(b); b = NULL; }
+        else b[n] = 0;
+    }
+    Close(fh);
+    return b;
+}
 
 static const char version[] __attribute__((used)) = MCP_VER("mcpattach 0.2 (06.12.2026)");
 
@@ -58,10 +81,10 @@ enum { ID_CANCEL = 1, ID_DROP, ID_QUIT };
 
 int main(void)
 {
-    enum { A_ENGINE, A_PORT, A_TOOLS, A_NAME, A_DIR, A_PASSWORD, A_NATIVE, A_NPORT, A_ERA, A_TIMEOUT, A_LOG, A_CMD, A_SECONDS, A_NOGUI, A_N };
+    enum { A_ENGINE, A_PORT, A_TOOLS, A_NAME, A_DIR, A_PASSWORD, A_NATIVE, A_NPORT, A_ERA, A_TIMEOUT, A_LOG, A_CMD, A_SECONDS, A_NOGUI, A_ENGINECA, A_NATIVECA, A_NATIVENAME, A_GATE, A_N };
     IPTR a[A_N] = { 0 };
     struct RDArgs *rd;
-    char pw[128], line[LINE];
+    char pw[128], line[LINE], *native_ca = NULL;
     Object *app = NULL, *win = NULL, *state = NULL, *tools = NULL, *list = NULL, *bcancel = NULL, *bdrop = NULL, *bquit = NULL;
     struct MsgPort *tport = NULL;
     struct timerequest *treq = NULL;
@@ -74,7 +97,7 @@ int main(void)
     oca_front *f = NULL;
     const char *why = NULL;
 
-    if (!(rd = ReadArgs("ENGINE/A,PORT/N,TOOLS/K/A,NAME/K,DIR/K,PASSWORD/K,NATIVE/K,NPORT/N,ERA/K,TIMEOUT/N,LOG/K,CMD/K,SECONDS/N,NOGUI/S",
+    if (!(rd = ReadArgs("ENGINE/A,PORT/N,TOOLS/K/A,NAME/K,DIR/K,PASSWORD/K,NATIVE/K,NPORT/N,ERA/K,TIMEOUT/N,LOG/K,CMD/K,SECONDS/N,NOGUI/S,ENGINECA/K,NATIVECA/K,NATIVENAME/K,GATE/S",
                         a, NULL))) {
         PrintFault(IoErr(), "mcpattach");
         return 20;
@@ -93,9 +116,15 @@ int main(void)
     cfg.native_path = "/mcp";
     cfg.era = !a[A_ERA] ? 2 : !strcmp((char *)a[A_ERA], "auto") ? 0 : !strcmp((char *)a[A_ERA], "modern") ? 1 : 2;
     cfg.call_timeout_ms = a[A_TIMEOUT] ? *(LONG *)a[A_TIMEOUT] : 35000;
+    cfg.engine_ca = (char *)a[A_ENGINECA];
+    cfg.native_name = (char *)a[A_NATIVENAME];
+    if (a[A_NATIVECA] && !(native_ca = slurp((char *)a[A_NATIVECA]))) { Printf("mcpattach: cannot read NATIVECA\n"); rc = 20; goto out; }
+    cfg.native_ca = native_ca;
+    if (a[A_GATE]) cfg.test_gate = gate_any;
 
     for (i = 0; i < OCA_SLOTS; i++) pos_of[i] = -1;
-    if (!(McpLibBase = OpenLibrary("mcp.library", 0)) || oca_link_global()) { Printf("mcpattach: no mcp.library or libcurl\n"); rc = 20; goto out; }
+    if (!(McpLibBase = OpenLibrary("mcp.library", 0))) { Printf("mcpattach: no mcp.library\n"); rc = 20; goto out; }
+    if (oca_link_global(&why)) { Printf("mcpattach: %s\n", why); rc = 20; goto out; }
     tport = CreateMsgPort();
     treq = tport ? (struct timerequest *)CreateIORequest(tport, sizeof *treq) : NULL;
     if (!treq || OpenDevice((CONST_STRPTR)"timer.device", UNIT_MICROHZ, (struct IORequest *)treq, 0)) { treq = NULL; rc = 20; goto out; }
@@ -181,6 +210,7 @@ int main(void)
                             else if (!strncmp(buf, "cancelsel", 9)) cmd = ID_CANCEL;
                             else if (!strncmp(buf, "drop", 4)) cmd = ID_DROP;
                             else if (!strncmp(buf, "quit", 4)) cmd = ID_QUIT;
+                            else if (!strncmp(buf, "release", 7)) oca_front_release(f);
                         }
                     }
                 }
@@ -244,6 +274,7 @@ out:
     if (app) MUI_DisposeObject(app);
     if (MUIMasterBase) CloseLibrary(MUIMasterBase);
     if (McpLibBase) CloseLibrary(McpLibBase);
+    free(native_ca);
     FreeArgs(rd);
     return rc;
 }

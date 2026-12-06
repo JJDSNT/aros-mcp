@@ -5,7 +5,11 @@
  *   ocabridge ENGINE NAME NATIVE_IP:PORT TOOLS [DIR]          ENGINE: http://host:port (or host:port)
  *   env: OPENCODE_PASSWORD, OCA_ERA (auto|modern|legacy, default legacy), OCA_TIMEOUT_MS (35000),
  *        OCA_MAX_CONNECTS (0: forever), OCA_SECONDS (run that long, then quit; 0: until SIGINT),
- *        OCA_CMD (a file polled every 100 ms: "cancel N", "drop", "quit", one per line, consumed)
+ *        OCA_CMD (a file polled every 100 ms: "cancel N", "drop", "quit", "release", one per line, consumed)
+ *   O5.1: OCA_ENGINE_CA (PEM file for a wss:// or https:// engine), OCA_NATIVE_CA (PEM file: the native
+ *        endpoint over TLS, verified; a build with MCP_TLS), OCA_NATIVE_NAME (the name verified;
+ *        default its address), OCA_TEST_GATE=1 (benches: each worker waits at both gates, printed
+ *        as {"ev":"gate","where":...,"slot":N}, until "release")
  */
 #ifndef _DEFAULT_SOURCE
 #define _DEFAULT_SOURCE
@@ -53,6 +57,32 @@ static void event(void *ctx, const oca_event *e)
 
 static oca_bridge *B;
 static int stop_poll;                /* atomic */
+static int released;                 /* atomic: "release" for a worker held at a gate */
+
+static void gate(void *ctx, int where, int slot)
+{
+    int i;
+    (void)ctx;
+    pthread_mutex_lock(&out_mu);
+    printf("{\"ev\":\"gate\",\"where\":\"%s\",\"slot\":%d}\n", where == OCA_GATE_HANDED ? "handed" : "armed", slot);
+    fflush(stdout);
+    pthread_mutex_unlock(&out_mu);
+    for (i = 0; i < 6000 && !__atomic_exchange_n(&released, 0, __ATOMIC_ACQ_REL); i++) usleep(10000);
+}
+
+static char *slurp(const char *path)
+{
+    FILE *f = fopen(path, "rb");
+    char *b = NULL;
+    long n;
+    if (!f) return NULL;
+    if (fseek(f, 0, SEEK_END) == 0 && (n = ftell(f)) > 0 && n <= 65536 && fseek(f, 0, SEEK_SET) == 0 && (b = malloc((size_t)n + 1))) {
+        if (fread(b, 1, (size_t)n, f) != (size_t)n) { free(b); b = NULL; }
+        else b[n] = 0;
+    }
+    fclose(f);
+    return b;
+}
 
 static void *poller(void *arg)
 {
@@ -72,6 +102,7 @@ static void *poller(void *arg)
                 if (sscanf(line, "cancel %d", &n) == 1) oca_bridge_cancel(B, n);
                 else if (!strncmp(line, "drop", 4)) oca_bridge_drop(B);
                 else if (!strncmp(line, "quit", 4)) oca_bridge_quit(B);
+                else if (!strncmp(line, "release", 7)) __atomic_store_n(&released, 1, __ATOMIC_RELEASE);
             }
             fclose(f);
             unlink(cmd);
@@ -98,6 +129,7 @@ int main(int argc, char **argv)
     oca_cfg cfg;
     pthread_t th;
     const char *era = getenv("OCA_ERA");
+    char *native_ca = NULL;
     int rc;
     memset(&cfg, 0, sizeof cfg);
     if (argc < 5 || addr(argv[3], &cfg.native_ip, &cfg.native_port)) {
@@ -115,7 +147,16 @@ int main(int argc, char **argv)
     cfg.call_timeout_ms = getenv("OCA_TIMEOUT_MS") ? atol(getenv("OCA_TIMEOUT_MS")) : 35000;
     cfg.max_connects = getenv("OCA_MAX_CONNECTS") ? atoi(getenv("OCA_MAX_CONNECTS")) : 0;
     cfg.event = event;
-    if (!(B = calloc(1, sizeof *B)) || oca_link_global()) return 1;
+    cfg.engine_ca = getenv("OCA_ENGINE_CA");
+    cfg.native_name = getenv("OCA_NATIVE_NAME");
+    if (getenv("OCA_NATIVE_CA") && !(native_ca = slurp(getenv("OCA_NATIVE_CA")))) { fprintf(stderr, "OCA_NATIVE_CA unreadable\n"); return 2; }
+    cfg.native_ca = native_ca;
+    if (getenv("OCA_TEST_GATE")) cfg.test_gate = gate;
+    {
+        const char *lw = NULL;
+        if (!(B = calloc(1, sizeof *B))) return 1;
+        if (oca_link_global(&lw)) { fprintf(stderr, "ocabridge: %s\n", lw); return 1; }
+    }
     signal(SIGINT, on_int);
     signal(SIGPIPE, SIG_IGN);
     pthread_create(&th, NULL, poller, NULL);
@@ -125,5 +166,6 @@ int main(int argc, char **argv)
     printf("{\"ev\":\"exit\",\"rc\":%d,\"calls\":%lu,\"answered\":%lu,\"cancelled\":%lu,\"undeliverable\":%lu,\"busy\":%lu,\"malformed\":%lu,\"connects\":%lu}\n",
            rc, B->core.calls, B->core.answered, B->core.cancelled, B->core.undeliverable, B->core.busy, B->core.malformed, B->connects);
     free(B);
+    free(native_ca);
     return rc ? 1 : 0;
 }

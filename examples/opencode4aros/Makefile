@@ -17,7 +17,9 @@ OUT    := $(OC4A)/out
 PORT   := $(OC4A)/port
 PPORT  := $(OC4A)/port-patched
 CURLH  := $(OC4A)/host
-CURLA  := $(OC4A)/aros-x86_64
+# AROS_ARCH: x86_64 (default) or m68k, for deps.sh aros and the aros target.
+AROS_ARCH ?= x86_64
+CURLA  := $(OC4A)/aros-$(AROS_ARCH)
 DEPS   := sh deps/deps.sh
 CC     ?= gcc
 
@@ -31,6 +33,13 @@ PORTW  := $(PORT)/ocore/src/oc_ws.c $(PORT)/ocore/src/oc_sys.c
 INC    := -I$(PORT)/ocore/include -I$(CURLH)/include
 LIBS   := -L$(CURLH)/lib -lcurl -lssl -lcrypto -lpthread
 HDRS   := $(wildcard server/*.h)
+# O5.1: the host bridge speaks TLS to the native endpoint (OCA_NATIVE_CA) through aros-mcp's own
+# client (src/net/mcp_tls.c over the private mbedTLS the root Makefile builds), as mcp.library does
+# on AROS through mcptls.library. Compiled with the root's flags, once per sanitizer.
+MBED   := $(ROOT)/build/mbed-host
+MBEDT  := $(ROOT)/build/mbed-host-tsan
+TLSF   := -DMCP_TLS -DMCP_TLS_HOST '-DMBEDTLS_CONFIG_FILE="mcp_tls_config.h"' -D_DEFAULT_SOURCE
+TLSSRC := $(ROOT)/src/net/mcp_tls.c $(ROOT)/src/net/mcp_arena.c
 
 .PHONY: deps-host deps-aros host test check aros port port-aros clean
 deps-host:
@@ -47,10 +56,21 @@ $(OUT)/port-%.o: $(PORT)/ocore/src/%.c | $(OUT)
 $(OUT)/port-tsan-%.o: $(PORT)/ocore/src/%.c | $(OUT)
 	$(CC) -std=gnu99 -D_GNU_SOURCE $(TSAN) $(INC) -c -o $@ $<
 
-$(OUT)/ocabridge: server/ocabridge.c $(BRIDGE) $(HOSTC) $(HDRS) $(OUT)/port-oc_ws.o $(OUT)/port-oc_sys.o
-	$(CC) $(WARN) $(SAN) $(INC) -o $@ server/ocabridge.c $(BRIDGE) $(HOSTC) $(CORE) $(OUT)/port-oc_ws.o $(OUT)/port-oc_sys.o $(LIBS)
-$(OUT)/ocabridge_tsan: server/ocabridge.c $(BRIDGE) $(HOSTC) $(HDRS) $(OUT)/port-tsan-oc_ws.o $(OUT)/port-tsan-oc_sys.o
-	$(CC) $(WARN) $(TSAN) $(INC) -o $@ server/ocabridge.c $(BRIDGE) $(HOSTC) $(CORE) $(OUT)/port-tsan-oc_ws.o $(OUT)/port-tsan-oc_sys.o $(LIBS)
+$(MBED)/libmbedtls-mcp.a $(MBEDT)/libmbedtls-mcp.a:
+	$(MAKE) -C $(ROOT) $@
+$(OUT)/tls.a: $(TLSSRC) $(MBED)/libmbedtls-mcp.a | $(OUT)
+	rm -rf $(OUT)/tls && mkdir -p $(OUT)/tls && cd $(OUT)/tls && \
+	  for f in $(TLSSRC); do $(CC) -std=c99 -Wall -Wextra -Werror $(SAN) $(TLSF) -I$(MBED)/inc -I$(MBED)/src-include -c $$f || exit 1; done && \
+	  cp $(MBED)/libmbedtls-mcp.a $@ && ar rs $@ *.o
+$(OUT)/tls-tsan.a: $(TLSSRC) $(MBEDT)/libmbedtls-mcp.a | $(OUT)
+	rm -rf $(OUT)/tlst && mkdir -p $(OUT)/tlst && cd $(OUT)/tlst && \
+	  for f in $(TLSSRC); do $(CC) -std=c99 -Wall -Wextra -Werror $(TSAN) $(TLSF) -I$(MBEDT)/inc -I$(MBEDT)/src-include -c $$f || exit 1; done && \
+	  cp $(MBEDT)/libmbedtls-mcp.a $@ && ar rs $@ *.o
+
+$(OUT)/ocabridge: server/ocabridge.c $(BRIDGE) $(HOSTC) $(HDRS) $(OUT)/port-oc_ws.o $(OUT)/port-oc_sys.o $(OUT)/tls.a
+	$(CC) $(WARN) $(SAN) -DMCP_TLS $(INC) -o $@ server/ocabridge.c $(BRIDGE) $(HOSTC) $(CORE) $(OUT)/port-oc_ws.o $(OUT)/port-oc_sys.o $(OUT)/tls.a $(LIBS)
+$(OUT)/ocabridge_tsan: server/ocabridge.c $(BRIDGE) $(HOSTC) $(HDRS) $(OUT)/port-tsan-oc_ws.o $(OUT)/port-tsan-oc_sys.o $(OUT)/tls-tsan.a
+	$(CC) $(WARN) $(TSAN) -DMCP_TLS $(INC) -o $@ server/ocabridge.c $(BRIDGE) $(HOSTC) $(CORE) $(OUT)/port-tsan-oc_ws.o $(OUT)/port-tsan-oc_sys.o $(OUT)/tls-tsan.a $(LIBS)
 $(OUT)/ocabridge_tsan.sh: $(OUT)/ocabridge_tsan
 	printf '#!/bin/sh\nTSAN_OPTIONS=halt_on_error=1 exec setarch $$(uname -m) -R "$$(dirname "$$0")/ocabridge_tsan" "$$@"\n' > $@ && chmod +x $@
 $(OUT)/test_oca: $(ROOT)/tests/host/test_oca.c server/oca_core.c $(HDRS) | $(OUT)
@@ -79,8 +99,8 @@ AINC    = -I$(PORT)/ocore/include -I$(CURLA)/include
 # libpthread, as the port links it.
 PORTA   = $(PORTW) $(PORT)/ocore/src/oc_aros_tls.c
 ALIBS   = -L$(CURLA)/lib -L$(CURLA)/lib64 -lcurl -lssl -lcrypto -lz -latomic
-aros: $(OUT)/aros-x86_64/mcpattach
-$(OUT)/aros-x86_64/mcpattach: server/mcpattach.c server/oca_front.c server/oca_caller_lib.c $(BRIDGE) $(HDRS)
+aros: $(OUT)/aros-$(AROS_ARCH)/mcpattach
+$(OUT)/aros-$(AROS_ARCH)/mcpattach: server/mcpattach.c server/oca_front.c server/oca_caller_lib.c $(BRIDGE) $(HDRS)
 	@test -n "$(AROS_CC)" -a -n "$(AROS_SDK)" || { echo "set AROS_CC and AROS_SDK"; exit 2; }
 	mkdir -p $(dir $@)
 	$(ACC) $(AINC) -o $@ server/mcpattach.c server/oca_front.c server/oca_caller_lib.c $(BRIDGE) $(PORTA) \

@@ -44,11 +44,16 @@ static int list_volumes(void *u, const mcp_token *tok, const mcp_doc *a, int n, 
     return 0;
 }
 
-/* Cancellation probe; only for tests, never exposed unless asked for. */
+/* Cancellation probe; only for tests, never exposed unless asked for. Runs are counted and printed
+ * at stop: benches see what reached the server, whatever a client says. */
+static unsigned long sleeps;            /* under Forbid: workers run tools concurrently */
 static int test_sleep(void *u, const mcp_token *tok, const mcp_doc *a, int n, mcp_writer *w, const char **err)
 {
     int64_t ms = 0;
     (void)u;
+    Forbid();
+    sleeps++;
+    Permit();
     mcp_json_int(a, mcp_json_get(a, n, "ms"), &ms);
     for (; ms > 0; ms -= 20) {
         if (tok->cancelled(tok->ctx)) { *err = "cancelled"; return 1; }
@@ -175,6 +180,7 @@ int main(void)
                (unsigned long)McpEpQuery(ep, MCPE_ACCEPTED), (unsigned long)McpEpQuery(ep, MCPE_DONE),
                (unsigned long)McpEpQuery(ep, MCPE_CANCELLED), (unsigned long)McpEpQuery(ep, MCPE_TIMEOUT),
                (unsigned long)McpEpQuery(ep, MCPE_REFUSED));
+        if (args[A_TEST]) printf("test_sleep runs %lu\n", sleeps);
         printf("eras: modern %lu legacy %lu version-refused %lu\n", (unsigned long)McpEpQuery(ep, MCPE_MODERN),
                (unsigned long)McpEpQuery(ep, MCPE_LEGACY), (unsigned long)McpEpQuery(ep, MCPE_VERSION_REFUSED));
         printf("endpoint block %lu bytes\n", (unsigned long)McpEpQuery(ep, MCPE_BLOCK));
@@ -330,6 +336,7 @@ int main(void)
         else {
             printf("stopped rc %d: accepted %lu done %lu cancelled %lu timeout %lu refused %lu\n", rc,
                    loop->n_accepted, loop->n_done, loop->n_cancelled, loop->n_timeout, loop->n_refused);
+            if (args[A_TEST]) printf("test_sleep runs %lu\n", sleeps);
             printf("eras: modern %lu legacy %lu version-refused %lu\n", loop->n_modern, loop->n_legacy, loop->n_version);
         }
     }

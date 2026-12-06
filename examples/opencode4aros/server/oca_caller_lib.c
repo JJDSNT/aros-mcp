@@ -33,7 +33,11 @@ oca_caller *oca_caller_new(const oca_cfg *cfg, int index, const char **why)
             { MCPC_Name, (IPTR)"aros-mcp-bridge" }, { MCPC_Version, (IPTR)"0.1" },
             { MCPC_TimeoutMs, (IPTR)cfg->call_timeout_ms }, { MCPC_Era, era },
             { MCPC_Request, OCA_ARGS_MAX + 2048 }, { MCPC_Answer, OCA_ANSWER_MAX },
-            { MCPC_Error, (IPTR)why }, { TAG_DONE, 0 } };
+            { MCPC_Error, (IPTR)why },
+            /* O5.1: TLS to the native endpoint, verified (mcptls.library, opened by the call) */
+            { cfg->native_ca ? MCPC_TlsCA : TAG_IGNORE, (IPTR)cfg->native_ca },
+            { cfg->native_ca && cfg->native_name ? MCPC_TlsName : TAG_IGNORE, (IPTR)cfg->native_name },
+            { TAG_DONE, 0 } };
         c->call = McpCallCreate(t);
     }
     if (!c->call) { free(c); return NULL; }

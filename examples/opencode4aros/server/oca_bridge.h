@@ -43,7 +43,17 @@ typedef struct {
     int max_connects;               /* 0: forever */
     void (*event)(void *ctx, const oca_event *e);
     void *event_ctx;
+    /* O5.1. engine_ca: a PEM file of trusted authorities for a wss:// engine (curl's CAINFO);
+     * NULL: curl's default. native_ca: PEM text; the native endpoint is then spoken to only over
+     * TLS, its certificate and native_name (default: its address) verified; NULL: plain. */
+    const char *engine_ca;
+    const char *native_ca, *native_name;
+    /* Benches only, NULL in production: called by a worker with no lock held, for a tools/call, at
+     * the two points where a cancel can meet a call not yet running natively (OCA_GATE_*), so that a
+     * bench can hold it there and cancel deterministically. */
+    void (*test_gate)(void *ctx, int where, int slot);
 } oca_cfg;
+enum { OCA_GATE_HANDED, OCA_GATE_ARMED };   /* taken by its worker, not armed; armed, not run */
 
 /* What a run gave. */
 typedef struct {
