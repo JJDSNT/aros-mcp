@@ -198,8 +198,9 @@ int main(int argc, char **argv)
     pthread_join(pt, NULL);
     i = mcp_prov_close(&sess, sess.gen);
     fprintf(stderr, "session closed %d idle %d changes %d\n", i, mcp_prov_idle(&sess), changes);
-    fprintf(stderr, "loop rc=%d done=%lu cancelled=%lu timeout=%lu refused=%lu gone=%lu\n", rc, loop->n_done,
-            loop->n_cancelled, loop->n_timeout, loop->n_refused, loop->n_gone);
+    fprintf(stderr, "loop rc=%d done=%lu cancelled=%lu timeout=%lu refused=%lu gone=%lu modern=%lu legacy=%lu version=%lu\n", rc,
+            loop->n_done, loop->n_cancelled, loop->n_timeout, loop->n_refused, loop->n_gone, loop->n_modern, loop->n_legacy,
+            loop->n_version);
 #ifdef MCP_TLS
     if (tls) {
         fprintf(stderr, "tls handshakes=%lu failed=%lu refused=%lu tls13=%lu tls12=%lu last=%s/%s peak=%lu in_use=%lu\n",

@@ -156,8 +156,16 @@ static int ensure(mcp_run *r, uint32_t start)
         if (rc != MCP_CALL_OK && rc != MCP_CALL_PROTOCOL) return rc;
         kind = rc == MCP_CALL_OK ? mcp_rx_answer(&rx, &r->doc, &node) : MCP_C_INVALID;
         rc = mcp_client_probe(rx.status, kind, &r->doc, node);
+        e->probe_status = rx.status;
+        e->probe_code = kind == MCP_C_ERROR ? mcp_client_code(&r->doc, node) : 0;
+        e->why = MCP_WHY_NONE;
         if (rc < 0) return MCP_CALL_ERA;
         e->era = rc;
+        if (rc == MCP_ERA_MODERN) e->why = MCP_WHY_DISCOVERED;
+        else {
+            e->why = kind != MCP_C_ERROR ? MCP_WHY_HTTP : e->probe_code == MCP_E_VERSION ? MCP_WHY_VERSION : MCP_WHY_ERROR;
+            e->fallbacks++;
+        }
     }
     if (e->era == MCP_ERA_UNKNOWN || (e->era == MCP_ERA_LEGACY && !e->version)) {   /* the handshake */
         mcp_doc d;
@@ -182,8 +190,17 @@ static int ensure(mcp_run *r, uint32_t start)
         if (rc != MCP_CALL_OK) { e->era = MCP_ERA_UNKNOWN; e->version = NULL; return rc == MCP_CALL_PROTOCOL ? MCP_CALL_ERA : rc; }
         if (rx.status < 200 || rx.status > 299) { e->era = MCP_ERA_UNKNOWN; e->version = NULL; return MCP_CALL_ERA; }
     }
+    if (e->mode != MCP_ERA_UNKNOWN) e->why = MCP_WHY_CONFIGURED;
     set_peer(r);
     return MCP_CALL_OK;
+}
+
+static void reset(mcp_era *e, int why, const mcp_rx *rx, long code)
+{
+    e->resets++;
+    e->reset_why = why;
+    e->reset_status = rx->status;
+    e->reset_code = code;
 }
 
 /* After an exchange: is the era we hold stale? Then it is forgotten. */
@@ -196,6 +213,7 @@ static int stale(mcp_run *r, int rc, const mcp_rx *rx, int kind, const mcp_doc *
     if (e->era == MCP_ERA_LEGACY && e->sid[0] && rx->status == 404) {     /* the session gone: */
         e->version = NULL;                  /* initialize again, the era stays */
         e->sid[0] = 0;
+        reset(e, MCP_RESET_SESSION, rx, code);
         return 1;
     }
     if (e->mode != MCP_ERA_UNKNOWN || rx->status < 400 || rx->status > 499) is = 0;
@@ -204,7 +222,10 @@ static int stale(mcp_run *r, int rc, const mcp_rx *rx, int kind, const mcp_doc *
     else                                    /* modern: refused as a legacy server refuses it */
         is = kind != MCP_C_ERROR || code == MCP_E_VERSION ||
              (code >= -32099 && code <= -32000 && code != -32020 && code != -32021);
-    if (is) { e->era = MCP_ERA_UNKNOWN; e->version = NULL; e->sid[0] = 0; }
+    if (is) {
+        reset(e, e->era == MCP_ERA_LEGACY ? MCP_RESET_MODERN_REFUSAL : MCP_RESET_LEGACY_REFUSAL, rx, code);
+        e->era = MCP_ERA_UNKNOWN; e->version = NULL; e->sid[0] = 0; e->why = MCP_WHY_NONE;
+    }
     return is;
 }
 

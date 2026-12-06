@@ -71,6 +71,7 @@ struct mcp_ep {
     volatile int state, result;
     const char *why;
     unsigned long counts[6];        /* of the last run */
+    unsigned long eras[3];          /* modern, legacy, version refused, of the last run */
     /* Provider sessions (L3); all in this block, none unless asked for. */
     int nsess, ncalls;
     size_t callbytes;
@@ -398,6 +399,9 @@ static void ep_entry(void)
     e->counts[3] = e->loop->n_timeout;
     e->counts[4] = e->loop->n_refused;
     e->counts[5] = e->loop->n_gone;
+    e->eras[0] = e->loop->n_modern;
+    e->eras[1] = e->loop->n_legacy;
+    e->eras[2] = e->loop->n_version;
     Forbid();                       /* until the process is gone: then nobody is in this code */
     e->result = rc;
     e->state = MCPS_STOPPED;
@@ -513,6 +517,13 @@ IPTR ep_query(mcp_ep *e, ULONG what)
             return c[what - MCPE_ACCEPTED];
         }
         return e->counts[what - MCPE_ACCEPTED];
+    case MCPE_MODERN: case MCPE_LEGACY: case MCPE_VERSION_REFUSED:
+        if (e->state == MCPS_RUNNING) {
+            mcp_loop *l = e->loop;
+            unsigned long c[3] = { l->n_modern, l->n_legacy, l->n_version };
+            return c[what - MCPE_MODERN];
+        }
+        return e->eras[what - MCPE_MODERN];
     case MCPE_BLOCK: return e->blocksize;
     case MCPE_RESULT: return (IPTR)(LONG)e->result;
     case MCPE_SESSIONS: return (IPTR)e->nsess;

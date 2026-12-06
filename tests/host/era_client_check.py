@@ -70,13 +70,29 @@ def run(srv, mode, *steps, timeout=8000, cancel=0):
     p = subprocess.run([client, str(srv.port), mode, str(timeout), str(cancel), *steps], capture_output=True, text=True, timeout=120)
     out = []
     for line in p.stdout.splitlines():
-        m = re.match(r"step=(\d+) rc=(-?\d+) kind=(\d+) status=(\d+) era=(\d+) probes=(\d+) inits=(\d+) sent=(\d) elapsed=(\d+) answer=(.*)", line)
+        m = re.match(r"step=(\d+) rc=(-?\d+) kind=(\d+) status=(\d+) era=(\d+) probes=(\d+) inits=(\d+) sent=(\d) elapsed=(\d+) "
+                     r"why=(\d+) fallbacks=(\d+) pstatus=(\d+) pcode=(-?\d+) resets=(\d+) rwhy=(\d+) rstatus=(\d+) rcode=(-?\d+) answer=(.*)", line)
         if m:
-            out.append(dict(zip(("step", "rc", "kind", "status", "era", "probes", "inits", "sent", "elapsed"), map(int, m.groups()[:9])),
-                            answer=m.group(10)))
+            out.append(dict(zip(("step", "rc", "kind", "status", "era", "probes", "inits", "sent", "elapsed", "why", "fallbacks",
+                                 "pstatus", "pcode", "resets", "rwhy", "rstatus", "rcode"), map(int, m.groups()[:17])),
+                            answer=m.group(18)))
     if p.returncode or "ERROR: " in p.stderr or "runtime error" in p.stderr or "WARNING: ThreadSanitizer" in p.stderr:
         check(f"client exits clean ({mode} {' '.join(steps)[:60]})", False, p.stderr[-600:])
     return out
+
+
+# observability (mcp_call.h MCP_WHY_*, MCP_RESET_*)
+W_NONE, W_CONF, W_DISC, W_VERSION, W_ERROR, W_HTTP = range(6)
+R_NONE, R_SESSION, R_MODERN_REF, R_LEGACY_REF = range(4)
+
+
+def era_why(r, w, fallbacks):
+    return r["why"] == w and r["fallbacks"] == fallbacks
+
+
+def server_eras(err):
+    m = re.search(r"loop rc=-?\d+ done=(\d+) .* modern=(\d+) legacy=(\d+) version=(\d+)", err)
+    return dict(zip(("done", "modern", "legacy", "version"), map(int, m.groups()))) if m else {}
 
 
 def ok_run(r, era, probes, inits, text=None, legacy_shape=None):
@@ -92,26 +108,38 @@ s = posix_server()
 r = run(s, "auto", "call:echo:{\"n\":1}", "list", "call:echo:{\"n\":2}")
 check("ours dual, auto: three runs, modern, one probe for the call's lifetime, no initialize",
       len(r) == 3 and all(ok_run(x, MODERN, 1, 0, legacy_shape=False) for x in r) and '"n":2' in r[2]["answer"], r)
+check("  observed: auto chose modern because server/discover answered, no fallback, the probe 200",
+      len(r) == 3 and all(era_why(x, W_DISC, 0) and x["pstatus"] == 200 and x["pcode"] == 0 and x["resets"] == 0 for x in r), r)
 r = run(s, "modern", "list", "call:echo:{\"n\":1}")
 check("ours dual, modern: no probe, the requests as before", len(r) == 2 and all(ok_run(x, MODERN, 0, 0, legacy_shape=False) for x in r), r)
+check("  observed: modern as configured", len(r) == 2 and all(era_why(x, W_CONF, 0) for x in r), r)
 r = run(s, "legacy", "call:echo:{\"n\":1}", "list", "call:list_volumes:{}")
 check("ours dual, legacy: one initialize, legacy results (no resultType)",
       len(r) == 3 and all(ok_run(x, LEGACY, 0, 1, legacy_shape=True) for x in r) and '"args":{"n":1}' in r[0]["answer"], r)
+check("  observed: legacy as configured, not a fallback", len(r) == 3 and all(era_why(x, W_CONF, 0) for x in r), r)
 r = run(s, "auto", "call:p_echo:{\"k\":5}")
 check("ours dual, auto: a provider's deferred answer", len(r) == 1 and ok_run(r[0], MODERN, 1, 0, '"k":5'), r)
 r = run(s, "legacy", "call:p_echo:{\"k\":5}")
 check("ours dual, legacy: a provider's deferred answer", len(r) == 1 and ok_run(r[0], LEGACY, 0, 1, '"k":5', legacy_shape=True), r)
 err = s.stop()
 check("ours dual: server clean", "ERROR: " not in err and "runtime error" not in err, err[-300:])
+e = server_eras(err)
+# notifications (notifications/initialized) are answered but are not requests: done >= modern + legacy
+check("ours dual, server counters: both eras served and counted, none refused for its version",
+      e.get("modern", 0) >= 8 and e.get("legacy", 0) >= 7 and e.get("version") == 0 and
+      e.get("done", -1) >= e.get("modern", 0) + e.get("legacy", 0), e)
 
 # ---- ours, modern only ----
 s = posix_server(nolegacy=True)
 r = run(s, "auto", "call:echo:{\"n\":1}", "list")
 check("ours modern-only, auto: modern, one probe", len(r) == 2 and all(ok_run(x, MODERN, 1, 0) for x in r), r)
+check("  observed: auto chose modern (discovered), no fallback", len(r) == 2 and all(era_why(x, W_DISC, 0) for x in r), r)
 r = run(s, "legacy", "call:echo:{\"n\":1}")
 check("ours modern-only, legacy: the era refused at initialize (400), the call not sent",
       len(r) == 1 and r[0]["rc"] == ERA and r[0]["status"] == 400 and r[0]["sent"] == 0 and r[0]["inits"] == 1, r)
-s.stop()
+e = server_eras(s.stop())
+check("ours modern-only, server counters: modern only, the one initialize refused for its version, no legacy",
+      e.get("modern", 0) >= 3 and e.get("legacy") == 0 and e.get("version") == 1, e)
 
 # ---- the legacy stub: how a legacy server answers the probe ----
 for kind in ("400plain", "400json", "404", "405", "200err"):
@@ -121,6 +149,10 @@ for kind in ("400plain", "400json", "404", "405", "200err"):
         d = stats(st)
         check(f"stub legacy, probe answered {kind}{' (session, SSE)' if extra else ''}: legacy found once, three runs",
               len(r) == 3 and all(ok_run(x, LEGACY, 1, 1) for x in r) and '"a"' in r[0]["answer"] and '"2"' in r[2]["answer"], r)
+        want = {"400plain": (W_HTTP,), "404": (W_HTTP,), "405": (W_HTTP,), "200err": (W_ERROR,), "400json": (W_HTTP,)}[kind]   # 400json: id null, no answer to the probe
+        check(f"  observed: a fallback to legacy, reason {kind}, counted once over three runs",
+              len(r) == 3 and all(x["why"] in want and x["fallbacks"] == 1 and x["resets"] == 0 for x in r) and
+              (r[0]["pcode"] != 0) == (want[0] != W_HTTP), [(x["why"], x["fallbacks"], x["pstatus"], x["pcode"]) for x in r])
         check(f"  probe {kind}{' (session, SSE)' if extra else ''}: one server/discover, one initialize, each call carried out once",
               d["received"].get("server/discover") == 1 and d["received"].get("initialize") == 1 and
               d["received"].get("tools/call") == 2 and d["executed_calls"] == 2, d["received"])
@@ -137,6 +169,8 @@ for kind, why in (("500", "a 500"), ("modern32022", "-32022 naming 2026-07-28 on
     check(f"stub, probe answered {why}: the era not found, nothing else sent",
           len(r) == 1 and r[0]["rc"] == ERA and r[0]["sent"] == 0 and r[0]["probes"] == 1 and r[0]["inits"] == 0 and
           list(d["received"]) == ["server/discover"], (r, d["received"]))
+    check(f"  observed: no era, no fallback; the probe's status and code kept",
+          len(r) == 1 and era_why(r[0], W_NONE, 0) and r[0]["pstatus"] in (500, 400), r)
     st.stop()
 
 st = stub("--version", "2025-06-18", "--session")
@@ -165,6 +199,9 @@ r = run(st, "auto", "call:count:{}", "call:count:{}", "call:count:{}", "list", "
 d = stats(st)
 check("expired session under a tools/call: STALE, sent once and refused (404), not sent again",
       len(r) == 5 and r[1]["rc"] == STALE and r[1]["status"] == 404 and r[1]["kind"] == INVALID, r[:2])
+check("  observed: the stale session counted, reason session, HTTP 404; the era still the fallback from the probe",
+      len(r) == 5 and r[0]["resets"] == 0 and r[1]["resets"] == 1 and r[1]["rwhy"] == R_SESSION and r[1]["rstatus"] == 404 and
+      all(x["fallbacks"] == 1 for x in r), [(x["resets"], x["rwhy"], x["rstatus"], x["why"], x["fallbacks"]) for x in r])
 check("  the next run initializes again without a probe, and the call is carried out once",
       len(r) == 5 and ok_run(r[2], LEGACY, 1, 2, '"2"'), r[2:3])
 check("  an expired session under a tools/list: initialized again and the list sent again in the same run",

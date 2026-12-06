@@ -38,11 +38,33 @@ int mcp_call_tls(plat *p, uint32_t ip, uint16_t port, const char *req, size_t le
  * to -32099, how SDKs refuse a request without a session). Such a 4xx means the request was not
  * carried out: effect none. Only a tools/list or a server/discover, which change nothing, is sent again in the same
  * run, once, after that. One deadline from the run's start covers every exchange; plat_stop ends any. */
+/* Observability (provisional, internal): why the era held is the one, and what made the call
+ * forget one. mode is what was configured, era what is used; in auto, a legacy era is a fallback. */
+enum { MCP_WHY_NONE,                /* no era yet, or the probe settled nothing */
+       MCP_WHY_CONFIGURED,          /* mode modern or legacy: no probe */
+       MCP_WHY_DISCOVERED,          /* auto: server/discover answered: modern */
+       MCP_WHY_VERSION,             /* auto: -32022 naming only 2025-11-25: legacy */
+       MCP_WHY_ERROR,               /* auto: another JSON-RPC error (e.g. -32601): legacy */
+       MCP_WHY_HTTP };              /* auto: an HTTP 4xx without a JSON-RPC answer to the probe (an
+                                       error with id null included): legacy */
+enum { MCP_RESET_NONE,
+       MCP_RESET_SESSION,           /* the legacy session was answered 404: initialize again */
+       MCP_RESET_MODERN_REFUSAL,    /* auto: a legacy request refused as a modern server does */
+       MCP_RESET_LEGACY_REFUSAL };  /* auto: a modern request refused as a legacy server does */
+
 typedef struct {
     int mode, era;
     const char *version;            /* legacy: the version agreed (static) */
     char sid[MCP_SID_MAX + 1];      /* legacy: the session id, "" none */
     unsigned long probes, inits;    /* over the lifetime */
+    int why;                        /* MCP_WHY_*: of the era held */
+    int probe_status;               /* the last probe: HTTP status, and */
+    long probe_code;                /*   its JSON-RPC error code, 0 none */
+    unsigned long fallbacks;        /* auto decided legacy, over the lifetime */
+    unsigned long resets;           /* an era or session forgotten as stale, over the lifetime */
+    int reset_why;                  /* MCP_RESET_*: the last one */
+    int reset_status;               /*   its HTTP status, and */
+    long reset_code;                /*   its JSON-RPC error code, 0 none */
 } mcp_era;
 
 typedef struct {

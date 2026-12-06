@@ -104,3 +104,11 @@ decisions and the stated cancellation limitation:
   `make test-era-tls`).
 - 2026-12-06: **closed.** The deferred protocol limitations moved to
   [ISSUE-0022](ISSUE-0022.md) (backlog). ISSUE-0020 stays deferred.
+- 2026-12-06 (after the close): **era observability**, [ADR 014](../../docs/adr-014.md) proposed,
+  [evidence](../research/2026-12-06-era-observability.md). O4 found that neither side could tell
+  which era was negotiated. The server now counts answered requests by era (`MCPE_MODERN`,
+  `MCPE_LEGACY`, `MCPE_VERSION_REFUSED`; net task, nothing per client). The client keeps why its
+  era was chosen, its fallbacks and its resets with reasons (`MCPQC_ERA_WHY` to
+  `MCPQC_RESET_CODE`). Provisional, private tags; no allocation, lock or atomic added.
+  `make test-era` 166 PASS (ASan, TSAN). Hosted O4: `auto` 6 modern and 0 legacy on a dual
+  endpoint. m68k compiled.

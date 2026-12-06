@@ -21,6 +21,15 @@ static int era_mode(const char *s)
     return !strcmp(s, "modern") ? 1 : !strcmp(s, "legacy") ? 2 : 0;
 }
 
+static const char *era_name(int mode) { return mode == 1 ? "modern" : mode == 2 ? "legacy" : "auto"; }
+
+/* MCPQC_ERA_WHY / mcp_era.why: the same numbers (MCPC_WHY_*, MCP_WHY_*) */
+static const char *why_name(int w)
+{
+    static const char *const n[] = { "none", "configured", "discovered", "fallback-version", "fallback-error", "fallback-http" };
+    return w >= 0 && w < 6 ? n[w] : "?";
+}
+
 static int parse_ip(const char *s, uint32_t *ip)
 {
     unsigned a, b, c, d;
@@ -83,9 +92,17 @@ int main(int argc, char **argv)
     if (!c) { printf("FAILED: %s\n", err ? err : "no call"); CloseLibrary(McpLibBase); return 20; }
     rc = McpCallRun(c, argv[4], argc > 5 ? argv[5] : NULL, argc > 6 ? argv[6] : NULL);
     if (getenv("MCP_ELAPSED")) printf("ELAPSED %lu\n", (unsigned long)McpCallQuery(c, MCPQC_ELAPSED));
-    if (getenv("MCP_SHOWERA")) printf("ERA %s probes %lu inits %lu\n", McpCallQuery(c, MCPQC_ERA) == 2 ? "legacy" :
-                                      McpCallQuery(c, MCPQC_ERA) == 1 ? "modern" : "unknown",
-                                      (unsigned long)McpCallQuery(c, MCPQC_PROBES), (unsigned long)McpCallQuery(c, MCPQC_INITS));
+    if (getenv("MCP_SHOWERA")) {
+        printf("ERA %s probes %lu inits %lu\n", McpCallQuery(c, MCPQC_ERA) == 2 ? "legacy" :
+               McpCallQuery(c, MCPQC_ERA) == 1 ? "modern" : "unknown",
+               (unsigned long)McpCallQuery(c, MCPQC_PROBES), (unsigned long)McpCallQuery(c, MCPQC_INITS));
+        printf("ERAWHY configured %s why %s fallbacks %lu probe %lu/%ld resets %lu last %lu %lu/%ld\n",
+               era_name(era_mode(getenv("MCP_ERA"))), why_name((int)McpCallQuery(c, MCPQC_ERA_WHY)),
+               (unsigned long)McpCallQuery(c, MCPQC_FALLBACKS), (unsigned long)McpCallQuery(c, MCPQC_PROBE_STATUS),
+               (long)McpCallQuery(c, MCPQC_PROBE_CODE), (unsigned long)McpCallQuery(c, MCPQC_RESETS),
+               (unsigned long)McpCallQuery(c, MCPQC_RESET_WHY), (unsigned long)McpCallQuery(c, MCPQC_RESET_STATUS),
+               (long)McpCallQuery(c, MCPQC_RESET_CODE));
+    }
     kind = (int)McpCallQuery(c, MCPQC_KIND);
     if (rc == MCPR_BADARGS) printf("bad arguments\n");
     else if (rc == MCPR_REJECTED) printf("tool definition rejected\n");
@@ -137,8 +154,13 @@ int main(int argc, char **argv)
     rc = mcp_run_call(&r, argv[4], argc > 5 ? argv[5] : NULL, argc > 6 ? argv[6] : NULL);
     plat_done(&net);
     if (getenv("MCP_ELAPSED")) printf("ELAPSED %lu\n", (unsigned long)r.elapsed);
-    if (getenv("MCP_SHOWERA")) printf("ERA %s probes %lu inits %lu\n", era.era == MCP_ERA_LEGACY ? "legacy" :
-                                      era.era == MCP_ERA_MODERN ? "modern" : "unknown", era.probes, era.inits);
+    if (getenv("MCP_SHOWERA")) {
+        printf("ERA %s probes %lu inits %lu\n", era.era == MCP_ERA_LEGACY ? "legacy" :
+               era.era == MCP_ERA_MODERN ? "modern" : "unknown", era.probes, era.inits);
+        printf("ERAWHY configured %s why %s fallbacks %lu probe %d/%ld resets %lu last %d %d/%ld\n", era_name(era.mode),
+               why_name(era.why), era.fallbacks, era.probe_status, era.probe_code, era.resets, era.reset_why,
+               era.reset_status, era.reset_code);
+    }
     if (rc == MCP_CALL_BADARGS) { printf("bad arguments\n"); return 20; }
     if (rc == MCP_CALL_REJECTED) { printf("tool definition rejected\n"); return 10; }
     if (rc != MCP_CALL_OK) { printf("FAILED: %s (HTTP %d)\n", why[rc], r.status); return 10; }

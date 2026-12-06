@@ -1,10 +1,21 @@
-; OpenCode pilot O4: the engine's own MCP client against the native AROS endpoint, no bridge.
-; mcpserver (through mcp.library, dual-era) listens on the tap address 192.168.166.2:8765; the host
-; side (tests/opencode/run_direct_host.sh) adds it to the engine at runtime and drives it.
+; OpenCode pilot O4: the engine's own MCP client against native AROS endpoints, no bridge.
+; mcpserver (through mcp.library) listens on the tap address 192.168.166.2, one endpoint for each of
+; the engine's protocol settings, so each endpoint's era counters (ISSUE-0021 observability) belong
+; to one setting: legacy 8765, auto 8767 and 2026-07-28 8768 are dual-era; 8766 is modern only
+; (NOLEGACY, the production catalog). The host side (tests/opencode/run_direct_host.sh) adds them to
+; the engine at runtime and drives it; when it writes host-done the endpoints stop and print their
+; counters, which it then reads.
 Copy C:mcp.library LIBS:
 Execute SYS:System/Network/AROSTCP/S/startnet
 Wait 12
-Run >SYS:out/native.log C:mcpserver EXPOSE list_volumes test_sleep LISTEN 0.0.0.0 PORT 8765 HOST 192.168.166.2 RUNMS 900000
+Copy C:mcpserver RAM:mcplegacy
+Copy C:mcpserver RAM:mcpauto
+Copy C:mcpserver RAM:mcpm2026
+Copy C:mcpserver RAM:mcpmodern
+Run >SYS:out/native.log RAM:mcplegacy EXPOSE list_volumes test_sleep TEST LISTEN 0.0.0.0 PORT 8765 HOST 192.168.166.2 RUNMS 900000
+Run >SYS:out/auto.log RAM:mcpauto EXPOSE list_volumes test_sleep TEST LISTEN 0.0.0.0 PORT 8767 HOST 192.168.166.2 RUNMS 900000
+Run >SYS:out/m2026.log RAM:mcpm2026 EXPOSE list_volumes test_sleep TEST LISTEN 0.0.0.0 PORT 8768 HOST 192.168.166.2 RUNMS 900000
+Run >SYS:out/modern.log RAM:mcpmodern EXPOSE list_volumes NOLEGACY LISTEN 0.0.0.0 PORT 8766 HOST 192.168.166.2 RUNMS 900000
 Wait 4
 Echo >SYS:out/aros-done x
 Lab wait
@@ -14,7 +25,13 @@ EndIf
 Wait 1
 Skip wait BACK
 Lab done
-Status >ENV:pid COMMAND=C:mcpserver
+Status >ENV:pid COMMAND=RAM:mcplegacy
+Break $pid C
+Status >ENV:pid COMMAND=RAM:mcpauto
+Break $pid C
+Status >ENV:pid COMMAND=RAM:mcpm2026
+Break $pid C
+Status >ENV:pid COMMAND=RAM:mcpmodern
 Break $pid C
 Wait 4
 Echo >SYS:out/all-done x

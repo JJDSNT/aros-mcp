@@ -56,12 +56,13 @@ static void got_id(void *ctx, mcp_span id)
     p->ops.unlock(p->ops.ctx);
 }
 
-static void got_era(void *ctx, int legacy)
+static void got_era(void *ctx, int seen)
 {
     mcp_req *r = ((serving *)ctx)->r;
     mcp_pool *p = r->pool;
     p->ops.lock(p->ops.ctx);
-    ((mcp_job *)r->data)->legacy = legacy;
+    ((mcp_job *)r->data)->legacy = seen == MCP_SEEN_LEGACY;
+    ((mcp_job *)r->data)->seen = seen;
     p->ops.unlock(p->ops.ctx);
 }
 
@@ -271,6 +272,7 @@ static void accept_one(mcp_loop *l, int ls)
         j->id.p = NULL;
         j->id.n = 0;
         j->legacy = 0;
+        j->seen = MCP_SEEN_NONE;
         j->in_len = j->head_len = j->out_len = j->rhead_len = j->sent = 0;
         c->fd = fd;
         c->slot = i;
@@ -426,6 +428,9 @@ int mcp_loop_run(mcp_loop *l, plat *p, void (*ready)(void *), void *ready_arg)
                 int o = mcp_req_outcome(c->req);
                 if (o == MCP_O_DONE) {
                     l->n_done++;
+                    if (j->seen == MCP_SEEN_MODERN) l->n_modern++;
+                    else if (j->seen == MCP_SEEN_LEGACY) l->n_legacy++;
+                    else if (j->seen == MCP_SEEN_VERSION) l->n_version++;
                     respond(l, c, j->status, j->out_len);
                 } else if (o == MCP_O_GONE) {
                     l->n_gone++;

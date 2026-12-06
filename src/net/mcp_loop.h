@@ -71,6 +71,7 @@ typedef struct {
     uint32_t deadline;              /* as the connection's while it runs */
     mcp_span id;                    /* under the pool's lock; p NULL until known */
     int legacy;                     /* the request's era, told with it (ISSUE-0021) */
+    int seen;                       /* MCP_SEEN_*: counted by the net task once answered */
     mcp_http_req q;
 } mcp_job;
 
@@ -96,6 +97,10 @@ typedef struct {
     unsigned long n_accepted, n_refused, n_done, n_cancelled, n_timeout, n_gone;
     unsigned long n_handshakes, n_handshake_failed, n_handshake_refused;
     unsigned long n_tls13, n_tls12;                 /* handshakes done, by version */
+    /* Of n_done, by era (MCP_SEEN_*): no state kept per client, each request counted on its own
+     * (the modern era is stateless). n_done = n_modern + n_legacy + n_version + the rest, which
+     * failed before their era was known. Net task only, like the counters above. */
+    unsigned long n_modern, n_legacy, n_version;
     const char *tls_version, *tls_suite;            /* of the last one (static strings) */
 } mcp_loop;
 

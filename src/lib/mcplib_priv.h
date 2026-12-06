@@ -174,6 +174,27 @@
 #define MCPQC_ERA      9            /* the server's era as the call knows it: MCPC_ERA_*, 0 unknown */
 #define MCPQC_PROBES   10           /* server/discover probes over the call's lifetime */
 #define MCPQC_INITS    11           /* legacy initialize handshakes over the call's lifetime */
+/* ISSUE-0021 observability (provisional): MCPC_Era is what was configured, MCPQC_ERA what is used;
+ * these say why, and whether auto fell back to legacy or forgot an era. */
+#define MCPQC_ERA_WHY  12           /* MCPC_WHY_* below: how the era held was decided */
+#define MCPQC_FALLBACKS 13          /* auto decided legacy, over the call's lifetime */
+#define MCPQC_PROBE_STATUS 14       /* the last probe's HTTP status, 0 none */
+#define MCPQC_PROBE_CODE 15         /* the last probe's JSON-RPC error code (LONG), 0 none */
+#define MCPQC_RESETS   16           /* eras or legacy sessions forgotten as stale (MCPR_STALE) */
+#define MCPQC_RESET_WHY 17          /* MCPC_RESET_* below: the last one */
+#define MCPQC_RESET_STATUS 18       /* its HTTP status */
+#define MCPQC_RESET_CODE 19         /* its JSON-RPC error code (LONG), 0 none */
+#define MCPC_WHY_NONE       0       /* no era yet */
+#define MCPC_WHY_CONFIGURED 1       /* MCPC_Era modern or legacy: no probe */
+#define MCPC_WHY_DISCOVERED 2       /* auto: server/discover answered: modern */
+#define MCPC_WHY_VERSION    3       /* auto: -32022 naming only 2025-11-25: legacy (a fallback) */
+#define MCPC_WHY_ERROR      4       /* auto: another JSON-RPC error, e.g. -32601: legacy (a fallback) */
+#define MCPC_WHY_HTTP       5       /* auto: HTTP 4xx without a JSON-RPC answer to the probe (id null
+                                       included): legacy (a fallback) */
+#define MCPC_RESET_NONE     0
+#define MCPC_RESET_SESSION  1       /* the legacy session answered 404 */
+#define MCPC_RESET_MODERN_REFUSAL 2 /* auto: a legacy request refused as a modern server does */
+#define MCPC_RESET_LEGACY_REFUSAL 3 /* auto: a modern request refused as a legacy server does */
 
 /* FindCreate tags (ISSUE-0014): discovery of endpoints announced by DNS-SD. */
 #define MCPD_Max           (MCPA_Base + 100) /* entries kept; default 16 */
@@ -217,6 +238,12 @@ struct McpFound {
 #define MCPE_TLS_REFUSED 21         /* closed at the limit of simultaneous handshakes */
 #define MCPE_TLS_PEAK  22           /* the TLS arena's high mark, bytes */
 #define MCPE_TLS_RESERVED 23        /* the TLS part of the endpoint's block, bytes */
+/* Of MCPE_DONE, by era (ISSUE-0021 observability; provisional): each request counted on its own,
+ * nothing kept per client. MCPE_DONE = MODERN + LEGACY + VERSION_REFUSED + those refused before
+ * their era was known (malformed). */
+#define MCPE_MODERN    24           /* answered in the modern era (2026-07-28) */
+#define MCPE_LEGACY    25           /* answered in the legacy era (2025-11-25) */
+#define MCPE_VERSION_REFUSED 26     /* refused for their version: unsupported, or legacy without it */
 #define MCPE_HOST_REFUSED 14        /* announced names or addresses not let in as Host: not this machine's */
 
 #define MCPS_CREATED  0

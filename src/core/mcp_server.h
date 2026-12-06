@@ -23,12 +23,19 @@ enum {
 typedef struct {
     int (*cancelled)(void *ctx);
     void (*id)(void *ctx, mcp_span id);         /* optional: told the request's id */
-    void (*era)(void *ctx, int legacy);         /* optional: told when the request is legacy */
+    void (*era)(void *ctx, int seen);           /* optional: MCP_SEEN_*, once the era is decided */
     int (*enter)(void *ctx);                    /* optional: 0, no turn for a plain tool now */
     void *ctx;
     void *req;                                  /* for deferral, opaque here */
     uint32_t left_ms;                           /* the caller still waits this long; 0: not known */
 } mcp_token;
+
+/* What the server made of a request's era, told once through mcp_token.era (ISSUE-0021
+ * observability): LEGACY, served as 2025-11-25; MODERN, its _meta version is the one served;
+ * VERSION, refused for its version: an unsupported one, or a legacy request (initialize, no or a
+ * legacy MCP-Protocol-Version) to a server without the legacy era. A request that fails before
+ * (not JSON, no id: a notification) is told nothing. Provisional, internal. */
+enum { MCP_SEEN_NONE, MCP_SEEN_LEGACY, MCP_SEEN_MODERN, MCP_SEEN_VERSION };
 
 /* Writes exactly one JSON value to out and returns 0, or returns nonzero and
  * sets *error to static UTF-8 text. A lone JSON string becomes text content;

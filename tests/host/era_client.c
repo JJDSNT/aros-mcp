@@ -120,9 +120,11 @@ int main(int argc, char **argv)
         done = 1;
         if (cancel_ms > 0) pthread_join(th, NULL);
         if (rc == MCP_CALL_OK && r.kind != MCP_C_INVALID) text = mcp_json_raw(&r.doc, r.node);
-        printf("step=%d rc=%d kind=%d status=%d era=%d probes=%lu inits=%lu sent=%d elapsed=%lu answer=%.*s\n",
+        printf("step=%d rc=%d kind=%d status=%d era=%d probes=%lu inits=%lu sent=%d elapsed=%lu why=%d fallbacks=%lu "
+               "pstatus=%d pcode=%ld resets=%lu rwhy=%d rstatus=%d rcode=%ld answer=%.*s\n",
                k - 4, rc, r.kind, r.status, era.era, era.probes, era.inits, r.sent, (unsigned long)r.elapsed,
-               (int)(text.n > 400 ? 400 : text.n), text.p);
+               era.why, era.fallbacks, era.probe_status, era.probe_code, era.resets, era.reset_why, era.reset_status,
+               era.reset_code, (int)(text.n > 400 ? 400 : text.n), text.p);
         fflush(stdout);
 #ifdef MCP_TLS
         if (tl) {

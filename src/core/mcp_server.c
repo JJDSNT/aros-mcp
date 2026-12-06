@@ -474,6 +474,11 @@ static int span_is(mcp_span h, const char *v)
     return h.p && h.n == n && !memcmp(h.p, v, n);
 }
 
+static void seen(const mcp_token *tok, int what)
+{
+    if (tok && tok->era) tok->era(tok->ctx, what);
+}
+
 /* The legacy era (2025-11-25): initialize, ping and the tools, answered on their own. */
 static int legacy(call *c, int method, int params)
 {
@@ -569,20 +574,23 @@ int mcp_server_handle(mcp_server *s, const mcp_meta *meta, const mcp_token *tok,
      * then an error, not a legacy request); without them, initialize, or a request whose
      * MCP-Protocol-Version header is 2025-11-25 or absent, is legacy. Another version in the
      * header of a request without modern keys is refused naming the versions served. */
-    if (!s->no_legacy && !(is(&c, m, MCP_J_OBJ) &&
-                           (mcp_json_get(&c.d, m, META_VERSION) >= 0 || mcp_json_get(&c.d, m, META_CAPS) >= 0))) {
+    if (!(is(&c, m, MCP_J_OBJ) && (mcp_json_get(&c.d, m, META_VERSION) >= 0 || mcp_json_get(&c.d, m, META_CAPS) >= 0))) {
         mcp_span hv;
         hv.p = NULL;
         hv.n = 0;
         if (meta) hv = meta->version;
-        if (init || !hv.p || span_is(hv, MCP_LEGACY_VERSION)) {
+        if (s->no_legacy) {
+            /* modern only: whatever is not a modern header is refused below for its version */
+            if (init || !hv.p || !span_is(hv, MCP_PROTOCOL_VERSION)) seen(tok, MCP_SEEN_VERSION);
+        } else if (init || !hv.p || span_is(hv, MCP_LEGACY_VERSION)) {
             c.legacy = 1;
-            if (tok && tok->era) tok->era(tok->ctx, 1);
+            seen(tok, MCP_SEEN_LEGACY);
             return legacy(&c, method, params);
-        }
-        if (!span_is(hv, MCP_PROTOCOL_VERSION))
+        } else if (!span_is(hv, MCP_PROTOCOL_VERSION)) {
+            seen(tok, MCP_SEEN_VERSION);
             return hv.n <= 66 ? fail_s(&c, 400, MCP_E_VERSION, "Unsupported protocol version", hv, 0)
                               : fail(&c, 400, MCP_E_PARAMS, "Protocol version too long");
+        }
     }
     /* Legacy clients learn the supported version from whichever error. */
     if (meta) {
@@ -604,10 +612,13 @@ int mcp_server_handle(mcp_server *s, const mcp_meta *meta, const mcp_token *tok,
             : "Missing _meta " META_VERSION);
     if (meta && !header_eq(&c, meta->version, ver))
         return fail(&c, 400, MCP_E_HEADER, "MCP-Protocol-Version header does not match _meta");
-    if (!mcp_json_str_eq(&c.d, ver, MCP_PROTOCOL_VERSION, strlen(MCP_PROTOCOL_VERSION)))
+    if (!mcp_json_str_eq(&c.d, ver, MCP_PROTOCOL_VERSION, strlen(MCP_PROTOCOL_VERSION))) {
+        seen(tok, MCP_SEEN_VERSION);
         return c.d.nodes[ver].len <= 66
             ? fail_v(&c, 400, MCP_E_VERSION, "Unsupported protocol version", ver)
             : fail(&c, 400, MCP_E_PARAMS, "Protocol version too long");
+    }
+    seen(tok, MCP_SEEN_MODERN);
     caps = mcp_json_get(&c.d, m, META_CAPS);
     if (!is(&c, caps, MCP_J_OBJ))
         return fail(&c, 400, MCP_E_PARAMS, "Missing _meta " META_CAPS);

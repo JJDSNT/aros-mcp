@@ -174,6 +174,8 @@ int main(void)
                (unsigned long)McpEpQuery(ep, MCPE_ACCEPTED), (unsigned long)McpEpQuery(ep, MCPE_DONE),
                (unsigned long)McpEpQuery(ep, MCPE_CANCELLED), (unsigned long)McpEpQuery(ep, MCPE_TIMEOUT),
                (unsigned long)McpEpQuery(ep, MCPE_REFUSED));
+        printf("eras: modern %lu legacy %lu version-refused %lu\n", (unsigned long)McpEpQuery(ep, MCPE_MODERN),
+               (unsigned long)McpEpQuery(ep, MCPE_LEGACY), (unsigned long)McpEpQuery(ep, MCPE_VERSION_REFUSED));
         printf("endpoint block %lu bytes\n", (unsigned long)McpEpQuery(ep, MCPE_BLOCK));
         if (McpEpQuery(ep, MCPE_TLS))
             printf("tls: handshakes %lu, failed %lu, refused at the limit %lu; arena reserved %lu, peak %lu\n",
@@ -324,8 +326,11 @@ int main(void)
         plat_done(&net);
         if (err) rc = 20;
         else if (rc == -1) err = "cannot listen or start workers";
-        else printf("stopped rc %d: accepted %lu done %lu cancelled %lu timeout %lu refused %lu\n", rc,
-                    loop->n_accepted, loop->n_done, loop->n_cancelled, loop->n_timeout, loop->n_refused);
+        else {
+            printf("stopped rc %d: accepted %lu done %lu cancelled %lu timeout %lu refused %lu\n", rc,
+                   loop->n_accepted, loop->n_done, loop->n_cancelled, loop->n_timeout, loop->n_refused);
+            printf("eras: modern %lu legacy %lu version-refused %lu\n", loop->n_modern, loop->n_legacy, loop->n_version);
+        }
     }
     if (mem) FreeVec(mem);
     if (!err) printf("memory before %lu after %lu\n", before, (unsigned long)AvailMem(MEMF_ANY));

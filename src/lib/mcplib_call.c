@@ -353,6 +353,14 @@ IPTR call_query(mcp_ccall *c, ULONG what)
     case MCPQC_ERA: r = (IPTR)c->era.era; break;
     case MCPQC_PROBES: r = (IPTR)c->era.probes; break;
     case MCPQC_INITS: r = (IPTR)c->era.inits; break;
+    case MCPQC_ERA_WHY: r = (IPTR)c->era.why; break;
+    case MCPQC_FALLBACKS: r = (IPTR)c->era.fallbacks; break;
+    case MCPQC_PROBE_STATUS: r = (IPTR)c->era.probe_status; break;
+    case MCPQC_PROBE_CODE: r = (IPTR)c->era.probe_code; break;
+    case MCPQC_RESETS: r = (IPTR)c->era.resets; break;
+    case MCPQC_RESET_WHY: r = (IPTR)c->era.reset_why; break;
+    case MCPQC_RESET_STATUS: r = (IPTR)c->era.reset_status; break;
+    case MCPQC_RESET_CODE: r = (IPTR)c->era.reset_code; break;
     }
     ReleaseSemaphore(&c->sem);
     return r;
