@@ -7,7 +7,7 @@ type: feature
 owner: jaime
 milestone: none
 created_at: 2026-12-05
-updated_at: 2026-12-05
+updated_at: 2026-12-06
 blockers: [ISSUE-0012]
 depends_on: [ISSUE-0012]
 ---
@@ -23,8 +23,7 @@ over AROSTCP. Two more transports would widen who can use an endpoint:
 - **Exec message ports**, AROS's own way between tasks: an endpoint reachable by programs on the
   same machine without AROSTCP running at all, JSON-RPC carried in messages.
 
-**Not started, and no priority changed**: the order stays L5, L6 (ISSUE-0012), DNS-SD (0014), ARDA
-(0018), TLS (0013). This issue waits for L6.
+**Backlog:** see the independent OpenCode pilot in [opencode-interoperability.md](../../docs/opencode-interoperability.md). This transport work does not gate that pilot.
 
 # What
 
@@ -33,8 +32,7 @@ Both reuse what exists; nothing of the protocol is written twice:
 - The core (`mcp_server`, `mcp_json`, `mcp_schema`, `mcp_prov`, `mcp_host`) stays transport-free, as
   it is now: it takes a message and gives an answer. A transport is how bytes reach the endpoint
   (provider-model.md: endpoint, provider and transport stay apart).
-- The pool, workers, deadlines, cancellation, sessions and the endpoint's block are the same for
-  every transport; what differs is the reading and writing side the loop now has for HTTP.
+- Share bounded dispatch, provider ownership, deadlines, cancellation and asynchronous completion contracts, not necessarily identical loops, pools or session structures. Carry validated authority, era, ID, buffer ownership and response destination. HTTP headers are transport-specific; EOF, task death and socket closure have distinct delivery consequences.
 
 ## stdio
 
@@ -85,3 +83,5 @@ agent speak HTTP to the same endpoint.
 # Log
 
 - 2026-12-05: recorded at the maintainer's request; waits for L6 of ISSUE-0012; no priority changed.
+
+- 2026-12-06: refine generic ingress/egress research; preserve stdio and Exec scope, independent of OpenCode pilot and optional native WS/WSS research. Compare both client and server roles before public ABI selection.
