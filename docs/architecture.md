@@ -8,8 +8,18 @@ The native mcp.library provides reusable client and server protocol infrastructu
 | Complementary infrastructure | DNS-SD via dnssd.library/mdnsd; optional daemon, registry, activation and gateway |
 | Project deliverables | Native library, application SDK, optional System MCP Server using public OS APIs |
 | Validation/integration | Outside the library, in a form still open (ADR 010, ADR 011): CAMD/MidiHub, ARexx, OpenPets |
-| Future/outside core | VideoBridge, OpenAL, A2A, independent agent.library/agentd, inference and agent orchestration |
+| Future/outside core | VideoBridge, OpenAL, A2A, independent agents.library/agentsd, inference and agent orchestration |
 
 Applications own tool semantics; the library owns protocol mechanics. Compare direct library operation with optional daemon mediation; no mandatory daemon, kernel change or boot dependency. Exec ports, signals, DOS and timer.device are native mechanisms to evaluate. A local Exec IPC transport would be a nonstandard extension; stdio compatibility remains open. External TLS gateway is an option, not a security boundary for local tasks.
 
 Local and remote models are equally valid; offline deployments must not require cloud services. External hosts can access MCP servers directly. A future native agent host can consume the client API without putting model inference into the library. See use-cases.md and system-mcp.md for domain details.
+
+## Optional bidirectional integration with AROS Agents
+
+Architectural principle (2026-12-05): `mcp.library` and the proposed [`agents.library`](https://github.com/JJDSNT/aros-agents/blob/main/docs/providers.md) remain independently usable, with no mandatory or circular dependencies.
+
+An optional external adapter may use both libraries to let native agents consume MCP capabilities through the client API and selectively expose their own capabilities through endpoint/provider interfaces. Both roles may coexist in the same agent. Existing endpoint policies, authorization, bounded request lifecycles and cancellation contracts must be preserved; discovery does not confer trust.
+
+MCP remains protocol infrastructure, not an agent runtime or a replacement for native agent IPC. Conventional MCP applications must work without agents.library, and native agents must work without mcp.library.
+
+This is a future interoperability direction, not a new implementation milestone or public ABI commitment. Adapter design belongs to the aros-agents phase and does not change the current MCP roadmap.
