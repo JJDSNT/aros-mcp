@@ -47,3 +47,4 @@ ISSUE-0013 closed with TLS working on hosted AROS, server and client, through mc
 # Log
 
 - 2026-12-06: created at the close of ISSUE-0013 (T5).
+- 2026-12-06: Independent source and bench evidence for shared TLS in [R1–R3 research](../research/2026-12-06-shared-tls-r1-r3.md). Issue priority and scope remain governed by the existing plan.

@@ -174,3 +174,5 @@ ADR 011), with no further MIDI-specific testing.
 AROS-wide findings live in aros-matter (ISSUE-0010 application.library, 0011
 entropy.resource, 0012 TCP keys, 0013 TIME_WAIT, two causes confirmed) and do not gate this project. They are paused as a front of their
 own; what resumes them is in aros-matter ISSUE-0014.
+
+Shared TLS research proceeds independently. See [R1–R3 evidence](research/2026-12-06-shared-tls-r1-r3.md) for published source pins, experimental results including hosted OpenSSL entropy injection, and open platform comparisons.
