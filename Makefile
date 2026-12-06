@@ -7,7 +7,7 @@ CORE = $(wildcard src/core/*.c)
 DEPS = $(CORE) $(wildcard src/core/*.h) tests/host/fixture.h
 B = build
 
-.PHONY: test-opencode test-era test-era-tls check-noalloc check-plain all test test-tls fuzz size-m68k clean
+.PHONY: test-opencode test-opencode-bridge test-era test-era-tls check-noalloc check-plain all test test-tls fuzz size-m68k clean
 NET = src/net/mcp_loop.c src/net/plat_posix.c
 all: $(B)/mcpcall $(B)/test_client $(B)/test_core $(B)/test_pool $(B)/test_prov $(B)/test_ledger $(B)/test_park $(B)/test_parity $(B)/test_start $(B)/test_clock $(B)/two_loops $(B)/two_loops_tsan $(B)/fuzz $(B)/json_cli $(B)/posix_server $(B)/posix_server_tsan
 
@@ -73,6 +73,23 @@ test-opencode: $(OCPY)
 	@test -n "$(OPENCODE)" || { echo "set OPENCODE=path/to/opencode (v2.4.5)"; exit 2; }
 	sh tests/opencode/run_pilot.sh "$(OPENCODE)" $(B)/oc-pilot $(OCPY)
 
+# OpenCode pilot O3: the bridge (examples/opencode), its unit test in `make test`; the bench against
+# the pinned engine, ASan/UBSan then TSAN, opt-in as test-opencode.
+OCA = examples/opencode/oca_bridge.c examples/opencode/oca_core.c examples/opencode/oca_ws.c
+OCA_DEPS = $(OCA) $(wildcard examples/opencode/*.h) examples/opencode/oca_posix.c $(DEPS)
+$(B)/test_oca: tests/host/test_oca.c $(OCA_DEPS)
+	$(CC) $(WARN) $(SAN) -D_DEFAULT_SOURCE -o $@ $< examples/opencode/oca_core.c examples/opencode/oca_ws.c $(CORE) src/net/plat_posix.c -lpthread
+$(B)/ocabridge: $(OCA_DEPS)
+	$(CC) $(WARN) $(SAN) -o $@ examples/opencode/oca_posix.c $(OCA) $(CORE) src/net/mcp_call.c src/net/plat_posix.c -lpthread
+$(B)/ocabridge_tsan: $(OCA_DEPS)
+	$(CC) $(WARN) -g -O1 -fsanitize=thread -o $@ examples/opencode/oca_posix.c $(OCA) $(CORE) src/net/mcp_call.c src/net/plat_posix.c -lpthread
+$(B)/ocabridge_tsan.sh: $(B)/ocabridge_tsan
+	printf '#!/bin/sh\nTSAN_OPTIONS=halt_on_error=1 exec setarch $$(uname -m) -R "$$(dirname "$$0")/ocabridge_tsan" "$$@"\n' > $@ && chmod +x $@
+test-opencode-bridge: $(OCPY) $(B)/ocabridge $(B)/ocabridge_tsan.sh $(B)/posix_server
+	@test -n "$(OPENCODE)" || { echo "set OPENCODE=path/to/opencode (v2.4.5)"; exit 2; }
+	sh tests/opencode/run_bridge.sh "$(OPENCODE)" $(B)/ocabridge $(B)/posix_server $(B)/oc-bridge $(OCPY)
+	sh tests/opencode/run_bridge.sh "$(OPENCODE)" $(B)/ocabridge_tsan.sh $(B)/posix_server $(B)/oc-bridge $(OCPY)
+
 # ISSUE-0021: dual-era against reference SDKs, test-only and opt-in (needs network the first time):
 # Python mcp 2.3.0 (dual-era) in build/era-venv, the TypeScript SDK (legacy) in build/era-node.
 ERAPY = $(B)/era-venv/bin/python
@@ -116,7 +133,8 @@ $(B)/%: tests/host/%.c $(DEPS)
 	@mkdir -p $(B)
 	$(CC) $(WARN) $(SAN) -o $@ $< $(CORE) -lpthread
 
-test: $(B)/test_arena $(B)/test_arda $(B)/test_core $(B)/test_client $(B)/test_pool $(B)/test_prov $(B)/test_ledger $(B)/test_park $(B)/test_parity $(B)/test_start $(B)/test_clock $(B)/two_loops
+test: $(B)/test_oca $(B)/test_arena $(B)/test_arda $(B)/test_core $(B)/test_client $(B)/test_pool $(B)/test_prov $(B)/test_ledger $(B)/test_park $(B)/test_parity $(B)/test_start $(B)/test_clock $(B)/two_loops
+	$(B)/test_oca
 	$(B)/test_arda
 	$(B)/test_client
 	$(B)/test_core

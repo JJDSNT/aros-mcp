@@ -23,7 +23,7 @@ from attach_responder import Responder  # noqa: E402
 from fake_llm import FakeLLM  # noqa: E402
 
 BASE, PW, DIR = sys.argv[1], sys.argv[2], sys.argv[3]
-LLM_PORT = int(sys.argv[4]) if len(sys.argv) > 4 else 18100
+LLM_PORT = int(sys.argv[4]) if len(sys.argv) > 4 and sys.argv[4].isdigit() else 18100   # also imported by bridge_check.py
 results = {"pass": 0, "fail": 0}
 CALL = 'return await tools.arostest.fixed_volumes({ tag: "pilot" })'
 
