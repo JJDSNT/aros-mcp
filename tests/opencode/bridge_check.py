@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""OpenCode pilot O3: the bridge (ocabridge, the host build of examples/opencode) between the engine
+"""OpenCode pilot O3: the bridge (ocabridge, the host build of examples/opencode4aros/server) between the engine
 v2.4.5 and a native MCP endpoint (posix_server here, mcpserver on AROS), checked end to end.
 
     bridge_check.py BASE PASSWORD DIR BRIDGE NATIVE_PORT [LLM_PORT]
@@ -23,6 +23,16 @@ from pilot_check import api, final_text, tool_parts  # noqa: E402  (BASE, PW, DI
 
 BASE, PW, DIR, BRIDGE, NATIVE = sys.argv[1], sys.argv[2], sys.argv[3], sys.argv[4], int(sys.argv[5])
 LLM_PORT = int(sys.argv[6]) if len(sys.argv) > 6 else 18100
+NATIVE_LOG = os.environ.get("NATIVE_LOG", "")      # the native test server's stderr, written live
+
+
+def native_starts():
+    """Sleeps the native server started: what reached it, whatever the bridge says."""
+    try:
+        with open(NATIVE_LOG) as f:
+            return sum(1 for line in f if line.startswith("sleep start "))
+    except OSError:
+        return -1
 NAME = "arosnative"
 results = {"pass": 0, "fail": 0}
 
@@ -43,7 +53,7 @@ class Bridge:
         env.update(extra_env or {})
         self.events = []
         self.lock = threading.Lock()
-        self.p = subprocess.Popen([BRIDGE, BASE.replace("http://", ""), NAME, f"127.0.0.1:{native_port}", tools, DIR],
+        self.p = subprocess.Popen([BRIDGE, BASE, NAME, f"127.0.0.1:{native_port}", tools, DIR],
                                   stdout=subprocess.PIPE, stderr=subprocess.PIPE, env=env, text=True)
         self.t = threading.Thread(target=self.read, daemon=True)
         self.t.start()
@@ -181,16 +191,25 @@ async def main():
     check("a cancel on AROS answers the engine with effect unknown", e.get("outcome") == "cancelled" and e.get("effect") == "unknown" and
           e.get("delivered") == 1 and "effect is unknown" in content(items) and "cancelled on AROS" in content(items), content(items)[:220])
 
-    # Busy: 5 concurrent calls from one script, OCA_SLOTS = 4.
-    n_end, n_note = len(b.evs(ev="end")), len(b.evs(ev="note"))
+    # Busy: 5 concurrent calls from one script, OCA_SLOTS = 4. The refusal is checked by the bridge's
+    # structured event (not by the engine's wording) and on the native side: what reached the server.
+    n_end, n_ref, n_call, n_nat = len(b.evs(ev="end")), len(b.evs(ev="refused")), len(b.evs(ev="call")), native_starts()
     sid, items, _ = await run_call(llm, "return JSON.stringify(await Promise.allSettled([1,2,3,4,5].map(() => "
                                         f"{T}.sleep({{ ms: 1500 }}))).then(r => r.map(x => x.status)))")
-    ends = b.evs(ev="end")[n_end:]
+    time.sleep(0.5)
+    ends, refs, calls = b.evs(ev="end")[n_end:], b.evs(ev="refused")[n_ref:], b.evs(ev="call")[n_call:]
+    nat = native_starts() - n_nat
     txt = content(items)
-    obs("five calls from one script", f"{len(ends)} reached the bridge, ms {[x['ms'] for x in ends]}, model saw {txt[-160:]}")
-    busy = [x for x in b.evs(ev="note")[n_note:] if (x.get("text") or "").startswith("busy")]
-    check("five at once: four run and are answered, the fifth is refused as busy, nothing sent",
-          len(ends) == 4 and all(x["outcome"] == "ok" and x["delivered"] == 1 for x in ends) and len(busy) == 1 and
+    obs("five calls from one script", f"{len(calls)} taken, {len(refs)} refused, {nat} reached the native server, "
+        f"ms {[x['ms'] for x in ends]}, refused {refs}")
+    r = refs[0] if len(refs) == 1 else {}
+    check("busy: one refusal event (id, reason busy, effect none, generation, all slots occupied)",
+          len(refs) == 1 and r.get("reason") == "busy" and r.get("effect") == "none" and r.get("occupied") == 4 and
+          r.get("gen") == b.evs(ev="state", text="attached")[-1]["gen"] and r.get("id") not in [c.get("id") for c in calls], json.dumps(r))
+    check("busy: the refused call never reached the native server (4 sleeps started there, 5 sent)",
+          nat == 4 and len(calls) == 4, f"native {nat}, taken {len(calls)}")
+    check("busy: the four taken are answered; the engine saw four fulfilled and one rejected",
+          len(ends) == 4 and all(x["outcome"] == "ok" and x["delivered"] == 1 for x in ends) and
           txt.count('\\"fulfilled\\"') == 4 and txt.count('\\"rejected\\"') == 1, txt[:200])
 
     # The connection drops during a call: undeliverable, cancelled natively, reconnect, no replay.

@@ -1,9 +1,11 @@
-/* oca_bridge - the OpenCode bridge's tasks: one net task (the engine's WebSocket, oca_core, the
- * reconnects) and OCA_SLOTS workers, each running native calls through its own caller. Portable
- * on the plat layer; the caller is per platform (AROS: mcp.library; host: the linked client).
+/* oca_bridge - the OpenCode bridge's tasks: one net task (the link to the engine, oca_core, the
+ * reconnects) and OCA_SLOTS workers, each running native calls through its own caller. One
+ * implementation on the plat layer (Exec tasks and signals on AROS, pthreads on the host); only
+ * the caller differs (AROS: mcp.library; host: the linked client, mcp_run_call).
  *
- * Tasks and ownership. oca_bridge_run() runs in the net task, which owns the socket, the plat and
- * the core; nothing else touches them. A worker owns its caller and its answer buffer; the net
+ * Tasks and ownership. oca_bridge_run() runs in the net task, which owns the link, the plat and
+ * the core; nothing else touches them (the link's WebSocket runs on oc_ws's own task, which only
+ * wakes the net task). A worker owns its caller and its answer buffer; the net
  * task reads that buffer only after the worker said done and before it hands the worker a new
  * job. The bridge's lock (the plat's) guards the job hand-over, the cancel flag and the caller's
  * armed state, so a cancel either finds the call not started (nothing is sent), or armed (the
@@ -11,6 +13,10 @@
  * Commands (cancel, drop, quit) come from any task once the bridge is up: they set a flag under
  * the lock and wake the net task, which acts on them. No task ever waits on the network for
  * another: the UI task only posts commands and receives events.
+ *
+ * Waits. The net task sleeps in plat_select until a wake: a worker's completion, a message or
+ * state change of the link, a command, or a deadline it set (reconnect backoff, the catalog's
+ * time limit). It never polls.
  *
  * Lifecycle. Before each connection the catalog is fetched again from the native endpoint
  * (tools/list, through a free worker) and frozen for that connection. A connection's end cancels
@@ -20,11 +26,11 @@
 #ifndef OCA_BRIDGE_H
 #define OCA_BRIDGE_H
 #include "oca_core.h"
-#include "oca_ws.h"
+#include "oca_link.h"
+#include "../../../src/net/plat.h"
 
 typedef struct {
-    uint32_t engine_ip;             /* host order */
-    uint16_t engine_port;
+    const char *engine;             /* the engine's base URL, http://host:port */
     const char *name;               /* the attachment's name: [a-zA-Z0-9_-]+ */
     const char *dir;                /* location[directory] on the engine's host, or NULL */
     const char *password;           /* the engine's server password, or NULL: none */
@@ -70,10 +76,10 @@ typedef struct {
     plat net;
     int up, quit;                   /* atomic (oca_bridge.c) */
     int drop, cancel_req[OCA_SLOTS];
+    int dropped;                    /* net task: this connection ends on request */
     oca_core core;
-    oca_ws ws;
+    oca_link link;
     oca_worker wk[OCA_SLOTS];
-    char auth[200], path[700], host[32];
     unsigned long connects;
 } oca_bridge;
 

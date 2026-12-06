@@ -50,9 +50,8 @@ $cc -DMCP_VIA_LIB -o "$lib/mcpcall" src/app/mcpcall.c
 $cc -o "$lib/calltest" tests/aros/calltest.c
 # ISSUE-0021 D3: one call kept across runs in a given era
 $cc -o "$lib/eracall" tests/aros/eracall.c
-# OpenCode pilot O3: the bridge to an OpenCode engine, Zune window, native calls through the library
-oc=examples/opencode
-$cc -o "$lib/mcpattach" $oc/mcpattach.c $oc/oca_aros.c $oc/oca_bridge.c $oc/oca_core.c $oc/oca_ws.c src/net/plat_aros.c src/core/mcp_json.c
+# The OpenCode4Aros bridge (mcpattach) links libcurl and the port's oc_ws: it is built by
+# examples/opencode4aros/Makefile (make deps-aros aros), not here.
 $cc -o "$lib/lifetest" tests/aros/lifetest.c
 $cc -o "$lib/findtest" tests/aros/findtest.c
 # ISSUE-0018 P1: ARDA's diagnostics as tools, through the library

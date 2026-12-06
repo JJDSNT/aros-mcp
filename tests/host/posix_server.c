@@ -12,6 +12,7 @@ static int fx_sleep(void *u, const mcp_token *tok, const mcp_doc *a, int n, mcp_
     int64_t ms = 0;
     (void)u;
     mcp_json_int(a, mcp_json_get(a, n, "ms"), &ms);
+    fprintf(stderr, "sleep start %lld\n", (long long)ms);     /* benches count what reached the server */
     for (; ms > 0; ms -= 10) {
         if (tok->cancelled(tok->ctx)) {
             fprintf(stderr, "sleep cancelled\n");

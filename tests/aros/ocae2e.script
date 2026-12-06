@@ -7,7 +7,7 @@
 Copy C:mcp.library LIBS:
 Execute SYS:System/Network/AROSTCP/S/startnet
 Wait 12
-Run >SYS:out/native.log C:mcpserver EXPOSE list_volumes test_sleep RUNMS 900000
+Run >SYS:out/native.log C:mcpserver EXPOSE list_volumes test_sleep TEST RUNMS 900000
 Wait 4
 SetEnv OPENCODE_PASSWORD pilot-aros-lab
 Run >SYS:out/attach.out C:mcpattach ENGINE 192.168.166.1 PORT 4096 TOOLS list_volumes,test_sleep NAME arosbox LOG SYS:out/attach.log CMD SYS:out/attach.cmd

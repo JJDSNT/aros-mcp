@@ -236,9 +236,23 @@ static void tools_call(oca_core *c, const mcp_doc *d, int params, mcp_span id)
     if (id.n > OCA_ID_MAX) { error(c, id, -32600, "request id too long", NULL, NULL); return; }
     for (i = 0; i < OCA_SLOTS; i++)
         if (c->slot[i].state == OCA_FREE) { s = i; break; }
-    if (s < 0) {
+    if (s < 0) {                            /* refused here: nothing reaches the native endpoint */
+        oca_event e;
+        char idb[OCA_ID_MAX + 1];
         c->busy++;
-        ev(c, OCA_EV_NOTE, -1, "busy: a call refused, all slots running; nothing was sent");
+        memcpy(idb, id.p, id.n);
+        idb[id.n] = 0;
+        memset(&e, 0, sizeof e);
+        e.kind = OCA_EV_REFUSED;
+        e.slot = -1;
+        e.gen = c->gen;
+        e.outcome = OCA_R_BUSY;
+        e.effect = OCA_F_NONE;
+        e.occupied = OCA_SLOTS;
+        e.reason = "busy";
+        e.id = idb;
+        e.tool = name;
+        if (c->ops.event) c->ops.event(c->ops.ctx, &e);
         error(c, id, -32003, "the AROS bridge is busy (all calls running); nothing was sent", "none", "busy");
         return;
     }

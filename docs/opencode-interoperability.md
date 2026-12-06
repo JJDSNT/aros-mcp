@@ -27,9 +27,9 @@ separately. The five steps above are O1 to O5.
 |---|---|---|
 | O1 | The client-MCP contract from the pinned sources | Done, static ([note](../AI_context/research/2026-12-06-opencode-client-mcp-contract.md)) |
 | O2 | An isolated attachment | Done on the host, 33 checks ([note](../AI_context/research/2026-12-06-opencode-attach-step2.md)) |
-| O3 | A native tool through `Call*` over loopback, asynchronous, the window never blocked, cancel into mcp.library, effects kept, no replay | Done on hosted AROS, 13 checks; host bench 22 checks under ASan/UBSan and under TSAN |
-| O4 | Direct Streamable HTTP control | Done on hosted AROS, 27 checks over legacy, auto and 2026-07-28. Found and fixed: a query in the request target gave 404. Found and recorded: legacy `notifications/cancelled` is not acted on (ISSUE-0022). |
-| O5 | A small reproducible example, pinned | [examples/opencode](../examples/opencode/README.md) |
+| O3 | A native tool through `Call*` over loopback, asynchronous, the window never blocked, cancel into mcp.library, effects kept, no replay | Done on hosted AROS, 13 checks (`mcpattach`) and 6 (the port's own app, patched); host bench 24 checks under ASan/UBSan and under TSAN. The WebSocket is the port's `oc_ws` over contrib's libcurl. |
+| O4 | Direct Streamable HTTP control | Done on hosted AROS, 37 checks over legacy, auto and 2026-07-28. `auto` negotiates modern: the endpoint's era counters ([ADR 014](adr-014.md)) show 0 legacy requests on a dual endpoint, and `NOLEGACY` independently. Found and fixed: a query in the request target gave 404. Found and recorded: legacy `notifications/cancelled` is not acted on (ISSUE-0022). |
+| O5 | A reproducible reference implementation, pinned | Done: [examples/opencode4aros](../examples/opencode4aros/README.md), with server, patches to the port's Zune app, client scope, deps and benches ([note](../AI_context/research/2026-12-06-opencode-o5-reference.md)) |
 
 **Phase 2: AROS as an MCP client front end for the engine** (O6 to O10, [ISSUE-0024](../AI_context/issues/ISSUE-0024.md))
 
@@ -41,7 +41,7 @@ separately. The five steps above are O1 to O5.
 | O9 | The engine using tools of remote MCP servers through mcp.library (the bridge as a client front end) |
 | O10 | Validation of both directions: TLS, dual-era, discovery, cancellation, connection recovery |
 
-Phase 2's feasibility and contracts are assessed in the [O3 to O5 note](../AI_context/research/2026-12-06-opencode-o3-o5.md#phase-2-o6-to-o10-feasibility-and-contracts):
+Phase 2's scope is in [examples/opencode4aros/client](../examples/opencode4aros/client/README.md); its feasibility and contracts are assessed in the [O3 to O5 note](../AI_context/research/2026-12-06-opencode-o3-o5.md#phase-2-o6-to-o10-feasibility-and-contracts):
 
 - **Two paths, chosen by reachability.** In the direct path the engine dials the server. In the
   bridged path the attachment goes through mcp.library.
@@ -80,7 +80,8 @@ Evidence status:
 
 - The static audit has been checked independently.
 - The attachment ran against the pinned engine (step 2).
-- Phase 1 ran on hosted AROS: the bridge with its Zune window, and the direct control (O3 to O5).
+- Phase 1 ran on hosted AROS: the bridge with its Zune window and inside the port's own app, and
+  the direct control (O3 to O5).
 - Not run: m68k, WSS on the engine leg, and two clients in one location with the bridge.
 - Phase 2 is assessed only.
 - The maintainer's exact priority remains unconfirmed but is not a blocker.

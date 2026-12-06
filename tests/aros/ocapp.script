@@ -1,0 +1,37 @@
+; OpenCode4Aros v0.8.2 with examples/opencode4aros/patches on hosted AROS: the port's own Zune app,
+; connected to the engine on the host (192.168.166.1:4096), attaches the tools of the native
+; endpoint (mcpserver through mcp.library, loopback, production catalog: list_volumes) from its
+; Status window (AROSTOOLS). The host side (tests/opencode/run_aros_host.sh with
+; CHECK=app_check.py) drives the engine and reads SYS:out/app-tools.log. Lab password.
+Copy C:mcp.library LIBS:
+Execute SYS:System/Network/AROSTCP/S/startnet
+Wait 12
+; a test tool without TEST is refused, never silently dropped
+C:mcpserver EXPOSE list_volumes test_sleep PORT 8799 RUNMS 100 >SYS:out/notest.txt
+Run >SYS:out/native.log C:mcpserver EXPOSE list_volumes RUNMS 900000
+Wait 4
+Echo >SYS:out/aros-done x
+; the port opens its connect window, without retrying, when the engine does not answer yet
+Lab up
+If EXISTS SYS:out/engine-up
+  Skip run
+EndIf
+Wait 1
+Skip up BACK
+Lab run
+Run >SYS:out/app.out C:OpenCode URL http://192.168.166.1:4096 PASSWORD pilot-aros-lab AROSTOOLS list_volumes AROSLOG SYS:out/app-tools.log
+Lab wait
+If EXISTS SYS:out/host-done
+  Skip done
+EndIf
+Wait 1
+Skip wait BACK
+Lab done
+Status >ENV:pid COMMAND=C:OpenCode
+Break $pid C
+Wait 8
+Echo >SYS:out/app-exit.txt after Break
+Status >ENV:pid COMMAND=C:mcpserver
+Break $pid C
+Wait 4
+Echo >SYS:out/all-done x

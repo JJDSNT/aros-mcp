@@ -73,22 +73,13 @@ test-opencode: $(OCPY)
 	@test -n "$(OPENCODE)" || { echo "set OPENCODE=path/to/opencode (v2.4.5)"; exit 2; }
 	sh tests/opencode/run_pilot.sh "$(OPENCODE)" $(B)/oc-pilot $(OCPY)
 
-# OpenCode pilot O3: the bridge (examples/opencode), its unit test in `make test`; the bench against
-# the pinned engine, ASan/UBSan then TSAN, opt-in as test-opencode.
-OCA = examples/opencode/oca_bridge.c examples/opencode/oca_core.c examples/opencode/oca_ws.c
-OCA_DEPS = $(OCA) $(wildcard examples/opencode/*.h) examples/opencode/oca_posix.c $(DEPS)
-$(B)/test_oca: tests/host/test_oca.c $(OCA_DEPS)
-	$(CC) $(WARN) $(SAN) -D_DEFAULT_SOURCE -o $@ $< examples/opencode/oca_core.c examples/opencode/oca_ws.c $(CORE) src/net/plat_posix.c -lpthread
-$(B)/ocabridge: $(OCA_DEPS)
-	$(CC) $(WARN) $(SAN) -o $@ examples/opencode/oca_posix.c $(OCA) $(CORE) src/net/mcp_call.c src/net/plat_posix.c -lpthread
-$(B)/ocabridge_tsan: $(OCA_DEPS)
-	$(CC) $(WARN) -g -O1 -fsanitize=thread -o $@ examples/opencode/oca_posix.c $(OCA) $(CORE) src/net/mcp_call.c src/net/plat_posix.c -lpthread
-$(B)/ocabridge_tsan.sh: $(B)/ocabridge_tsan
-	printf '#!/bin/sh\nTSAN_OPTIONS=halt_on_error=1 exec setarch $$(uname -m) -R "$$(dirname "$$0")/ocabridge_tsan" "$$@"\n' > $@ && chmod +x $@
-test-opencode-bridge: $(OCPY) $(B)/ocabridge $(B)/ocabridge_tsan.sh $(B)/posix_server
-	@test -n "$(OPENCODE)" || { echo "set OPENCODE=path/to/opencode (v2.4.5)"; exit 2; }
-	sh tests/opencode/run_bridge.sh "$(OPENCODE)" $(B)/ocabridge $(B)/posix_server $(B)/oc-bridge $(OCPY)
-	sh tests/opencode/run_bridge.sh "$(OPENCODE)" $(B)/ocabridge_tsan.sh $(B)/posix_server $(B)/oc-bridge $(OCPY)
+# OpenCode4Aros reference integration (examples/opencode4aros): its unit test runs in `make test`;
+# the bridge links libcurl and the port's oc_ws, so it is built and benched by that directory's
+# Makefile (make -C examples/opencode4aros deps-host host check OPENCODE=...).
+$(B)/test_oca: tests/host/test_oca.c examples/opencode4aros/server/oca_core.c $(wildcard examples/opencode4aros/server/*.h) $(DEPS)
+	$(CC) $(WARN) $(SAN) -D_DEFAULT_SOURCE -o $@ $< examples/opencode4aros/server/oca_core.c $(CORE)
+test-opencode-bridge: $(OCPY) $(B)/posix_server
+	$(MAKE) -C examples/opencode4aros deps-host host check OPENCODE="$(OPENCODE)"
 
 # ISSUE-0021: dual-era against reference SDKs, test-only and opt-in (needs network the first time):
 # Python mcp 2.3.0 (dual-era) in build/era-venv, the TypeScript SDK (legacy) in build/era-node.

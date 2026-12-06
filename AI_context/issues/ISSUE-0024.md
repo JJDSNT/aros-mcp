@@ -67,3 +67,12 @@ In short:
 4. O10 last, with benches growing at each step.
 
 Nothing here waits for aros-websockets or for the TLS consolidation.
+
+# Notes from phase 1 (2026-12-06)
+
+- `examples/opencode4aros/client/` holds the scope; nothing is built.
+- Client-MCP attachments do not appear in the engine's `GET /api/mcp`, so not in the app's "MCP
+  servers" list (O7 must show them from the bridge).
+- The bridge's layers (`oca_core`, `oca_bridge`, a caller, `oca_link`, `oca_front`) are the base
+  for O9.
+

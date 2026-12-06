@@ -8,7 +8,7 @@
  * library, whoever comes first. The answer is copied out before the call runs again. */
 #define MCP_VIA_LIB
 #include "oca_bridge.h"
-#include "../../src/lib/mcplib_priv.h"
+#include "../../../src/lib/mcplib_priv.h"
 #include <proto/exec.h>
 #include <stdlib.h>
 #include <string.h>

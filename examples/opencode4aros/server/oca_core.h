@@ -22,10 +22,11 @@
  *     The texts say plainly that an unknown effect may or may not have happened and that the
  *     call was not retried.
  * Session metadata (ai.opencode/sessionID) is kept for the record, never as authority.
- * Single-threaded: only the net task calls in. */
+ * Transport-free: messages in through oca_message, out through ops.send; the same core serves any
+ * link to the engine. Single-threaded: only the net task calls in. */
 #ifndef OCA_CORE_H
 #define OCA_CORE_H
-#include "../../src/core/mcp_json.h"
+#include "../../../src/core/mcp_json.h"
 #include <stddef.h>
 #include <stdint.h>
 
@@ -61,15 +62,18 @@ typedef struct {
     uint32_t started;
 } oca_slot;
 
-enum { OCA_EV_STATE, OCA_EV_CATALOG, OCA_EV_CALL, OCA_EV_END, OCA_EV_NOTE };
+/* OCA_EV_REFUSED: a call refused before anything was sent (id, reason, effect none, gen, occupied). */
+enum { OCA_EV_STATE, OCA_EV_CATALOG, OCA_EV_CALL, OCA_EV_END, OCA_EV_NOTE, OCA_EV_REFUSED };
 
 typedef struct {
     int kind;
     int slot;
     unsigned gen;
-    int outcome, effect, delivered; /* OCA_EV_END */
+    int outcome, effect, delivered; /* OCA_EV_END; OCA_EV_REFUSED: outcome and effect (none) */
+    int occupied;                   /* OCA_EV_REFUSED: slots running when it was refused */
     uint32_t ms;
     const char *tool, *id, *session, *text;
+    const char *reason;             /* OCA_EV_REFUSED: "busy" */
 } oca_event;
 
 typedef struct {

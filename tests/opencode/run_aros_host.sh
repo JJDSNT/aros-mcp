@@ -2,7 +2,8 @@
 # OpenCode pilot O3, host side of tests/aros/ocae2e.script (run by tests/aros/run_hosted.py with
 # AROS_HOST_TAP=1 once AROS wrote aros-done). Starts the pinned engine on the tap address
 # 192.168.166.1:4096 with the lab password, isolated as run_pilot.sh, and runs aros_check.py.
-#   env: OPENCODE (the v2.4.5 binary), AROS_OUT (from run_hosted.py), PY (default build/oc-venv/bin/python)
+#   env: OPENCODE (the v2.4.5 binary), AROS_OUT (from run_hosted.py), PY (default build/oc-venv/bin/python),
+#   CHECK (default aros_check.py; app_check.py for the patched OpenCode app, ocapp.script)
 set -eu
 BIN=$OPENCODE
 PY=${PY:-build/oc-venv/bin/python}
@@ -33,4 +34,5 @@ until curl -s -o /dev/null -u "opencode:$PW" http://192.168.166.1:4096/api/info;
   i=$((i + 1)); [ $i -lt 60 ] || { echo "engine did not start"; exit 2; }
   sleep 0.5
 done
-"$PY" "$HERE/aros_check.py" http://192.168.166.1:4096 "$PW" "$W/work" "$AROS_OUT"
+touch "$AROS_OUT/engine-up"     # ocapp.script starts the app only then: the port does not retry its first connect
+"$PY" "$HERE/${CHECK:-aros_check.py}" http://192.168.166.1:4096 "$PW" "$W/work" "$AROS_OUT"

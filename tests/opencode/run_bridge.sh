@@ -43,4 +43,4 @@ until curl -s -o /dev/null -u "opencode:$PW" http://127.0.0.1:4096/api/info; do
   i=$((i + 1)); [ $i -lt 60 ] || { echo "engine did not start"; tail -20 "$W/serve.log"; exit 2; }
   sleep 0.5
 done
-"$PY" "$HERE/bridge_check.py" http://127.0.0.1:4096 "$PW" "$W/work" "$BRIDGE" 18765 18100
+NATIVE_LOG=$W/native.log "$PY" "$HERE/bridge_check.py" http://127.0.0.1:4096 "$PW" "$W/work" "$BRIDGE" 18765 18100

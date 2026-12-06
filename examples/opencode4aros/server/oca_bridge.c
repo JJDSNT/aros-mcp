@@ -89,7 +89,7 @@ static void job(oca_bridge *b, int i, const char *method, const char *tool, cons
 static int op_send(void *ctx, const char *text, size_t n)
 {
     oca_bridge *b = ctx;
-    return oca_ws_send_text(&b->ws, text, n, 10000);
+    return oca_link_send(&b->link, text, n);
 }
 
 static int op_submit(void *ctx, int slot)
@@ -147,26 +147,33 @@ static void service(oca_bridge *b)
     UNLOCK(b);
     for (i = 0; i < OCA_SLOTS; i++)
         if (cancels[i] && oca_cancel_local(&b->core, i)) note(b, OCA_EV_NOTE, "cancelled on AROS by the user");
-    if (drop && b->ws.state == OCA_WS_OPEN) {
+    if (drop && b->link.ws) {
         note(b, OCA_EV_NOTE, "connection dropped on request");
-        oca_ws_close(&b->ws, 1001);
+        b->dropped = 1;                         /* the connection loop ends it */
     }
 }
 
-/* Waits ms while serving completions and commands; 1 when told to quit. */
+/* Serves completions and commands, then sleeps until a wake or ms; 1 when told to quit. For
+ * callers that look again at what changed after each wake. */
+static int wait_once(oca_bridge *b, long ms)
+{
+    fd_set r, w;
+    service(b);
+    if (QUIT(b)) return 1;
+    FD_ZERO(&r); FD_ZERO(&w);
+    if (plat_select(&b->net, 0, &r, &w, ms) & PLAT_BREAK) return 1;
+    service(b);
+    return QUIT(b) ? 1 : 0;
+}
+
+/* The whole of ms (a backoff), serving what wakes it meanwhile; 1 when told to quit. */
 static int idle(oca_bridge *b, long ms)
 {
     uint32_t end = plat_ms(&b->net) + (uint32_t)ms;
-    for (;;) {
-        fd_set r, w;
-        int32_t left;
-        service(b);
-        if (QUIT(b)) return 1;
-        left = (int32_t)(end - plat_ms(&b->net));
-        if (left <= 0) return 0;
-        FD_ZERO(&r); FD_ZERO(&w);
-        if (plat_select(&b->net, 0, &r, &w, left > 250 ? 250 : left) & PLAT_BREAK) return 1;
-    }
+    int32_t left;
+    while ((left = (int32_t)(end - plat_ms(&b->net))) > 0)
+        if (wait_once(b, left)) return 1;
+    return QUIT(b) ? 1 : 0;
 }
 
 /* The catalog for the next connection, through a free worker. 0 kept some tools. */
@@ -180,7 +187,7 @@ static int catalog(oca_bridge *b)
         for (j = 0; j < OCA_SLOTS; j++)
             if (!b->wk[j].dead && b->wk[j].caller && b->core.slot[j].state == OCA_FREE && !b->wk[j].has_job && !b->wk[j].done) { i = j; break; }
         UNLOCK(b);
-        if (i < 0 && idle(b, 100)) return -1;
+        if (i < 0 && wait_once(b, 1000)) return -1;    /* a completion frees a worker and wakes this */
         if ((int32_t)(end - plat_ms(&b->net)) <= 0) { note(b, OCA_EV_NOTE, "no free worker for the catalog"); return -1; }
     }
     job(b, i, "tools/list", NULL, NULL);
@@ -188,7 +195,7 @@ static int catalog(oca_bridge *b)
         oca_result r;
         LOCK(b);
         k = b->wk[i].done;
-        r = b->wk[i].res;
+        if (k) r = b->wk[i].res;                /* the worker's until done: read only after it */
         UNLOCK(b);
         if (k) {
             LOCK(b);
@@ -205,48 +212,31 @@ static int catalog(oca_bridge *b)
             return 0;
         }
         if (QUIT(b)) return -1;
-        idle(b, 50);
+        if ((int32_t)(end - plat_ms(&b->net)) <= 0) { note(b, OCA_EV_NOTE, "the catalog took too long"); return -1; }
+        if (wait_once(b, (int32_t)(end - plat_ms(&b->net)))) return -1;   /* the worker's completion wakes it */
     }
 }
 
-static void urlenc(char *out, size_t cap, const char *s)
+static void wake(void *ctx)                     /* on oc_ws's task */
 {
-    static const char hex[] = "0123456789ABCDEF";
-    size_t o = 0;
-    for (; *s && o + 4 < cap; s++) {
-        unsigned char c = (unsigned char)*s;
-        if ((c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '-' || c == '_' || c == '.' || c == '~' || c == '/')
-            out[o++] = (char)c;
-        else { out[o++] = '%'; out[o++] = hex[c >> 4]; out[o++] = hex[c & 15]; }
-    }
-    out[o] = 0;
+    oca_bridge *b = ctx;
+    b->net.ops.wake_owner(b->net.ops.ctx);
 }
+
+/* Incoming messages up to the largest request the core takes, a few unread. */
+#define LINK_MAX (OCA_ARGS_MAX + 8192)
+#define LINK_QUEUE 8
 
 int oca_bridge_run(oca_bridge *b, const oca_cfg *cfg)
 {
     oca_ops ops = { op_send, op_submit, op_cancel, op_event, op_ms, NULL };
     long delay = 500;
     int i;
-    char dir[600], t[200];
+    char t[300];
     b->cfg = *cfg;
-    b->ws.fd = -1;
     if (!plat_init(&b->net)) return -1;
     ops.ctx = b;
     oca_init(&b->core, &ops, "aros-mcp-bridge", "0.1");
-    snprintf(b->host, sizeof b->host, "%u.%u.%u.%u:%u", (unsigned)(cfg->engine_ip >> 24), (unsigned)(cfg->engine_ip >> 16 & 255),
-             (unsigned)(cfg->engine_ip >> 8 & 255), (unsigned)(cfg->engine_ip & 255), (unsigned)cfg->engine_port);
-    b->auth[0] = 0;
-    if (cfg->password && *cfg->password) {
-        char cred[160];
-        int n = snprintf(cred, sizeof cred, "opencode:%s", cfg->password);
-        if (n > 0 && (size_t)n < sizeof cred && 6 + 4 * ((size_t)n + 2) / 3 + 1 < sizeof b->auth) {
-            memcpy(b->auth, "Basic ", 6);
-            oca_b64((const unsigned char *)cred, (size_t)n, b->auth + 6);
-        }
-    }
-    dir[0] = 0;
-    if (cfg->dir && *cfg->dir) urlenc(dir, sizeof dir, cfg->dir);
-    snprintf(b->path, sizeof b->path, "/api/experimental/client-mcp?name=%s%s%s", cfg->name, dir[0] ? "&location%5Bdirectory%5D=" : "", dir);
     if (!plat_workers_start(&b->net, OCA_SLOTS, 65536, worker, b)) {
         SET_QUIT(b);
         b->net.ops.wake_workers(b->net.ops.ctx);
@@ -257,7 +247,6 @@ int oca_bridge_run(oca_bridge *b, const oca_cfg *cfg)
     __atomic_store_n(&b->up, 1, __ATOMIC_RELEASE);  /* from here commands may lock */
     note(b, OCA_EV_STATE, "started");
     while (!QUIT(b)) {
-        int rc;
         if (cfg->max_connects && b->connects >= (unsigned long)cfg->max_connects) break;
         note(b, OCA_EV_STATE, "listing the native tools");
         if (catalog(b)) {
@@ -270,51 +259,50 @@ int oca_bridge_run(oca_bridge *b, const oca_cfg *cfg)
         }
         note(b, OCA_EV_STATE, "connecting");
         b->connects++;
-        rc = oca_ws_connect(&b->ws, &b->net, cfg->engine_ip, cfg->engine_port, b->host, b->path, b->auth[0] ? b->auth : NULL, 10000);
-        if (rc) {
-            if (rc == -2) break;
-            snprintf(t, sizeof t, "not attached: %s; retrying in %ld ms", b->ws.why, delay);
+        b->dropped = 0;
+        if (oca_link_open(&b->link, cfg->engine, cfg->name, cfg->dir, cfg->password, LINK_MAX, LINK_QUEUE, wake, b)) {
+            snprintf(t, sizeof t, "not attached: %s", b->link.why);
             note(b, OCA_EV_STATE, t);
-            if (idle(b, delay)) break;
-            delay = delay * 2 > 10000 ? 10000 : delay * 2;
-            continue;
+            break;
         }
-        oca_opened(&b->core);
-        note(b, OCA_EV_STATE, "connected");
-        for (;;) {                              /* one connection */
+        for (;;) {                              /* one connection: woken by the link, workers, commands */
             fd_set r, w;
-            int bits, ended = 0;
+            const char *m;
+            size_t n;
+            int k;
             service(b);
-            if (QUIT(b) || b->ws.state != OCA_WS_OPEN) break;
+            if (QUIT(b) || b->dropped) break;
+            while ((k = oca_link_next(&b->link, &m, &n)) == 1) {
+                if (!b->core.open) { oca_opened(&b->core); note(b, OCA_EV_STATE, "connected"); }
+                oca_message(&b->core, m, n);
+            }
+            if (k == 0 && b->link.open && !b->core.open) { oca_opened(&b->core); note(b, OCA_EV_STATE, "connected"); }
+            if (k < 0) break;
             if (b->core.initialized) delay = 500;
             FD_ZERO(&r); FD_ZERO(&w);
-            FD_SET(b->ws.fd, &r);
-            bits = plat_select(&b->net, b->ws.fd + 1, &r, &w, 250);
-            if (bits & PLAT_BREAK) break;
-            if (b->ws.fd >= 0 && FD_ISSET(b->ws.fd, &r) && oca_ws_fill(&b->ws) < 0) ended = 1;
-            for (;;) {
-                const char *m;
-                size_t n;
-                int k = oca_ws_next(&b->ws, &m, &n);
-                if (k == 1) { oca_message(&b->core, m, n); continue; }
-                if (k < 0) ended = 1;
-                break;
-            }
-            if (ended) break;
+            if (plat_select(&b->net, 0, &r, &w, -1) & PLAT_BREAK) break;
         }
-        oca_closed(&b->core);                   /* running calls: cancelled, answers dropped */
-        snprintf(t, sizeof t, "disconnected: %s (close %u)", b->ws.why[0] ? b->ws.why : "closed here", (unsigned)b->ws.close_code);
-        oca_ws_close(&b->ws, 1001);
+        if (b->core.open) {
+            oca_closed(&b->core);               /* running calls: cancelled, answers dropped */
+            snprintf(t, sizeof t, "disconnected: %s", b->link.ws && !b->dropped && !QUIT(b) && b->link.why[0] ? b->link.why : "closed here");
+        } else if (b->link.status)
+            snprintf(t, sizeof t, "not attached: HTTP %ld; retrying in %ld ms", b->link.status, delay);
+        else
+            snprintf(t, sizeof t, "not attached: %s; retrying in %ld ms", b->link.why[0] ? b->link.why : "closed here", delay);
+        oca_link_close(&b->link);               /* joins oc_ws's task; nothing of it is left */
         note(b, OCA_EV_STATE, t);
         if (QUIT(b)) break;
-        snprintf(t, sizeof t, "reconnecting in %ld ms", delay);
-        note(b, OCA_EV_STATE, t);
+        if (b->core.gen && strncmp(t, "not attached", 12)) {
+            snprintf(t, sizeof t, "reconnecting in %ld ms", delay);
+            note(b, OCA_EV_STATE, t);
+        }
         if (idle(b, delay)) break;
         delay = delay * 2 > 10000 ? 10000 : delay * 2;
     }
     /* Quit: cancel what runs, let the runs end (each bounded), record them, then join. */
     note(b, OCA_EV_STATE, "stopping");
-    if (b->ws.state != OCA_WS_CLOSED) { oca_closed(&b->core); oca_ws_close(&b->ws, 1001); }
+    if (b->core.open) oca_closed(&b->core);
+    oca_link_close(&b->link);
     for (i = 0; i < OCA_SLOTS; i++) if (b->core.slot[i].state == OCA_RUNNING) oca_cancel_local(&b->core, i);
     for (;;) {
         int busy = 0;
@@ -323,7 +311,11 @@ int oca_bridge_run(oca_bridge *b, const oca_cfg *cfg)
         for (i = 0; i < OCA_SLOTS; i++) busy |= b->core.slot[i].state == OCA_RUNNING || b->wk[i].has_job;
         UNLOCK(b);
         if (!busy) break;
-        plat_sleep(20);
+        {                                       /* each completion wakes this; runs are bounded */
+            fd_set r, w;
+            FD_ZERO(&r); FD_ZERO(&w);
+            plat_select(&b->net, 0, &r, &w, 1000);
+        }
     }
     LOCK(b);                                    /* a command after this does not touch the plat */
     SET_QUIT(b);

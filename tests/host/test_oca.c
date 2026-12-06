@@ -1,6 +1,5 @@
 /* OpenCode pilot O3: the bridge's protocol logic (oca_core) and WebSocket helpers, without I/O. */
-#include "../../examples/opencode/oca_core.h"
-#include "../../examples/opencode/oca_ws.h"
+#include "../../examples/opencode4aros/server/oca_core.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -12,7 +11,7 @@ static char sent[8][OCA_OUT_MAX + 1];
 static int nsent, submitted[16], nsub, cancelled[16], ncan, submit_fails;
 static oca_event evs[64];
 static int nev;
-static char evtext[64][256];
+static char evtext[64][256], evid[64][80], evreason[64][16];
 
 static int o_send(void *c, const char *t, size_t n) { (void)c; if (nsent < 8) { memcpy(sent[nsent], t, n); sent[nsent][n] = 0; } nsent++; return 0; }
 static int o_submit(void *c, int s) { (void)c; submitted[nsub++] = s; return submit_fails; }
@@ -20,7 +19,13 @@ static void o_cancel(void *c, int s) { (void)c; cancelled[ncan++] = s; }
 static void o_event(void *c, const oca_event *e)
 {
     (void)c;
-    if (nev < 64) { evs[nev] = *e; snprintf(evtext[nev], sizeof evtext[nev], "%s", e->text ? e->text : ""); nev++; }
+    if (nev < 64) {                         /* the event's strings live only during the call */
+        evs[nev] = *e;
+        snprintf(evtext[nev], sizeof evtext[nev], "%s", e->text ? e->text : "");
+        snprintf(evid[nev], sizeof evid[nev], "%s", e->id ? e->id : "");
+        snprintf(evreason[nev], sizeof evreason[nev], "%s", e->reason ? e->reason : "");
+        nev++;
+    }
 }
 static uint32_t o_ms(void *c) { (void)c; return 1000; }
 
@@ -31,41 +36,6 @@ static void msg(oca_core *c, const char *s) { oca_message(c, s, strlen(s)); }
 static const char LIST[] =
     "{\"tools\":[{\"name\":\"list_volumes\",\"description\":\"v\",\"inputSchema\":{\"type\":\"object\"},\"annotations\":{\"readOnlyHint\":true}},"
     "{\"name\":\"secret\",\"inputSchema\":{\"type\":\"object\"}},{\"name\":\"test_sleep\",\"inputSchema\":{\"type\":\"object\"}}]}";
-
-static void t_ws_helpers(void)
-{
-    unsigned char d[20];
-    char b[64], hex[41];
-    int i;
-    oca_sha1((const unsigned char *)"abc", 3, d);
-    for (i = 0; i < 20; i++) sprintf(hex + 2 * i, "%02x", d[i]);
-    CHECK(!strcmp(hex, "a9993e364706816aba3e25717850c26c9cd0d89d"), "sha1(abc) %s", hex);
-    oca_sha1((const unsigned char *)"", 0, d);
-    for (i = 0; i < 20; i++) sprintf(hex + 2 * i, "%02x", d[i]);
-    CHECK(!strcmp(hex, "da39a3ee5e6b4b0d3255bfef95601890afd80709"), "sha1('') %s", hex);
-    {
-        const char *m = "abcdbcdecdefdefgefghfghighijhijkijkljklmklmnlmnomnopnopq";   /* 56 bytes: two blocks */
-        oca_sha1((const unsigned char *)m, strlen(m), d);
-        for (i = 0; i < 20; i++) sprintf(hex + 2 * i, "%02x", d[i]);
-        CHECK(!strcmp(hex, "84983e441c3bd26ebaae4aa1f95129e5e54670f1"), "sha1(56) %s", hex);
-    }
-    {   /* RFC 6455 section 1.3 */
-        const char *k = "dGhlIHNhbXBsZSBub25jZQ==258EAFA5-E914-47DA-95CA-C5AB0DC85B11";
-        oca_sha1((const unsigned char *)k, strlen(k), d);
-        oca_b64(d, 20, b);
-        CHECK(!strcmp(b, "s3pPLMBiTxaQ9kYGzzhZRbK+xOo="), "accept %s", b);
-    }
-    oca_b64((const unsigned char *)"f", 1, b); CHECK(!strcmp(b, "Zg=="), "b64 f %s", b);
-    oca_b64((const unsigned char *)"fo", 2, b); CHECK(!strcmp(b, "Zm8="), "b64 fo %s", b);
-    oca_b64((const unsigned char *)"foo", 3, b); CHECK(!strcmp(b, "Zm9v"), "b64 foo %s", b);
-    CHECK(oca_utf8_ok("caf\xc3\xa9", 5), "utf8 ok");
-    CHECK(oca_utf8_ok("\xf0\x9f\x98\x80", 4), "utf8 4-byte");
-    CHECK(!oca_utf8_ok("\xc3", 1), "utf8 truncated");
-    CHECK(!oca_utf8_ok("\xc0\xaf", 2), "utf8 overlong");
-    CHECK(!oca_utf8_ok("\xed\xa0\x80", 3), "utf8 surrogate");
-    CHECK(!oca_utf8_ok("\xf4\x90\x80\x80", 4), "utf8 above U+10FFFF");
-    CHECK(!oca_utf8_ok("\xff", 1), "utf8 0xff");
-}
 
 static void t_core(void)
 {
@@ -168,6 +138,14 @@ static void t_core(void)
         msg(&c, m);
     }
     CHECK(nsub == OCA_SLOTS && nsent == 1 && strstr(sent[0], "-32003") && strstr(sent[0], "\"id\":24"), "busy: %d %s", nsub, sent[0]);
+    {                                       /* the refusal is an event of its own, transport-free */
+        int r = -1;
+        for (k = 0; k < nev; k++) if (evs[k].kind == OCA_EV_REFUSED) r = k;
+        CHECK(r >= 0 && !strcmp(evid[r], "24") && !strcmp(evreason[r], "busy") && evs[r].effect == OCA_F_NONE &&
+              evs[r].outcome == OCA_R_BUSY && evs[r].occupied == OCA_SLOTS && evs[r].gen == c.gen && evs[r].slot == -1,
+              "refused event: %d %s %s", r, r >= 0 ? evid[r] : "", r >= 0 ? evreason[r] : "");
+        CHECK(c.busy == 1, "busy counted once (%lu)", c.busy);
+    }
 
     /* The connection ends: running calls cancelled, completions dropped, never replayed. */
     reset();
@@ -220,7 +198,6 @@ static void t_core(void)
 
 int main(void)
 {
-    t_ws_helpers();
     t_core();
     printf("test_oca: %d checks, %d failures\n", checks, fails);
     return fails != 0;

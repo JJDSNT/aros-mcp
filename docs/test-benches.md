@@ -180,27 +180,53 @@ with `-j1`.
   three runs in a row
   ([note](../AI_context/research/2026-12-06-opencode-attach-step2.md)). A full run takes about a
   minute.
-- `make test-opencode-bridge OPENCODE=path/to/opencode`: pilot O3 on the host. The bridge
-  (`examples/opencode`, built as `build/ocabridge` with ASan/UBSan and as `build/ocabridge_tsan`)
-  sits between the same isolated engine and `build/posix_server`, which plays the native endpoint
-  on 127.0.0.1:18765. `bridge_check.py` checks the catalog, calls, the engine's and the local
-  cancel, busy, a lost connection without replay, reconnection, an endpoint that is down, and a
-  sanitizer-clean exit. 2026-12-06: 22 passed, 0 failed under each build. `build/test_oca` (59
-  checks) runs in `make test`.
+- `make -C examples/opencode4aros check OPENCODE=path/to/opencode` (the root
+  `make test-opencode-bridge` delegates to it): pilot O3 on the host. The bridge
+  (`examples/opencode4aros/server`, over the port's `oc_ws` and libcurl from `deps.sh host`, built
+  as `build/oc4a/out/ocabridge` with ASan/UBSan and as `ocabridge_tsan`) sits between the same
+  isolated engine and `build/posix_server`, which plays the native endpoint on 127.0.0.1:18765.
+  `bridge_check.py` checks:
+  - the catalog and the calls;
+  - the engine's cancel and the local one;
+  - busy: the structured refused event, and the native server's count of what reached it;
+  - a lost connection without replay, reconnection, an endpoint that is down;
+  - a sanitizer-clean exit.
+
+  2026-12-06: 24 passed, 0 failed under each build. `build/test_oca` (47 checks) runs in
+  `make test`.
 - Pilot O3 on hosted AROS: `tests/aros/ocae2e.script` with `tests/opencode/run_aros_host.sh`
   (`OPENCODE=... AROS_HOST_TAP=1 python3 tests/aros/run_hosted.py build/h-oca
   tests/aros/ocae2e.script DIR --no-gate --trigger aros-done -- sh tests/opencode/run_aros_host.sh`,
-  where DIR holds `mcp.library`, `mcpserver` and `mcpattach` from `tools/build-aros.sh OUT`, under
-  `OUT/lib`).
+  where DIR holds `mcp.library` and `mcpserver` from `tools/build-aros.sh OUT` (under `OUT/lib`)
+  and `mcpattach` from `make -C examples/opencode4aros aros`).
   - **Setup:** the engine runs on the tap address 192.168.166.1:4096. `mcpattach` runs with its
     Zune window and attaches `list_volumes` and `test_sleep` of the loopback endpoint.
   - **Checks:** `aros_check.py` reads the bridge's log and sends the window's commands. It takes
     a screenshot of the Xvfb display during a call when ImageMagick's `import` is present.
-  - **2026-12-06:** 13 passed, 0 failed. The window's longest gap was 105 ms.
+  - **2026-12-06:** 13 passed, 0 failed. The window's longest gap was 115 ms.
+- OpenCode4Aros with `examples/opencode4aros/patches` on hosted AROS: `tests/aros/ocapp.script`
+  with `CHECK=app_check.py sh tests/opencode/run_aros_host.sh`, run the same way. DIR also holds
+  `OpenCode` from `make -C examples/opencode4aros port port-aros`.
+  - **Setup:** `mcpserver EXPOSE list_volumes`, the production catalog. Before it,
+    `EXPOSE test_sleep` without `TEST` must be refused. The app starts only when the host has
+    written `engine-up`: the port does not retry its first connection. It runs with
+    `AROSTOOLS list_volumes AROSLOG SYS:out/app-tools.log`.
+  - **Checks:** `app_check.py`:
+    - the attach from the Status window;
+    - the catalog, with 1 tool and no `test_sleep`;
+    - a call answered with effect done;
+    - a screenshot (`examples/opencode4aros/img/opencode-app-aros-tools.png`).
+  - **2026-12-06:** 6 passed, 0 failed.
 - Pilot O4 on hosted AROS: `tests/aros/ocdirect.script` with `tests/opencode/run_direct_host.sh`,
   run the same way.
-  - **Setup:** `mcpserver` listens on 192.168.166.2:8765. The engine, on 127.0.0.1, adds it at
-    runtime and is its client.
-  - **Checks:** `direct_check.py` runs the protocol settings `legacy`, `auto` and `2026-07-28`.
-    For each it checks the call, the interrupt, disconnect, connect and removal.
-  - **2026-12-06:** 27 passed, 0 failed.
+  - **Setup:** `mcpserver` listens on 192.168.166.2. There is one dual-era endpoint for each of
+    the engine's protocol settings (legacy 8765, auto 8767, 2026-07-28 8768) and one modern-only
+    endpoint (`NOLEGACY`, 8766). The engine, on 127.0.0.1, adds them at runtime and is their
+    client.
+  - **Checks:** `direct_check.py`:
+    - for each setting: the call, the interrupt, disconnect, connect and removal;
+    - then `auto` and `legacy` against the `NOLEGACY` endpoint;
+    - last, it writes `host-done` and reads each endpoint's era counters, printed when it stops
+      (ADR 014).
+  - **2026-12-06:** 37 passed, 0 failed. Counters (modern/legacy/version refused): legacy 0/7/0,
+    auto 6/0/0, 2026-07-28 6/0/0, `NOLEGACY` 3/0/2.
