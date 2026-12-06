@@ -176,3 +176,4 @@ entropy.resource, 0012 TCP keys, 0013 TIME_WAIT, two causes confirmed) and do no
 own; what resumes them is in aros-matter ISSUE-0014.
 
 Shared TLS research proceeds independently. See [R1–R3 evidence](research/2026-12-06-shared-tls-r1-r3.md) for published source pins, experimental results including hosted OpenSSL entropy injection, and open platform comparisons.
+Hosted curl WS also refused at the wire with entropy.resource absent, and the staged Ports profile passed a native consumer smoke on hosted. Details and m68k limits are in the R1–R3 evidence.
