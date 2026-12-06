@@ -1,7 +1,7 @@
 ---
 id: ISSUE-0014
 title: "DNS-SD gaps"
-status: ready
+status: done
 priority: medium
 type: feature
 owner: jaime
@@ -44,6 +44,16 @@ mcp.library, for any endpoint and any provider:
   bench only with TLS) and the gaps below (no stale record: address change, IPv6, several
   interfaces, expiry), which this generic function must settle once for every endpoint.
 
+**Relation to aros-development-team/AROS#2447 (closed, 2026-12-01)**: it would have put browse,
+resolve and follow into dnssd.library 2 (`DNSSD_FindA()`) with TXT and address helpers. Not in
+master: not used, not copied, no dependency on it. **The maintainer intends to migrate to dnssd.library
+2 in the future** (2026-12-05): once `DNSSD_FindA()` is accepted upstream, mcp.library's `Find*`
+moves onto it, which takes the browsing out of mcp.library; the endpoint's follow of its own record
+may also use what dnssd.library 2 offers then. **That is not a commitment to keep two implementations for good**:
+whether the version-1 path then stays (for systems without dnssd.library 2) or goes is decided at
+that time. Discovery stays a snapshot (no continuous follow) and the two libraries stay independent:
+mcp.library opens dnssd.library at run time only when publication or discovery is asked.
+
 Evidence asked for: an endpoint of the library published and found from AROS and from a host
 browser, withdrawn on stop, absent dnssd tolerated, memory balance through publish and
 withdraw; hosted, then m68k.
@@ -78,15 +88,15 @@ URL found is recorded as such.
 
 # Validation steps
 
-- [ ] address change
+- [x] address change (an address added and taken away with `ifconfig alias`: let in and refused as Host within seconds)
 - [ ] IPv6 listener or no AAAA path
 - [ ] two interfaces
 - [ ] expiry
-- [ ] (after L6) publication as an endpoint option of mcp.library, withdrawn on stop
-- [ ] (after L6) discovery through the library
-- [ ] (after L6) acceptance: the host finds the emulated AROS's endpoint knowing nothing of it, and
+- [x] (after L6) publication as an endpoint option of mcp.library, withdrawn on stop
+- [x] (after L6) discovery through the library
+- [x] (after L6) acceptance: the host finds the emulated AROS's endpoint knowing nothing of it, and
   uses it (MCP transaction)
-- [ ] (optional, not a blocker) an agent (Claude Code) given only a natural-language instruction
+- [x] (optional, not a blocker) an agent (Claude Code) given only a natural-language instruction
   discovers, connects and calls a tool on the emulated AROS
 
 # Success / failure criterion
@@ -108,3 +118,14 @@ URL found is recorded as such.
   bench's allow list missed the RTK forms. Evaluated against #2447 (closed): defects of the version-1
   find to fix (case, cancel on removal, bounded resolves, addresses, recovery after LOST); move onto
   `DNSSD_FindA()` only if it is accepted upstream. [Evidence](../research/2026-12-05-dnssd-library.md).
+- 2026-12-05: Host allowlist from the announcement, checked against this machine's own name and
+  interfaces (mDNS not trusted), revoked on loss and stop, rebuilt by following the endpoint's own
+  record (an address change within seconds), every minute as a safety net; one follow at a time
+  (0 open after stop). A host renamed by mdnsd after a conflict: only its validated addresses.
+  Discovery fixed against #2447's points (case, cancel on removal, bounded resolves, all addresses,
+  recovery after LOST within the time given, cancel within 40 ms also between tries), measured.
+  Acceptance passed again on m68k; Claude Code discovered, connected and called a tool from a
+  natural-language instruction. Regression of L1 to L5 passed. **Done.** Not in this step, still
+  open as gaps of DNS-SD: an IPv6 listener (AAAA announced, IPv4 listener; IPv6 literals in Host),
+  several interfaces, TTL expiry without goodbye; Claude Code's own MCP client against revision
+  2026-07-28 not tested. Future: migrate to dnssd.library 2 once accepted.

@@ -42,10 +42,56 @@ isolated bench, ISSUE-0013); `avahi-resolve` resolved `arosbox.local` to 192.168
 official schema. The endpoint counted 3 calls, one registration, no loss.
 
 Bench detail: the tap was persistent in the host's namespace (`tools/host-tap.sh up`, with sudo;
-`tools/host-tap.sh down` removes it), so that the host's Avahi sees the emulated link. The AROS side
-was given its own mDNS name as an accepted `Host` (`HOST arosbox.local`): **an endpoint published
-under a name must accept that name**; today it is configuration. To be made automatic (the target
-name as dnssd.library registers it) - recorded as a gap.
+`tools/host-tap.sh down` removes it), so that the host's Avahi sees the emulated link. In the first
+run the AROS side was given its mDNS name as an accepted `Host` (`HOST arosbox.local`).
+
+**Second run, without `HOST`** (after the change below): all the steps above passed again, and the
+endpoint accepted by itself `Host` = the announced address (HTTP 200) while it refused
+`Host: rebind.example:8765` (HTTP 403).
+
+### The published name and addresses accepted as Host, by themselves, and only they
+
+After every confirmed registration the publication resolves **its own instance** and keeps following
+that one record (not a discovery: nothing else is followed). Each RESOLVED rebuilds the dynamic part
+of the endpoint's `Host` allowlist, and **mDNS answers are not trusted for it**:
+
+- a name is let in only if it is this machine's mDNS name: the first label of `gethostname()` and
+  ".local", without regard to case, as mdnsd makes it (`mdnsHostFqdn()`); the stack says
+  `arosbox.arosnet`, mdnsd answers as `arosbox.local`;
+- an address only if it is one of this machine's interfaces' IPv4 addresses (`SIOCGIFCONF`), and
+  only for the endpoint's own port;
+- anything else is counted (`EpQuery MCPE_HOST_REFUSED`) and not let in.
+
+Revocation: the dynamic entries are taken away when the registration is lost and when the
+publication stops, and replaced at every RESOLVED; mdnsd rescans the interfaces every 3 s and
+announces again, so an address added or taken away is let in or refused within seconds; every minute
+the follow is begun again as a safety net. One follow at a time: a new one cancels the old one;
+it goes with the session on loss and stop. IPv6 literals in `Host` are not added yet (their forms
+with zones vary).
+
+**Limitation, kept on purpose**: when mdnsd renames the host after a conflict ("arosbox-2.local"),
+that name is not this machine's name as the stack knows it and stays refused; only the validated
+local addresses are let in then.
+
+| Test (hosted) | Result |
+|---|---|
+| `rebind.script` + `host_rebind.py`: mDNS poisoned all along (the instance said to be on `linuxpeer.local`, `arosbox.local` said to be the host's address) | own name and own address let in; forged name, forged address and an unrelated name refused (403); registration lost: name and address refused at once; registered again: own address let in after 6 s; the original name refused afterwards because the poisoning made mdnsd rename the host (the limitation above); 0 failures. Server: 3 registrations, 1 loss, 2 announced names refused, 3 own follows begun, **0 still open after stop** |
+| `iface.script` + `host_iface.py`: an address added to `eth0` with `ifconfig ... alias`, then taken away | refused before; let in **6.0 s** after it was added; refused again at the first try after it was taken away; the first address let in throughout; 1 follow begun, 0 open after stop |
+
+### Discovery keeps to its time and is cancelled at once (`find.script`, `findtest.c`, hosted)
+
+| Case | Asked | Took | Outcome |
+|---|---|---|---|
+| mdnsd there | 3 000 ms | 3 000 | found 1 |
+| cancelled from another task, mdnsd there | 30 000, cancel at 1 000 | 1 000 | cancelled |
+| mdnsd taken away 2 s into the find; tries again once a second | 8 000 | 8 000 | closed (the time ran out with mdnsd away), found 1 |
+| mdnsd back, a find begun, mdnsd taken away at 2 s, cancel at 4 s (during the waits between tries) | 30 000 | 4 040 | cancelled: **within 40 ms** |
+| mdnsd away when the find begins | 4 000 | 0 | no dnssd, said at once |
+
+The time given is kept by the clock (a DateStamp at the start), not by counted waits: the first
+version took 8 360 ms for 8 000. Two scripting mistakes on the way (the mdnsd the script restarts is
+not the service "mdns" for `Status`) meant the cancel during the waits was not exercised at first;
+corrected before the result above.
 
 ### Claude Code using discovery by itself (optional)
 
@@ -74,8 +120,17 @@ Linux network commands allowed, `sudo` not. The emulated m68k AROS served (`acce
 
 What it shows: the announcement is enough for an agent to find the endpoint without help; an
 endpoint published by DNS-SD must accept the names **and addresses** it is announced under,
-or a real client cannot use what it discovered. To be run again once that is fixed and the allow
-list names the `rtk` forms.
+or a real client cannot use what it discovered.
+
+**Second run** (the endpoint accepting what it is announced under; the allow list naming the `rtk`
+forms; the same instruction, a new empty directory): **done end to end.** The agent ran
+`avahi-browse -a -r -t -p`, found "AROS MCP", built `http://192.168.166.2:8765/mcp`, and with `curl`
+learned protocol 2026-07-28 from the server's own error answers (`initialize` is not supported,
+-32020; `Mcp-Method` missing; `_meta.protocolVersion` missing), then `tools/list` (one tool,
+`list_volumes`, read-only) and `tools/call list_volumes`: "RAM Disk" and "System", mounted. The
+endpoint counted 5 calls accepted and 5 done. The agent did not configure the endpoint in Claude
+Code this time and noted, rightly, that it had not checked whether Claude Code's own MCP client
+speaks revision 2026-07-28 (no `initialize`): **not tested here**; recorded as an open question.
 
 ## Against aros-development-team/AROS#2447 (closed, not in master)
 
@@ -89,13 +144,16 @@ master, so not used, and no code of it is copied here.
   thin and behind the library's `Find*` interface, so that it can move onto `DNSSD_FindA()` without
   changing its callers if that is ever accepted. Registration, cache and mDNS stay dnssd.library's
   and mdnsd's.
-- **Changes and removals**, defects found in the version-1 path, to fix: names compared with regard
-  to case (RFC 6762 section 16 says without); the resolve of a removed instance is not cancelled
-  (its operation slot stays until the run ends); resolves are not bounded (#2447 had 4 at a time);
-  only the first IPv4 is kept. A find is a snapshot over a time, not a follow.
-- **After LOST**: the find ends (`MCPR_CLOSED`); #2447 began the browse again and told REMOVED what
-  was not found again. To do, bounded, within the run's time. The publication already recovers
-  (withdraws and registers again).
+- **Changes and removals**, defects found in the version-1 path, **fixed**: names compared without
+  regard to case (RFC 6762 section 16); each instance resolved once, at most 4 at a time, its resolve
+  cancelled when answered or when the instance goes; up to 4 addresses kept, IPv4 first. A find stays
+  a snapshot over a time, not a follow.
+- **After LOST, or mdnsd begun again**: **fixed**: the browse begins again within the time left (at
+  most 3 times; a session that cannot be opened while mdnsd is away is tried again once a second)
+  and what is not found again is said removed. `m3blib.script`: a find of 12 s across a restart of
+  mdnsd ends with the instance present, as a find after it (the first version of this fix spent its
+  three restarts at once while mdnsd was away and said the instance removed; seen and corrected).
+  The publication recovers too: 2 registrations, 1 loss across the restart.
 - **Independence**: mcp.library opens dnssd.library at run time, only when publication or discovery
   is asked; without it the library loads and works (above).
 

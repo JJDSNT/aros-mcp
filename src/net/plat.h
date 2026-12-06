@@ -91,4 +91,9 @@ void plat_shutdown_send(plat *p, int fd);
 void plat_close(plat *p, int fd);
 int plat_fd_ok(int fd);             /* fits in fd_set */
 
+/* This machine's own identity, as the stack knows it (ISSUE-0014: what a publication may let in as
+ * Host). IPv4 addresses of its interfaces, loopback left out, host order; how many. */
+int plat_local_ipv4(plat *p, uint32_t *out, int max);
+int plat_hostname(plat *p, char *buf, size_t n);         /* 1 and a NUL-terminated name, or 0 */
+
 #endif

@@ -185,3 +185,29 @@ long plat_send(plat *p, int fd, const char *b, size_t n) { (void)p; return resul
 void plat_shutdown_send(plat *p, int fd) { (void)p; shutdown(fd, SHUT_WR); }
 void plat_close(plat *p, int fd) { (void)p; close(fd); }
 int plat_fd_ok(int fd) { return fd >= 0 && fd < FD_SETSIZE; }
+
+#include <ifaddrs.h>
+#include <netinet/in.h>
+#include <arpa/inet.h>
+int plat_local_ipv4(plat *p, uint32_t *out, int max)
+{
+    struct ifaddrs *all, *a;
+    int n = 0;
+    (void)p;
+    if (getifaddrs(&all)) return 0;
+    for (a = all; a && n < max; a = a->ifa_next)
+        if (a->ifa_addr && a->ifa_addr->sa_family == AF_INET) {
+            uint32_t v = ntohl(((struct sockaddr_in *)(void *)a->ifa_addr)->sin_addr.s_addr);
+            if (v >> 24 != 127) out[n++] = v;
+        }
+    freeifaddrs(all);
+    return n;
+}
+
+int plat_hostname(plat *p, char *buf, size_t n)
+{
+    (void)p;
+    if (!n || gethostname(buf, n)) return 0;
+    buf[n - 1] = 0;
+    return buf[0] != 0;
+}

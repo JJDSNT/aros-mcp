@@ -13,7 +13,10 @@ timeout 600 claude -p "$prompt" --output-format stream-json --verbose \
   --allowedTools "Bash(avahi-browse:*)" "Bash(avahi-resolve:*)" "Bash(avahi-resolve-host-name:*)" "Bash(avahi-resolve-address:*)" \
                  "Bash(curl:*)" "Bash(dig:*)" "Bash(getent:*)" "Bash(ip:*)" "Bash(nc:*)" "Bash(python3:*)" "Bash(jq:*)" \
                  "Bash(cat:*)" "Bash(echo:*)" "Bash(timeout:*)" "Bash(which:*)" "Bash(ls:*)" "Bash(claude mcp:*)" \
-  --disallowedTools "Bash(sudo:*)" > "$log/agent.jsonl" 2> "$log/agent.err"
+                 "Bash(rtk avahi-browse:*)" "Bash(rtk avahi-resolve:*)" "Bash(rtk curl:*)" "Bash(rtk dig:*)" "Bash(rtk getent:*)" \
+                 "Bash(rtk ip:*)" "Bash(rtk nc:*)" "Bash(rtk python3:*)" "Bash(rtk jq:*)" "Bash(rtk cat:*)" "Bash(rtk ls:*)" \
+                 "Bash(rtk claude mcp:*)" \
+  --disallowedTools "Bash(sudo:*)" "Bash(rtk sudo:*)" > "$log/agent.jsonl" 2> "$log/agent.err"
 rc=$?
 python3 - "$log" <<'P'
 import json, sys

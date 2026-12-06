@@ -1,0 +1,38 @@
+; ISSUE-0014: the names let in as Host are this machine's own, whatever mDNS says, and go when the
+; registration is lost (host_rebind.py poisons mDNS all along and drives the phases by files).
+Copy C:mcp.library LIBS:
+Execute SYS:System/Network/AROSTCP/S/startnet
+Wait 10
+Run >SYS:out/server.log C:mcpserver EXPOSE list_volumes LISTEN 0.0.0.0 PUBLISH "AROS Spoof"
+Wait 3
+Echo >SYS:out/go go
+Lab p2
+If EXISTS SYS:out/phase2
+  Skip down
+EndIf
+Wait 2
+Skip p2 BACK
+Lab down
+Status >ENV:mpid COMMAND=mdns
+Break $mpid C
+Wait 4
+Echo >SYS:out/down down
+Lab p3
+If EXISTS SYS:out/phase3
+  Skip up
+EndIf
+Wait 2
+Skip p3 BACK
+Lab up
+Run >NIL: SYS:System/Network/Services/mdnsd
+Echo >SYS:out/up up
+Lab wait
+If EXISTS SYS:out/host-done
+  Skip done
+EndIf
+Wait 3
+Skip wait BACK
+Lab done
+Status >ENV:pid COMMAND=C:mcpserver
+Break $pid C
+Wait 4

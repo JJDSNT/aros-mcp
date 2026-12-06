@@ -135,8 +135,10 @@ int main(void)
                (unsigned long)McpEpQuery(ep, MCPE_CANCELLED), (unsigned long)McpEpQuery(ep, MCPE_TIMEOUT),
                (unsigned long)McpEpQuery(ep, MCPE_REFUSED));
         printf("endpoint block %lu bytes\n", (unsigned long)McpEpQuery(ep, MCPE_BLOCK));
-        if (args[A_PUBLISH]) printf("dnssd: registrations %lu, lost %lu\n", (unsigned long)McpEpQuery(ep, MCPE_REGISTRATIONS),
-                                    (unsigned long)McpEpQuery(ep, MCPE_PUBLISH_LOST));
+        if (args[A_PUBLISH]) printf("dnssd: registrations %lu, lost %lu, announced names refused as Host %lu, own follows begun %lu, still open %lu\n",
+                                    (unsigned long)McpEpQuery(ep, MCPE_REGISTRATIONS), (unsigned long)McpEpQuery(ep, MCPE_PUBLISH_LOST),
+                                    (unsigned long)McpEpQuery(ep, MCPE_HOST_REFUSED), (unsigned long)McpEpQuery(ep, MCPE_FOLLOWS),
+                                    (unsigned long)McpEpQuery(ep, MCPE_FOLLOWS_OPEN));
     } else if (!err && !ep) err = "cannot create the endpoint";
     if (ep && !McpEpDispose(ep)) printf("mcpserver: endpoint not disposed\n");
     if (McpLibBase) CloseLibrary(McpLibBase);
@@ -171,7 +173,7 @@ int main(void)
     void *mem = NULL;
     mcp_loop *loop = NULL;
     mcp_loop_config cfg;
-    const char *err = NULL, *hosts[5] = { 0 };
+    const char *err = NULL, *hosts[10] = { 0 };    /* 3 fixed, 5 for what the publication learns */
     char h[3][64];
     mcp_publish pub;
     unsigned long before, i;
@@ -216,6 +218,8 @@ int main(void)
         memset(&pub, 0, sizeof pub);
         pub.name = (const char *)args[A_PUBLISH];
         pub.port = port;
+        pub.hosts = &hosts[args[A_HOST] ? 3 : 2];  /* from the first free slot: the list ends at a NULL */
+        pub.slots = 5;
         err = mcp_loop_init(mem, mcp_loop_size(prof), prof, &cfg, &server, &loop);
         if (!err) rc = mcp_loop_run(loop, &net, ready, args[A_PUBLISH] ? &pub : NULL);
         mcp_publish_stop(&pub);

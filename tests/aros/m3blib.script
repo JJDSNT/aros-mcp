@@ -1,0 +1,37 @@
+; m3b.script through mcp.library (ISSUE-0014): conflict, mdnsd begun again during a find, no dnssd.library.
+Copy C:mcp.library LIBS:
+Execute SYS:System/Network/AROSTCP/S/startnet
+Wait 12
+Echo >SYS:out/go go
+Wait 2
+Run >SYS:out/server-conflict.log C:mcpserver EXPOSE list_volumes LISTEN 0.0.0.0 HOST 192.168.166.2 PUBLISH "AROS Conflict"
+Wait 6
+Status >ENV:pid COMMAND=C:mcpserver
+Break $pid C
+Wait 2
+Run >SYS:out/server-restart.log C:mcpserver EXPOSE list_volumes LISTEN 0.0.0.0 HOST 192.168.166.2 PUBLISH "AROS Restart"
+Wait 4
+Status >SYS:out/status1.log
+Run >SYS:out/discover-restart.log C:mcpdiscover 12
+Wait 3
+Status >ENV:mpid COMMAND=mdns
+Break $mpid C
+Wait 4
+Status >SYS:out/status2.log
+Run >NIL: SYS:System/Network/Services/mdnsd
+Wait 12
+Status >SYS:out/status3.log
+C:mcpdiscover >SYS:out/discover-after.log 5
+C:mcpcall >SYS:out/call-after.log 127.0.0.1 8765 /mcp tools/call list_volumes
+Status >ENV:pid COMMAND=C:mcpserver
+Break $pid C
+Wait 2
+Rename LIBS:dnssd.library LIBS:dnssd.away
+Avail >NIL: FLUSH
+C:mcpdiscover >SYS:out/discover-nolib.log 2
+Run >SYS:out/server-nolib.log C:mcpserver EXPOSE list_volumes PUBLISH "No Lib"
+Wait 2
+C:mcpcall >SYS:out/call-nolib.log 127.0.0.1 8765 /mcp server/discover
+Status >ENV:pid COMMAND=C:mcpserver
+Break $pid C
+Wait 1

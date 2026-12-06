@@ -1,10 +1,10 @@
 ; ISSUE-0014 acceptance, the AROS side: an endpoint of mcp.library published by DNS-SD. The host
 ; knows nothing of this machine (discover_accept.py, or an agent); the script waits for it to end.
-; HOST is this machine's mDNS name, so that a URL built from the announcement is accepted.
+; No HOST: the endpoint accepts by itself the name and addresses it is announced under.
 Copy C:mcp.library LIBS:
 Execute SYS:System/Network/AROSTCP/S/startnet
 Wait 10
-Run >SYS:out/server.log C:mcpserver EXPOSE list_volumes LISTEN 0.0.0.0 HOST arosbox.local PUBLISH "AROS MCP"
+Run >SYS:out/server.log C:mcpserver EXPOSE list_volumes LISTEN 0.0.0.0 PUBLISH "AROS MCP"
 Wait 4
 Echo >SYS:out/go go
 Lab wait

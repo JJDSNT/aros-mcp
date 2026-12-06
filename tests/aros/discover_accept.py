@@ -41,11 +41,11 @@ res = subprocess.run(["avahi-resolve", "-4", "-n", found["host"]], capture_outpu
 addr = res[1] if len(res) >= 2 else None
 step("the target's name resolved by mDNS", addr is not None, f"{found['host']} -> {addr}")
 
-def post(method, params=None, name=None):
+def post(method, params=None, name=None, host=None):
     body = json.dumps({"jsonrpc": "2.0", "id": 1, "method": method, "params": {"_meta": {
         "io.modelcontextprotocol/protocolVersion": "2026-07-28", "io.modelcontextprotocol/clientCapabilities": {},
         "io.modelcontextprotocol/clientInfo": {"name": "discover_accept", "version": "1"}}, **(params or {})}}).encode()
-    head = (f"POST {found['txt']['path']} HTTP/1.1\r\nHost: {found['host']}:{found['port']}\r\nContent-Type: application/json\r\n"
+    head = (f"POST {found['txt']['path']} HTTP/1.1\r\nHost: {host or found['host'] + ':' + str(found['port'])}\r\nContent-Type: application/json\r\n"
             f"Accept: application/json, text/event-stream\r\nMCP-Protocol-Version: 2026-07-28\r\nMcp-Method: {method}\r\n"
             + (f"Mcp-Name: {name}\r\n" if name else "") + f"Content-Length: {len(body)}\r\nConnection: close\r\n\r\n")
     s = socket.create_connection((addr, found["port"]), 15)
@@ -80,4 +80,10 @@ v = valid(b, "CallToolResultResponse")
 r = json.loads(b).get("result", {})
 step(f"tools/call {name} answered and valid", st == 200 and not v and not r.get("isError"), f"HTTP {st} {v}")
 print("     result:", json.dumps(r.get("structuredContent", r.get("content")))[:300])
+# The endpoint accepts by itself what it is announced under (no HOST given on the AROS side), and
+# still refuses a name it is not announced under (DNS rebinding).
+st, b = post("server/discover", host=f"{addr}:{found['port']}")
+step("Host = the announced address accepted", st == 200, f"HTTP {st}")
+st, b = post("server/discover", host=f"rebind.example:{found['port']}")
+step("Host = a foreign name refused", st == 403, f"HTTP {st}")
 print("ACCEPTED: found, resolved and used without knowing anything of the AROS beforehand")

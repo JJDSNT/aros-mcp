@@ -58,7 +58,7 @@ struct mcp_ep {
     size_t loopsize, blocksize;
     mcp_loop *loop;
     plat net;
-    const char *hosts[4];
+    const char *hosts[9];           /* 3 fixed, 5 filled by the publication, NULL */
     char hostbuf[3][80];
     struct Task *volatile waiter;   /* told when the state changes */
     volatile ULONG waitmask;
@@ -221,6 +221,8 @@ mcp_ep *ep_create(struct McpBase *b, struct TagItem *tags)
     e->cfg.burst = (int)GetTagData(MCPA_Burst, 100, tags);
     e->pub.name = (const char *)GetTagData(MCPA_Publish, 0, tags);
     e->pub.port = (int)port;
+    e->pub.hosts = &e->hosts[e->hosts[2] ? 3 : 2];  /* from the first free slot: the list ends at a NULL */
+    e->pub.slots = 5;
     e->state = MCPS_CREATED;
 
     e->creator = GetETaskID(FindTask(NULL));
@@ -439,6 +441,9 @@ IPTR ep_query(mcp_ep *e, ULONG what)
     case MCPE_PUBLISHED: return (IPTR)e->pub.registered;
     case MCPE_PUBLISH_LOST: return (IPTR)e->pub.lost;
     case MCPE_REGISTRATIONS: return (IPTR)e->pub.registrations;
+    case MCPE_HOST_REFUSED: return (IPTR)e->pub.refused;
+    case MCPE_FOLLOWS: return (IPTR)e->pub.follows;
+    case MCPE_FOLLOWS_OPEN: return (IPTR)(e->pub.follows - e->pub.follows_ended);
     }
     return (IPTR)-1;
 }

@@ -4,6 +4,7 @@
  * the end of the time instead of as they come. */
 #ifdef MCP_VIA_LIB
 #include "../lib/mcplib_priv.h"
+#include <dnssd/dnssd.h>
 #include <proto/exec.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -24,8 +25,13 @@ int main(int argc, char **argv)
         if (m.removed) { printf("REMOVE \"%s\" interface %lu\n", m.name, (unsigned long)m.iface); continue; }
         printf("SERVER \"%s\" https://%s:%u%s", m.name, m.host, m.port, m.path);
         if (m.version[0]) printf(" proto-ver %s", m.version);
-        if (m.has_ipv4) printf(" %u.%u.%u.%u", (unsigned)(m.ipv4 >> 24), (unsigned)(m.ipv4 >> 16 & 255),
-                               (unsigned)(m.ipv4 >> 8 & 255), (unsigned)(m.ipv4 & 255));
+        {
+            int a, k;
+            for (a = 0; a < m.naddr; a++) {
+                if (m.family[a] == DNSSD_FAMILY_IPV4) printf(" %u.%u.%u.%u", m.addr[a][0], m.addr[a][1], m.addr[a][2], m.addr[a][3]);
+                else { printf(" ["); for (k = 0; k < 16; k += 2) printf("%s%x", k ? ":" : "", m.addr[a][k] << 8 | m.addr[a][k + 1]); printf("]"); }
+            }
+        }
         printf("\n");
     }
     McpFindDispose(f);

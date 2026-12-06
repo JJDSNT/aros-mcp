@@ -80,6 +80,12 @@ is never entered from outside. The registration is dropped when the provider's c
 operations they call that would signal the loop's process (gone by then) are replaced by nothing,
 under the lock, before that process leaves.
 
+**Let in only your own identity, not what the network says it is.** An endpoint published by DNS-SD
+accepts as `Host` the name and addresses it is announced under, but checks them against what the
+machine itself says (its host name's first label + ".local", its interfaces' addresses) before
+letting them in, takes them away when the registration is lost, and rebuilds them when the record
+changes. A poisoned mDNS answer then cannot open the door to a name an attacker controls.
+
 **Memory is one block per instance, sized at creation.** The library allocates the
 instance's block from the profile and the counts asked for (tools, schema nodes), and
 nothing later. What the system allocates on its own (processes, stacks, socket library,

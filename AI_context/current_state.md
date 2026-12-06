@@ -13,8 +13,10 @@ unchanged), are done and tested on hosted and m68k emulated:
 ([L5](research/2026-12-05-l5-lifecycle.md)), are done. **L1 to L5 pass on the master build
 `cf305037ad`, hosted and m68k.** The repetitions left at the suspension are done:
 [repetitions](research/2026-12-05-repetitions.md). L6, sizes and latencies, done
-([L6](research/2026-12-05-l6-cost.md)): ISSUE-0012 is in review. Next: ISSUE-0014 (DNS-SD through
-the library, acceptance by discovery from the host).
+([L6](research/2026-12-05-l6-cost.md)): ISSUE-0012 is in review. ISSUE-0014, DNS-SD publication and
+discovery through the library, is done ([evidence](research/2026-12-05-dnssd-library.md)): the host
+finds the emulated AROS knowing nothing of it, and Claude Code did so from a natural-language
+instruction. Next: ARDA provider (ISSUE-0018).
 
 m68k on the master image needs the bench without `pointer.prefs` (aros-matter B90, PR #2437 open):
 with it, 2 of 9 runs crashed early; without it, none of 9.
@@ -70,7 +72,7 @@ what was learned, apart from MCP: [principles](../docs/operation-lifecycle.md).
 | [0011](issues/ISSUE-0011.md) | Client multi round-trip requests | M2 | ready | medium |
 | [0012](issues/ISSUE-0012.md) | Shared mcp.library and expunge | M2 | review (L1 to L6 done) | critical |
 | [0013](issues/ISSUE-0013.md) | TLS for advertised endpoints | M3 | doing | critical |
-| [0014](issues/ISSUE-0014.md) | DNS-SD gaps | M3 | ready | medium |
+| [0014](issues/ISSUE-0014.md) | DNS-SD gaps; publication and discovery through mcp.library | M3 | done (IPv6, several links, expiry left) | medium |
 | [0015](issues/ISSUE-0015.md) | Architectural exercises for the provider contracts | none | done | high |
 | [0016](issues/ISSUE-0016.md) | Evaluate application.library before any new registry | none | doing | high |
 | [0017](issues/ISSUE-0017.md) | Refactor for the provider contract (R1 to R5, R7) | none | done | critical |
@@ -101,7 +103,7 @@ the demonstrator; CAMD is kept only as the regression the library needs (`camdpr
 ADR 011), with no further MIDI-specific testing.
 
 1. ~~ISSUE-0012, the internal mcp.library~~: L1 to L6 done, in review.
-2. Generic DNS-SD publication and discovery through the library (0014).
+2. ~~Generic DNS-SD publication and discovery through the library (0014)~~: done.
 3. ARDA provider (0018), diagnostics first (P0, P1; P1b on the bench).
 4. TLS (0013).
 5. Later, not conditions of it: questions left by L6 for the ABI and optimisation, **not

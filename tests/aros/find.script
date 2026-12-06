@@ -1,0 +1,33 @@
+; ISSUE-0014: a find keeps to its time and is cancelled at once, with mdnsd there and away (findtest.c).
+Copy C:mcp.library LIBS:
+Execute SYS:System/Network/AROSTCP/S/startnet
+Wait 10
+Run >SYS:out/server.log C:mcpserver EXPOSE list_volumes LISTEN 0.0.0.0 PUBLISH "AROS Find"
+Wait 4
+C:findtest >>SYS:out/find.log deadline 3000
+C:findtest >>SYS:out/find.log cancel 30000 1000
+; mdnsd taken away during a find: it tries again once a second within its time, and keeps to it
+Run >>SYS:out/find.log C:findtest deadline 8000
+Wait 2
+Status >ENV:mpid COMMAND=mdns
+Break $mpid C
+Wait 9
+; and a cancel during those waits ends it at once: mdnsd back, a find begun, mdnsd away again,
+; the cancel 4 s after the find began
+Run >NIL: SYS:System/Network/Services/mdnsd
+Wait 10
+Run >>SYS:out/find.log C:findtest cancel 30000 4000
+Wait 2
+; the mdnsd this script started is known by its path, not as the service "mdns"
+Status >ENV:mpid COMMAND=SYS:System/Network/Services/mdnsd
+Break $mpid C
+Echo >SYS:out/mdnsd-away.log "mdnsd broken at 2 s: pid $mpid"
+Wait 6
+; mdnsd already away when a find begins: said at once
+C:findtest >>SYS:out/find.log deadline 4000
+Run >NIL: SYS:System/Network/Services/mdnsd
+Wait 10
+C:findtest >>SYS:out/find.log deadline 3000
+Status >ENV:pid COMMAND=C:mcpserver
+Break $pid C
+Wait 3

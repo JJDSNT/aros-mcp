@@ -156,9 +156,12 @@ struct McpFound {
     char version[24];               /* TXT proto-ver */
     UWORD port;
     UWORD has_ipv4;
-    ULONG ipv4;                     /* host order, when resolved */
+    ULONG ipv4;                     /* host order, the first IPv4 of the addresses */
     ULONG iface;
-    LONG removed;                   /* withdrawn during the run */
+    LONG removed;                   /* withdrawn during the run, or not seen again after a LOST */
+    UWORD naddr;                    /* addresses below, IPv4 first, at most 4 */
+    UBYTE family[4];                /* DNSSD_FAMILY_IPV4 or _IPV6 */
+    UBYTE addr[4][16];
 };
 
 /* EpQuery(ep, what) */
@@ -175,6 +178,9 @@ struct McpFound {
 #define MCPE_PUBLISHED 11           /* 1: the registration is confirmed now */
 #define MCPE_PUBLISH_LOST 12        /* registrations ended and retried */
 #define MCPE_REGISTRATIONS 13       /* registrations confirmed, in all */
+#define MCPE_FOLLOWS 15             /* resolves of its own instance begun */
+#define MCPE_FOLLOWS_OPEN 16        /* of them still open: at most 1, 0 once stopped */
+#define MCPE_HOST_REFUSED 14        /* announced names or addresses not let in as Host: not this machine's */
 
 #define MCPS_CREATED  0
 #define MCPS_RUNNING  2

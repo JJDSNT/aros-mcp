@@ -12,6 +12,7 @@
 #include <proto/socket.h>
 #include <netinet/in.h>
 #include <sys/ioctl.h>
+#include <net/if.h>
 #include <errno.h>
 #include <string.h>
 
@@ -273,3 +274,35 @@ long plat_send(plat *p, int fd, const char *b, size_t n) { BASE; return result(p
 void plat_shutdown_send(plat *p, int fd) { BASE; shutdown(fd, 1); }
 void plat_close(plat *p, int fd) { BASE; CloseSocket(fd); }
 int plat_fd_ok(int fd) { return fd >= 0 && fd < FD_SETSIZE; }
+
+int plat_local_ipv4(plat *p, uint32_t *out, int max)
+{
+    BASE;
+    char buf[2048];
+    struct ifconf ifc;
+    int i, n = 0;
+    LONG s = socket(AF_INET, SOCK_DGRAM, 0);
+    if (s < 0) return 0;
+    ifc.ifc_len = sizeof buf;
+    ifc.ifc_buf = buf;
+    if (IoctlSocket(s, SIOCGIFCONF, (char *)&ifc) == 0)
+        for (i = 0; i < ifc.ifc_len && n < max; ) {          /* entries as C:ifconfig walks them */
+            struct ifreq *r = (struct ifreq *)(buf + i);
+            i += (int)sizeof r->ifr_name +
+                 (r->ifr_addr.sa_len > sizeof(struct sockaddr) ? r->ifr_addr.sa_len : (int)sizeof(struct sockaddr));
+            if (r->ifr_addr.sa_family == AF_INET) {
+                uint32_t a = ntohl(((struct sockaddr_in *)&r->ifr_addr)->sin_addr.s_addr);
+                if (a >> 24 != 127) out[n++] = a;
+            }
+        }
+    CloseSocket(s);
+    return n;
+}
+
+int plat_hostname(plat *p, char *buf, size_t n)
+{
+    BASE;
+    if (!n || gethostname(buf, (LONG)n) != 0) return 0;
+    buf[n - 1] = 0;
+    return buf[0] != 0;
+}

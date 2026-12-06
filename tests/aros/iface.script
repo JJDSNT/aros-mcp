@@ -1,0 +1,36 @@
+; ISSUE-0014: an address added to and taken from the interface while the endpoint is published is
+; let in as Host, then refused, within seconds (host_iface.py drives the phases by files).
+Copy C:mcp.library LIBS:
+Execute SYS:System/Network/AROSTCP/S/startnet
+Wait 10
+Run >SYS:out/server.log C:mcpserver EXPOSE list_volumes LISTEN 0.0.0.0 PUBLISH "AROS Iface"
+Wait 3
+Echo >SYS:out/go go
+Lab p2
+If EXISTS SYS:out/add
+  Skip add
+EndIf
+Wait 1
+Skip p2 BACK
+Lab add
+C:ifconfig >SYS:out/ifc-add.log eth0 inet 192.168.166.9 netmask 255.255.255.0 alias
+Echo >SYS:out/added added
+Lab p3
+If EXISTS SYS:out/del
+  Skip del
+EndIf
+Wait 1
+Skip p3 BACK
+Lab del
+C:ifconfig >SYS:out/ifc-del.log eth0 inet 192.168.166.9 -alias
+Echo >SYS:out/deleted deleted
+Lab wait
+If EXISTS SYS:out/host-done
+  Skip done
+EndIf
+Wait 2
+Skip wait BACK
+Lab done
+Status >ENV:pid COMMAND=C:mcpserver
+Break $pid C
+Wait 4
