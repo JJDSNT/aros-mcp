@@ -40,6 +40,14 @@ both ways:
   private namespace instead; there `/sys` is still the host's, so **`run_amiga.py` mounts a
   sysfs of its own namespace** (`unshare -Urnm`, `mount -t sysfs sysfs /sys`), and Amiberry
   finds the tap.
+- **Without `pointer.prefs`**: the harness deletes `Prefs/Env-Archive/SYS/pointer.prefs` from the
+  copy (`AMIGA_KEEP_POINTER_PREFS=1` keeps it). aros-matter B90: on the A3000's ECS the 32-pixel
+  pointer is refused and, when IPrefs applies it before any screen exists, Intuition frees the
+  pointer the monitor still shows; the corruption kills the system early in varied forms (seen
+  here on 2026-12-05 on the master image: `CPU halted` about 40 s after boot, PCs `0x077ffeda` and
+  `0xfedab008`). Not ours; PR #2437 is open. Without the file aros-matter had 5 of 5 good boots.
+- An AROS that crashes leaves Amiberry running with the CPU halted: the harness looks for `CPU
+  halted` in Amiberry's log, stops, says `AROS CRASHED` and exits 4, keeping the system copy.
 - Toolchain for m68k: `~/aros-toolchain-b35` (the older linker of `~/aros-build-emu68-m68k`
   does not link everything; aros-matter B88).
 

@@ -45,6 +45,13 @@ subprocess.run(["cp", "-a", "--reflink=auto", os.environ["AROS_IMAGE"], sysd], c
 out = sysd + "/out"; os.makedirs(out)
 for f in os.listdir(bins):
     if os.path.isfile(os.path.join(bins, f)): shutil.copy2(os.path.join(bins, f), sysd + "/C/" + f)
+# aros-matter B90 (Intuition, PR #2437 open): on ECS the 32-pixel pointer of pointer.prefs is
+# refused, and when IPrefs applies it before any screen exists the old pointer is freed while
+# shown; the memory corruption kills the system early, in varied forms. Without the file 5 of 5
+# boots were good there. Kept with AMIGA_KEEP_POINTER_PREFS=1. See docs/test-benches.md.
+if E("AMIGA_KEEP_POINTER_PREFS") != "1":
+    for d in ("Prefs/Env-Archive/SYS", "Prefs/Env-Archive/Sys"):
+        if os.path.exists(f"{sysd}/{d}/pointer.prefs"): os.remove(f"{sysd}/{d}/pointer.prefs")
 os.makedirs(sysd + "/Devs/Networks", exist_ok=True)
 shutil.copy2(os.environ["AMIGA_A2065"], sysd + "/Devs/Networks/a2065.device")
 with open(sysd + "/System/Network/AROSTCP/db/interfaces", "a") as f:
@@ -61,7 +68,16 @@ home = os.path.abspath(work) + "/home"; os.makedirs(home)
 p = subprocess.Popen(cmd, stdout=open(work + "/amiberry.log", "wb"), stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL,
                      start_new_session=True, env={**os.environ, "HOME": home})
 t0, hostrc, hp = time.time(), None, None
+halted = None
+def halt_line():
+    # Amiberry stays up with the CPU halted (a crash of AROS): no need to wait for the timeout.
+    try:
+        for ln in open(work + "/amiberry.log", "rb").read().splitlines()[-40:]:
+            if b"CPU halted" in ln: return ln.decode("latin1").strip()
+    except OSError: pass
+    return None
 while time.time() - t0 < timeout and p.poll() is None and not os.path.exists(out + "/done.log"):
+    if int(time.time() - t0) % 5 == 0 and (halted := halt_line()): break
     if host and hp is None and os.path.exists(f"{out}/{trigger}"):
         hp = subprocess.Popen(host, env={**os.environ, "AROS_OUT": out}, stdout=open(work + "/host.log", "wb"), stderr=subprocess.STDOUT)
     if hp and hostrc is None:
@@ -80,6 +96,9 @@ if b"BPF filter" in log or (host and b"via TAP backend" not in log):
     print("BENCH INVALID: Amiberry did not open aros0 through its TAP backend (pcap fallback); "
           "the host could not reach AROS")
     sys.exit(3)
+if halted:
+    print("AROS CRASHED:", halted)          # the system is kept in WORKDIR/AROS for a look
+    sys.exit(4)
 shutil.rmtree(sysd); shutil.rmtree(home, ignore_errors=True)
 print("AROS script", "finished" if done else "DID NOT FINISH", f"after {time.time() - t0:.0f} s; host rc {hostrc}")
 if host and hostrc == 3:

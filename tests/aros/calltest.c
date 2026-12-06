@@ -72,7 +72,8 @@ int main(void)
     ULONG len;
     LONG rc;
     int i, seen[2], consistent, other_outcomes;
-    long rounds[3];
+    long rounds[5];
+    int k_ok;
 
     if (!(McpLibBase = OpenLibrary("mcp.library", 0))) { printf("no mcp.library\n"); return 20; }
     CHECK(McpQuery(McpLibBase, MCPQ_REVISION) >= 4, "revision 4 or later");
@@ -126,21 +127,28 @@ int main(void)
     wait_other();
     CHECK(other.result == 0 && rc == MCPR_OK, "dispose refused while it runs");
 
-    /* Race: answer against cancel. The tool answers in about 60 ms; the cancel comes 0 to 6
-     * ticks after the run began. Each run has one outcome; cancel says 1 exactly when it is
-     * CANCELLED. */
-    seen[0] = seen[1] = 0; consistent = 1; other_outcomes = 0;
-    for (i = 0; i < 40; i++) {
-        start_other(c, A_CANCEL, i % 7);
-        rc = McpCallRun(c, "tools/call", "test_sleep", "{\"ms\":60}");
-        wait_other();
-        if (rc == MCPR_OK) seen[0]++; else if (rc == MCPR_CANCELLED) seen[1]++; else other_outcomes++;
-        if ((other.result == 1) != (rc == MCPR_CANCELLED)) consistent = 0;
+    /* Race: answer against cancel. How long a run of the tool takes here is measured first
+     * (it differs by far between hosted and an emulated 68030); the cancels then come from 0
+     * to 1.5 times that after the run is seen running. Each run has one outcome; cancel says 1
+     * exactly when it is CANCELLED. */
+    {
+        int span;
+        McpCallRun(c, "tools/call", "test_sleep", "{\"ms\":60}");
+        span = (int)McpCallQuery(c, MCPQC_ELAPSED) * 3 / 2 / 20 + 1;     /* ticks */
+        printf("info a run of the tool takes %lu ms; cancels over 0 to %d ticks\n",
+               (unsigned long)McpCallQuery(c, MCPQC_ELAPSED), span);
+        seen[0] = seen[1] = 0; consistent = 1; other_outcomes = 0;
+        for (i = 0; i < 40; i++) {
+            start_other(c, A_CANCEL, i * span / 39);
+            rc = McpCallRun(c, "tools/call", "test_sleep", "{\"ms\":60}");
+            wait_other();
+            if (rc == MCPR_OK) seen[0]++; else if (rc == MCPR_CANCELLED) seen[1]++; else other_outcomes++;
+            if ((other.result == 1) != (rc == MCPR_CANCELLED)) consistent = 0;
+        }
     }
     printf("info answer against cancel: %d answered, %d cancelled, %d other\n", seen[0], seen[1], other_outcomes);
     CHECK(consistent && !other_outcomes, "answer against cancel: one outcome each, cancel = 1 exactly when cancelled");
     CHECK(seen[0] && seen[1], "both sides of the race were seen");
-
     /* Race: timeout against cancel, around a 300 ms deadline: the cancel 8 to 19 ticks after the
      * run was seen running. */
     q = make(300);
@@ -165,8 +173,9 @@ int main(void)
         McpCallDispose(n);
     }
 
-    /* Memory: rounds of create, call, dispose. */
-    for (i = 0; i < 3; i++) {
+    /* Memory: rounds of create, call, dispose. The TCP stack grows now and then by itself
+     * (16 648 and 135 168 bytes seen in calls-only controls); a leak would show in every round. */
+    for (i = 0; i < 5; i++) {
         long b4;
         int k;
         Delay(20);
@@ -178,8 +187,9 @@ int main(void)
         Delay(20);
         rounds[i] = (long)AvailMem(MEMF_ANY) - b4;
     }
-    printf("info memory per round of 10: %ld %ld %ld\n", rounds[0], rounds[1], rounds[2]);
-    CHECK(rounds[1] > -80 && rounds[1] < 80 && rounds[2] > -80 && rounds[2] < 80, "less than 8 bytes a cycle after a warm-up round");
+    printf("info memory per round of 10: %ld %ld %ld %ld %ld\n", rounds[0], rounds[1], rounds[2], rounds[3], rounds[4]);
+    for (k_ok = 0, i = 1; i < 5; i++) if (rounds[i] > -80 && rounds[i] < 80) k_ok++;
+    CHECK(k_ok >= 3, "after a warm-up round, most rounds keep less than 8 bytes a cycle (%d of 4)", k_ok);
 
     CHECK(McpCallDispose(c) == 1, "disposed");
     CloseLibrary(McpLibBase);

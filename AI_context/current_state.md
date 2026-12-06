@@ -8,9 +8,12 @@ Resumed by the maintainer on 2026-12-05 for **ISSUE-0012, the internal mcp.libra
 shell, L2, an endpoint through the library, and L3, provider sessions through it (trial C, D, A
 unchanged), are done and tested on hosted and m68k emulated:
 [L1](research/2026-12-05-l1-library-shell.md), [L2](research/2026-12-05-l2-endpoint.md),
-[L3](research/2026-12-05-l3-sessions.md); L4, a client call through it, done on hosted
-([L4](research/2026-12-05-l4-client.md)). The master build `cf305037ad` exists for hosted and m68k;
-**L1 to L4 passed again on it on hosted; m68k under way** (list in ISSUE-0012). Next: L5.
+[L3](research/2026-12-05-l3-sessions.md), and L4, a client call through it
+([L4](research/2026-12-05-l4-client.md)), are done. **L1 to L4 pass on the master build
+`cf305037ad`, hosted and m68k.** Next: L5.
+
+m68k on the master image needs the bench without `pointer.prefs` (aros-matter B90, PR #2437 open):
+with it, 2 of 9 runs crashed early; without it, none of 9.
 
 The m68k bench had no network from the host to AROS (fixed; [test-benches.md](../docs/test-benches.md));
 the m68k `lowmem` of 2026-11-30 is corrected and repeated. Host-side tests now need one valid MCP
@@ -61,7 +64,7 @@ what was learned, apart from MCP: [principles](../docs/operation-lifecycle.md).
 | [0009](issues/ISSUE-0009.md) | CAMD proof of concept | none | review | low |
 | [0010](issues/ISSUE-0010.md) | Tool security MUSTs | M1 | review | high |
 | [0011](issues/ISSUE-0011.md) | Client multi round-trip requests | M2 | ready | medium |
-| [0012](issues/ISSUE-0012.md) | Shared mcp.library and expunge | M2 | doing (L1 to L3 done, L4 hosted) | critical |
+| [0012](issues/ISSUE-0012.md) | Shared mcp.library and expunge | M2 | doing (L1 to L4 done) | critical |
 | [0013](issues/ISSUE-0013.md) | TLS for advertised endpoints | M3 | doing | critical |
 | [0014](issues/ISSUE-0014.md) | DNS-SD gaps | M3 | ready | medium |
 | [0015](issues/ISSUE-0015.md) | Architectural exercises for the provider contracts | none | done | high |
@@ -87,7 +90,7 @@ what was learned, apart from MCP: [principles](../docs/operation-lifecycle.md).
 
 ## Next
 
-1. **ISSUE-0012, the internal mcp.library**: L1 to L3 done; L4 to L6. Nothing technical blocks it.
+1. **ISSUE-0012, the internal mcp.library**: L1 to L4 done; L5, L6. Nothing technical blocks it.
 2. After L6: generic DNS-SD publication and discovery through the library (0014); ARDA provider (0018), diagnostics first, its first use.
 3. Later, not conditions of it: TLS (0013), registration (0016), DNS-SD gaps (0014), MRTR (0011),
    real hardware (0008).

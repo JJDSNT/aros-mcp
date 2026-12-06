@@ -54,11 +54,11 @@ L1 and L2 were validated on images older than upstream/master `cf305037ad` (host
 `746c36819d` with #2364; m68k master `83004d5cc9`). To be repeated on the master build
 (`tools/build-master.sh`) before L1 and L2 count as closed there, with the image's own SDK:
 
-- [ ] L1 `libtest` (`lib.script`), hosted and m68k (hosted done 2026-12-05)
-- [ ] L2 `eptest` (`ep.script`), hosted and m68k (hosted done)
-- [ ] L2 `m1lib.script` with `wire.py`, and `m1.script` (linked) as control, hosted and m68k (hosted done)
-- [ ] L3 `trial.py C, D, A --lib` and `sesstest` (`sess.script`), hosted and m68k (hosted done)
-- [ ] L4 `calltest` (`call.script`), hosted and m68k (hosted done)
+- [x] L1 `libtest` (`lib.script`), hosted and m68k
+- [x] L2 `eptest` (`ep.script`), hosted and m68k
+- [x] L2 `m1lib.script` with `wire.py`, and `m1.script` (linked) as control, hosted and m68k
+- [x] L3 `trial.py C, D, A --lib` and `sesstest` (`sess.script`), hosted and m68k
+- [x] L4 `calltest` (`call.script`), hosted and m68k
 - [ ] L5 onwards: on the master build from the start
 
 ## Invariants carried over
@@ -133,3 +133,8 @@ included; the library must refuse expunge then, and not guess.
 - 2026-12-05: master build `cf305037ad` (hosted and m68k) done. **Hosted revalidation on it
   passed**: L1 `libtest`, L2 `eptest` and `m1lib` + `m1` (37 of 37 each), L3 `sesstest` and trial
   C, D, A `--lib` (28 of 28 each), L4 `calltest`.
+- 2026-12-05: **L1 to L4 revalidated on the master build `cf305037ad`, hosted and m68k.** On m68k
+  two runs crashed (`CPU halted` about 40 s after boot) while the image had `pointer.prefs`:
+  aros-matter B90 (Intuition, ECS, PR #2437 open); without the file, nine runs, none crashed. The
+  m68k bench now runs without it. `calltest` recalibrated for m68k (see the L4 evidence).
+  **L4 done.** Next: L5.
