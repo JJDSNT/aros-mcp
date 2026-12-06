@@ -1,8 +1,8 @@
 # OpenCode pilot, step 1: the client-MCP attachment contract (from pinned sources)
 
 2026-12-06. Step 1 of [opencode-interoperability.md](../../docs/opencode-interoperability.md):
-the contract read independently from the pinned sources. **Static reading only: nothing below has
-been executed yet**; each point carries its source so step 2 can check it at runtime.
+the contract read independently from the pinned sources. Static reading; **checked at runtime in [step 2](2026-12-06-opencode-attach-step2.md)** (33 checks,
+0 failures; the open points below are answered there).
 
 ## Pinned sources
 
@@ -101,7 +101,7 @@ bounded queues: 256 messages, 4 MiB per message, close 1000 with `close_normal`,
 `oc_ws_http_status` to tell 401 from a dead server). This confirms the maintainer's supplied audit:
 no production client-MCP responder.
 
-## Open, to check at runtime (step 2)
+## Open at step 1 (answered in step 2)
 
 - That the actual handshake matches the above against the v2.4.5 binary (version offered, capabilities,
   the order of `notifications/initialized` and `tools/list`).
