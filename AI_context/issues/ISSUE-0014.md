@@ -48,6 +48,28 @@ Evidence asked for: an endpoint of the library published and found from AROS and
 browser, withdrawn on stop, absent dnssd tolerated, memory balance through publish and
 withdraw; hosted, then m68k.
 
+**Acceptance test** (maintainer, 2026-12-05): from the Linux host, with **no prior knowledge of
+the emulated AROS's address, host name or port**, discover the MCP endpoint it announces and use it:
+
+1. Browse `_agents._tcp` (subtype `_mcp`) on the tap's link with a tool of the host that knows
+   nothing of AROS (Avahi's `avahi-browse`, or an independent mDNS peer like `mdns_peer.py`, given
+   no address); take the instance's SRV (target and port), its A/AAAA and TXT.
+2. Build the URL from what was found only, as the draft says (`path` from TXT), and resolve the
+   target's name to an address through mDNS.
+3. Connect to it and complete an MCP transaction (`server/discover`, `tools/list`, one
+   `tools/call`), validated against the official schema.
+4. On the emulated m68k (Amiberry, TAP backend, `docs/test-benches.md`); hosted as well.
+5. The test harness passes the host side nothing about AROS but the interface to listen on: no
+   `192.168.166.2`, no port, no host name. The gate of the benches is not used for it (it needs
+   the address); the test fails on silence by itself.
+
+Optional, **not a blocker**: if Claude Code is available on the bench, point it at the discovered
+URL (as a remote MCP server) and have it list and call a tool. Its absence, or a version that
+cannot add the server, does not keep this issue open; record which.
+
+TLS (ISSUE-0013) is not required for this test: it is a bench on an isolated tap; the plaintext
+URL found is recorded as such.
+
 # Validation steps
 
 - [ ] address change
@@ -56,6 +78,8 @@ withdraw; hosted, then m68k.
 - [ ] expiry
 - [ ] (after L6) publication as an endpoint option of mcp.library, withdrawn on stop
 - [ ] (after L6) discovery through the library
+- [ ] (after L6) acceptance: the host finds the emulated AROS's endpoint knowing nothing of it, and
+  uses it (MCP transaction); Claude Code optional
 
 # Success / failure criterion
 
@@ -67,3 +91,4 @@ withdraw; hosted, then m68k.
 - 2026-11-30: created.
 - 2026-12-05: ISSUE-0018 (ARDA provider, after L6 of ISSUE-0012) uses publication and discovery of a diagnostic endpoint as an integration scenario that depends on this issue.
 - 2026-12-05: generic publication and discovery through mcp.library recorded as a step after L6 of ISSUE-0012; ISSUE-0018 is its first concrete use.
+- 2026-12-05: acceptance test set by the maintainer: discovery from the Linux host with no prior knowledge of address, name or port, URL resolution and an MCP transaction, on emulated m68k; Claude Code optional, not a blocker.

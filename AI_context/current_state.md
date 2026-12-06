@@ -71,6 +71,7 @@ what was learned, apart from MCP: [principles](../docs/operation-lifecycle.md).
 | [0016](issues/ISSUE-0016.md) | Evaluate application.library before any new registry | none | doing | high |
 | [0017](issues/ISSUE-0017.md) | Refactor for the provider contract (R1 to R5, R7) | none | done | critical |
 | [0018](issues/ISSUE-0018.md) | ARDA as the first use case of mcp.library | none | backlog (after L6) | high |
+| [0019](issues/ISSUE-0019.md) | More transports: stdio and Exec message ports | none | backlog (after L6, no priority change) | medium |
 
 ## Pinned revisions
 
