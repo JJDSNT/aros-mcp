@@ -2,7 +2,7 @@
 Copy C:mcp.library LIBS:
 Execute SYS:System/Network/AROSTCP/S/startnet
 Wait 8
-Run >SYS:out/srv.log C:mcpserver EXPOSE list_volumes test_sleep RUNMS 30000
+Run >SYS:out/srv.log C:mcpserver EXPOSE list_volumes test_sleep TEST RUNMS 30000
 Wait 2
 C:calltest >SYS:out/call.log
 Echo >>SYS:out/call.log "rc $RC"

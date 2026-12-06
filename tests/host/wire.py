@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Real-socket checks; responses validated against the official MCP schema.
 usage: wire.py POSIX_SERVER_BINARY|IP:PORT SCHEMA_JSON   (needs python3-jsonschema)
-With IP:PORT the server is elsewhere: list_volumes and test_sleep exposed,
+With IP:PORT the server is elsewhere: list_volumes and test_sleep exposed (mcpserver TEST),
 RUNMS 1500, and it is neither started nor stopped here."""
 import sys, json, signal, socket, subprocess, time, threading, jsonschema
 

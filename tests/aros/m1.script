@@ -1,7 +1,7 @@
 Execute SYS:System/Network/AROSTCP/S/startnet
 Wait 6
 Relabel RAM: "Café Disk"
-Run >SYS:out/server.log C:mcpserver EXPOSE list_volumes test_sleep LISTEN 0.0.0.0 HOST 192.168.166.2 RUNMS 1500
+Run >SYS:out/server.log C:mcpserver EXPOSE list_volumes test_sleep TEST LISTEN 0.0.0.0 HOST 192.168.166.2 RUNMS 1500
 Wait 2
 C:mcpcall >SYS:out/c-discover.log 127.0.0.1 8765 /mcp server/discover
 C:mcpcall >SYS:out/c-list.log 127.0.0.1 8765 /mcp tools/list

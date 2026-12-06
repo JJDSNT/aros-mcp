@@ -1,5 +1,6 @@
 /* mcpserver - read-only MCP server for AROS (M1 prototype, plain HTTP).
- * Loopback unless LISTEN is given; no tool is exposed unless named.
+ * Loopback unless LISTEN is given; no tool is exposed unless named. test_* tools (slow, for the
+ * cancellation benches) exist only with TEST, never in a production catalog.
  * Built with MCP_VIA_LIB, the same tools go through mcp.library (ISSUE-0012 L2): the
  * program links nothing of the core and owns no socket. */
 #ifdef MCP_VIA_LIB
@@ -56,6 +57,16 @@ static int test_sleep(void *u, const mcp_token *tok, const mcp_doc *a, int n, mc
     return 0;
 }
 
+/* Test tools (test_*: slow, for cancellation benches) exist only with TEST: never in a production
+ * catalog. EXPOSE naming one without TEST is an error, not a silent omission. */
+static int test_tool(const char *name) { return !strncmp(name, "test_", 5); }
+static const char *check_expose(char **e, int test)
+{
+    for (; e && *e; e++)
+        if (test_tool(*e) && !test) return "test tools need TEST";
+    return NULL;
+}
+
 #ifdef MCP_VIA_LIB
 struct Library *McpLibBase;
 static const struct { const char *name, *title, *description, *schema; mcp_tool_fn fn; } tools[] = {
@@ -67,8 +78,8 @@ static const struct { const char *name, *title, *description, *schema; mcp_tool_
 };
 
 /* TLS through mcp.library, which opens mcptls.library only for an endpoint that asks (T3). */
-#define TEMPLATE "EXPOSE/M,LISTEN/K,PORT/K/N,HOST/K,RUNMS/K/N,PUBLISH/K,SMALL/S,PLAIN/S,NOLEGACY/S,TLSCERT/K,TLSKEY/K,HANDSHAKEMS/K/N"
-enum { A_EXPOSE, A_LISTEN, A_PORT, A_HOST, A_RUNMS, A_PUBLISH, A_SMALL, A_PLAIN, A_NOLEGACY, A_TLSCERT, A_TLSKEY, A_HANDSHAKEMS, A_COUNT };
+#define TEMPLATE "EXPOSE/M,LISTEN/K,PORT/K/N,HOST/K,RUNMS/K/N,PUBLISH/K,SMALL/S,PLAIN/S,NOLEGACY/S,TEST/S,TLSCERT/K,TLSKEY/K,HANDSHAKEMS/K/N"
+enum { A_EXPOSE, A_LISTEN, A_PORT, A_HOST, A_RUNMS, A_PUBLISH, A_SMALL, A_PLAIN, A_NOLEGACY, A_TEST, A_TLSCERT, A_TLSKEY, A_HANDSHAKEMS, A_COUNT };
 
 /* A PEM file, whole and NUL-terminated, at most 16 KB; FreeVec it. */
 static char *pem(const char *path)
@@ -134,9 +145,11 @@ int main(void)
         if (crt) { FreeVec(crt); crt = NULL; }     /* copied into the endpoint's block */
         if (key) { FreeVec(key); key = NULL; }
     }
+    if (!err) err = check_expose((char **)args[A_EXPOSE], args[A_TEST] != 0);
     for (i = 0; ep && !err && i < sizeof tools / sizeof *tools; i++) {
         char **e;
         int exposed = 0;
+        if (test_tool(tools[i].name) && !args[A_TEST]) continue;
         for (e = (char **)args[A_EXPOSE]; e && *e; e++)
             if (!strcmp(*e, tools[i].name)) exposed = 1;
         {
@@ -195,11 +208,11 @@ static mcp_server server = { "aros-mcp", "0.1", "Read-only information about an 
 
 #ifdef MCP_TLS
 #include "../net/mcp_tls.h"
-#define TEMPLATE "EXPOSE/M,LISTEN/K,PORT/K/N,HOST/K,RUNMS/K/N,PUBLISH/K,SMALL/S,PLAIN/S,NOLEGACY/S,TLSCERT/K,TLSKEY/K,HANDSHAKEMS/K/N"
+#define TEMPLATE "EXPOSE/M,LISTEN/K,PORT/K/N,HOST/K,RUNMS/K/N,PUBLISH/K,SMALL/S,PLAIN/S,NOLEGACY/S,TEST/S,TLSCERT/K,TLSKEY/K,HANDSHAKEMS/K/N"
 #else
-#define TEMPLATE "EXPOSE/M,LISTEN/K,PORT/K/N,HOST/K,RUNMS/K/N,PUBLISH/K,SMALL/S,PLAIN/S,NOLEGACY/S"
+#define TEMPLATE "EXPOSE/M,LISTEN/K,PORT/K/N,HOST/K,RUNMS/K/N,PUBLISH/K,SMALL/S,PLAIN/S,NOLEGACY/S,TEST/S"
 #endif
-enum { A_EXPOSE, A_LISTEN, A_PORT, A_HOST, A_RUNMS, A_PUBLISH, A_SMALL, A_PLAIN, A_NOLEGACY, A_TLSCERT, A_TLSKEY, A_HANDSHAKEMS, A_COUNT };
+enum { A_EXPOSE, A_LISTEN, A_PORT, A_HOST, A_RUNMS, A_PUBLISH, A_SMALL, A_PLAIN, A_NOLEGACY, A_TEST, A_TLSCERT, A_TLSKEY, A_HANDSHAKEMS, A_COUNT };
 
 #ifdef MCP_TLS
 /* A PEM file, whole and NUL-terminated, at most 16 KB; FreeVec it. */
@@ -242,8 +255,10 @@ int main(void)
         err = "bad LISTEN address";
     if (port < 1 || port > 65535) err = "bad PORT";
     server.no_legacy = args[A_NOLEGACY] != 0;
+    if (!err) err = check_expose((char **)args[A_EXPOSE], args[A_TEST] != 0);
     for (i = 0; i < sizeof tools / sizeof *tools; i++) {
         char **e;
+        if (test_tool(tools[i].name) && !args[A_TEST]) continue;
         for (e = (char **)args[A_EXPOSE]; e && *e; e++)
             if (!strcmp(*e, tools[i].name)) tools[i].exposed = 1;
         if (!err) err = mcp_server_add_tool(&server, &tools[i]);
