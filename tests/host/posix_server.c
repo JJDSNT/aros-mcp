@@ -165,8 +165,8 @@ int main(int argc, char **argv)
     sess.name = "thread"; sess.ledger = &ledger; sess.block = 1536; sess.calls = pcalls; sess.ncalls = 2; sess.max_quarantine = 1; sess.max_failures = 5;
     sess.tools = ptools; sess.ntools = 2; sess.wake = pw;
     if (getenv("SMALL")) prof = mcp_profile_small;
-    if (getenv("NOLEGACY")) fx.no_legacy = 1;     /* modern only (ISSUE-0021) */
     else prof.workers = 3;
+    if (getenv("NOLEGACY")) fx.no_legacy = 1;     /* modern only (ISSUE-0021) */
 #ifdef MCP_TLS
     /* TLS_CERT, TLS_KEY: PEM files; TLS_HEAP: pool bytes per connection (to test its bound). */
     mcp_tls *tls = NULL;
