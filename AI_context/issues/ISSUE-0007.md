@@ -7,7 +7,7 @@ type: research
 owner: jaime
 milestone: M0
 created_at: 2026-11-30
-updated_at: 2026-11-30
+updated_at: 2026-12-06
 blockers: []
 depends_on: []
 ---
@@ -33,3 +33,8 @@ Pinned cMCP commit: license notices, modern-path correctness, m68k size of the e
 # Log
 
 - 2026-11-30: created.
+- 2026-12-06: part answered by ISSUE-0021 D0 ([evaluation](../research/2026-12-06-dual-era-d0.md)):
+  cMCP v0.12.0 `68ebf1d` pinned, MIT, m68k text sizes of its JSON, era, RPC, HTTP and schema
+  modules beside ours, and a recorded decision for the dual-era work: no cMCP source enters the
+  tree (allocated JSON tree, pthreads, fork, curl), rules and test method reused. Still open here:
+  the same JSONTestSuite and fuzz inputs on both JSON parsers.

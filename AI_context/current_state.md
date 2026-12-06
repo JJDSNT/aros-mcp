@@ -23,7 +23,10 @@ through it pass OpenSSL's checks; m68k refuses for want of entropy. T4: client T
 server's certificate and name (no unverified mode), the call's deadline and cancel cover the
 handshake, nothing is sent on a refusal; host (ASan, TSAN) and hosted AROS pass, mcptls.library
 expunges after use. T5: a TLS endpoint discovered and called as written on AROS, both sides
-through the library; the whole TLS matrix green from one build. Next: the dual-era work. The ARDA anomalies Claude
+through the library; the whole TLS matrix green from one build. **ISSUE-0021 (dual-era MCP,
+2025-11-25 and 2026-07-28)**: D0 evaluation done ([D0](research/2026-12-06-dual-era-d0.md)): one
+dispatcher with the era per request, a stateless legacy server, no cMCP source taken; stages D1 to
+D3 proposed, awaiting approval. The ARDA anomalies Claude
 Code reported stay recorded as unverified leads ([ARDA](research/2026-12-05-arda.md)), outside
 the MCP scope.
 
@@ -104,6 +107,7 @@ what was learned, apart from MCP: [principles](../docs/operation-lifecycle.md).
 | [0018](issues/ISSUE-0018.md) | ARDA as the first use case of mcp.library | none | done (2026-12-06; limitations recorded) | high |
 | [0019](issues/ISSUE-0019.md) | More transports: stdio and Exec message ports | none | backlog (after L6, no priority change) | medium |
 | [0020](issues/ISSUE-0020.md) | TLS follow-ups: m68k, blocking, provisioning, packaging | none | backlog (after dual-era) | medium |
+| [0021](issues/ISSUE-0021.md) | Dual-era MCP: 2025-11-25 and 2026-07-28, client and server | none | doing (D0 done) | critical |
 
 ## Pinned revisions
 
@@ -113,7 +117,8 @@ what was learned, apart from MCP: [principles](../docs/operation-lifecycle.md).
   Informational, not endorsed by the IETF; expires 2027-05-01)
 - AROS `upstream/master` read for the desk audit: `83004d5cc9f5b3703d531c26f421d45d7a35f9fb`
 - JSONTestSuite: `1ef36fa01286573e846ac449e8683f8833c5b26a`
-- cMCP HEAD seen, not audited: `4e32a11e3eadf988956cc8a14f9c37e101dc5efa`
+- cMCP v0.12.0 `68ebf1d070533189eab50be6e62b88a23322f5d4` read for ISSUE-0021 D0 (era modules, HTTP
+  era gate, client modes, conformance); not run. Spec repository pinned at `e1effa02221f`.
 
 ## Evidence
 
@@ -132,7 +137,8 @@ ADR 011), with no further MIDI-specific testing.
 2. ~~Generic DNS-SD publication and discovery through the library (0014)~~: done.
 3. ~~ARDA provider (0018)~~: done (limitations recorded).
 4. ~~TLS (0013)~~: done on hosted AROS (T1 to T5); follow-ups in ISSUE-0020.
-5. **Dual-era support** (maintainer, 2026-12-06): next; not yet scoped in an issue.
+5. **Dual-era support** (ISSUE-0021, maintainer, 2026-12-06): D0 done; D1 (server), D2 (client), D3
+   (AROS, Claude Code's native client) proposed.
 6. Later, not conditions of it: questions left by L6 for the ABI and optimisation, **not
    reopening ISSUE-0012**: split the monolithic library (client apart, sessions and directory on
    demand; principle 22), keep a call's network across runs (2 to 4 ms per call on m68k), async
