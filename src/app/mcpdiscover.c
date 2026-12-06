@@ -1,5 +1,38 @@
 /* mcpdiscover [SECONDS] - MCP servers announced on the link, by
- * _mcp._sub._agents._tcp. Discovery is not trust: nothing is contacted. */
+ * _mcp._sub._agents._tcp. Discovery is not trust: nothing is contacted.
+ * Built with MCP_VIA_LIB, the discovery is mcp.library's (ISSUE-0014): the same lines, given at
+ * the end of the time instead of as they come. */
+#ifdef MCP_VIA_LIB
+#include "../lib/mcplib_priv.h"
+#include <proto/exec.h>
+#include <stdio.h>
+#include <stdlib.h>
+struct Library *McpLibBase;
+int main(int argc, char **argv)
+{
+    struct TagItem t[] = { { MCPD_Max, 32 }, { TAG_DONE, 0 } };
+    struct McpFound m;
+    APTR f;
+    LONG rc, n, i;
+    if (!(McpLibBase = OpenLibrary("mcp.library", 0))) { printf("no mcp.library\n"); return 20; }
+    if (!(f = McpFindCreate(t))) { printf("no memory\n"); CloseLibrary(McpLibBase); return 20; }
+    rc = McpFindRun(f, (ULONG)(argc > 1 ? atol(argv[1]) : 5) * 1000);
+    if (rc == MCPR_NODNSSD) printf("no dnssd.library\n");
+    else if (rc != MCPR_OK) printf("browse ended: %ld\n", (long)rc);
+    n = McpFindCount(f);
+    for (i = 0; i < n && McpFindEntry(f, (ULONG)i, &m); i++) {
+        if (m.removed) { printf("REMOVE \"%s\" interface %lu\n", m.name, (unsigned long)m.iface); continue; }
+        printf("SERVER \"%s\" https://%s:%u%s", m.name, m.host, m.port, m.path);
+        if (m.version[0]) printf(" proto-ver %s", m.version);
+        if (m.has_ipv4) printf(" %u.%u.%u.%u", (unsigned)(m.ipv4 >> 24), (unsigned)(m.ipv4 >> 16 & 255),
+                               (unsigned)(m.ipv4 >> 8 & 255), (unsigned)(m.ipv4 & 255));
+        printf("\n");
+    }
+    McpFindDispose(f);
+    CloseLibrary(McpLibBase);
+    return rc == MCPR_OK ? 0 : 10;
+}
+#else
 #include <dnssd/dnssd.h>
 #include <dos/dos.h>
 #include <exec/ports.h>
@@ -167,3 +200,4 @@ int main(int argc, char **argv)
     if (DNSSDBase) CloseLibrary(DNSSDBase);
     return result;
 }
+#endif

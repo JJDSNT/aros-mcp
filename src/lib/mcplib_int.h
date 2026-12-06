@@ -18,7 +18,7 @@ struct McpBase {
     ULONG b_holds;                  /* internal references: endpoints not disposed */
     ULONG b_opens, b_closes, b_refused, b_endpoints;
     /* L5: who holds what, by task identity (GetETaskID), under Forbid() */
-    struct MinList b_eps, b_calls;
+    struct MinList b_eps, b_calls, b_finds;
     struct { ULONG id, count; } b_openers[MAX_OPENERS];
     ULONG b_untracked;              /* opens the table had no room for: never recovered */
     ULONG b_recovered;              /* opens of dead tasks taken off */
@@ -58,6 +58,16 @@ LONG prov_close(mcp_session *s, const uint64_t *gen);
 LONG prov_over(mcp_session *s, const uint64_t *gen);
 LONG prov_wanted(mcp_pcall *c, const uint64_t *serial);
 void prov_signal(mcp_session *s, const uint64_t *gen);
+typedef struct mcp_find mcp_find;
+mcp_find *find_create(struct McpBase *b, struct TagItem *tags);
+LONG find_run(mcp_find *f, ULONG ms);
+LONG find_cancel(mcp_find *f, const uint64_t *turn);
+LONG find_turn(mcp_find *f, uint64_t *out);
+LONG find_count(mcp_find *f);
+LONG find_entry(mcp_find *f, ULONG i, struct McpFound *out);
+LONG find_dispose(mcp_find *f);
+void find_task_gone(mcp_find *f, ULONG id);
+void find_free(mcp_find *f);
 typedef struct mcp_ccall mcp_ccall;
 mcp_ccall *call_create(struct McpBase *b, struct TagItem *tags);
 void call_task_gone(mcp_ccall *c, ULONG id);

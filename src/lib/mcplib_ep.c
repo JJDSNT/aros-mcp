@@ -15,6 +15,7 @@
  *   The process leaves under Forbid(), so the library's code stays until it is gone. */
 #include "mcplib_int.h"
 #include "../core/mcp_host.h"
+#include "../app/mcp_publish.h"
 #include <stddef.h>
 #include <exec/memory.h>
 #include <dos/dostags.h>
@@ -74,6 +75,7 @@ struct mcp_ep {
     mcp_host host;
     int hosted, pending_account, max_quarantine, max_failures;
     struct SignalSemaphore opensem;  /* one opening at a time per endpoint */
+    mcp_publish pub;                /* ISSUE-0014; publishing when pub.name is set */
 };
 
 /* Text without the C library: s, then a decimal port. */
@@ -217,6 +219,8 @@ mcp_ep *ep_create(struct McpBase *b, struct TagItem *tags)
     e->cfg.write_ms = (long)GetTagData(MCPA_WriteMs, 10000, tags);
     e->cfg.rate = (int)GetTagData(MCPA_Rate, 50, tags);
     e->cfg.burst = (int)GetTagData(MCPA_Burst, 100, tags);
+    e->pub.name = (const char *)GetTagData(MCPA_Publish, 0, tags);
+    e->pub.port = (int)port;
     e->state = MCPS_CREATED;
 
     e->creator = GetETaskID(FindTask(NULL));
@@ -283,19 +287,26 @@ static int any_pinned(mcp_ep *e)
 static long ep_tick(void *v)
 {
     mcp_ep *e = v;
+    long wait = -1;
     int i;
+    if (e->pub.msgport) wait = mcp_publish_tick(&e->pub);
     if (e->orphaned) plat_stop(&e->net);
     for (i = 0; i < e->nsess; i++)
         if (e->sess[i].dead) {
             e->sess[i].dead = 0;
             mcp_prov_gone(&e->sess[i].s, 0);        /* gone, not proven ended */
         }
-    return -1;
+    return wait;
 }
 
 static void ready(void *v)
 {
     mcp_ep *e = v;
+    if (e->pub.name) {              /* published once the port listens, from this process */
+        e->pub.session = e->pub.op = e->pub.msgport = NULL;
+        mcp_publish_start(&e->pub, &e->net);
+        plat_set_tick(&e->net, mcp_publish_mask(&e->pub), ep_tick, e);
+    }
     e->state = MCPS_RUNNING;
     tell(e);
 }
@@ -310,6 +321,7 @@ static void ep_entry(void)
         rc = mcp_loop_run(e->loop, &e->net, ready, e);
         /* Sessions outlive the loop: a provider that closes later must not signal this
          * process, which is about to go, nor workers that are gone. */
+        if (e->pub.name) mcp_publish_stop(&e->pub);    /* withdrawn before the process goes */
         if (e->hosted) {
             mcp_pool *p = &e->loop->pool;
             p->ops.lock(p->ops.ctx);
@@ -424,6 +436,9 @@ IPTR ep_query(mcp_ep *e, ULONG what)
     case MCPE_BLOCK: return e->blocksize;
     case MCPE_RESULT: return (IPTR)(LONG)e->result;
     case MCPE_SESSIONS: return (IPTR)e->nsess;
+    case MCPE_PUBLISHED: return (IPTR)e->pub.registered;
+    case MCPE_PUBLISH_LOST: return (IPTR)e->pub.lost;
+    case MCPE_REGISTRATIONS: return (IPTR)e->pub.registrations;
     }
     return (IPTR)-1;
 }

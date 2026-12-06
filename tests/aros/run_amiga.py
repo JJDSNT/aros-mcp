@@ -7,7 +7,10 @@ AMIGA_A2065 (SANA-II driver file), AMIGA_CPU (68030), AMIGA_FAST_MB (8),
 AMIGA_MB_MB (motherboard RAM, 8), AMIGA_SPEED (max or real)."""
 import os, sys, shutil, subprocess, time, signal
 
-if os.environ.get("AROS_NS") != "1":
+# AROS_HOST_TAP=1: no private namespace; the persistent tap of tools/host-tap.sh in the host's own
+# namespace, where Avahi and agents see it. Amiberry finds it in the host's /sys.
+HOSTTAP = os.environ.get("AROS_HOST_TAP") == "1"
+if not HOSTTAP and os.environ.get("AROS_NS") != "1":
     os.environ["AROS_NS"] = "1"
     os.execvp("unshare", ["unshare", "-Urnm", sys.executable] + sys.argv)
 argv, host = sys.argv[1:], []
@@ -28,16 +31,20 @@ work, script, bins = argv
 if host and not nogate:
     host = [sys.executable, os.path.join(os.path.dirname(os.path.abspath(__file__)), "gate.py"), gate, "--"] + host
 E = os.environ.get
-for c in (["ip", "tuntap", "add", "dev", "aros0", "mode", "tap"], ["ip", "addr", "add", "192.168.166.1/24", "dev", "aros0"],
-          ["ip", "link", "set", "aros0", "up"], ["ip", "link", "set", "lo", "up"],
-          ["ip", "route", "add", "224.0.0.0/4", "dev", "aros0"]):
-    subprocess.run(c, check=True)
+if HOSTTAP:
+    if subprocess.run(["ip", "link", "show", "aros0"], capture_output=True).returncode:
+        sys.exit("AROS_HOST_TAP=1 but no aros0: run tools/host-tap.sh up")
+else:
+  for c in (["ip", "tuntap", "add", "dev", "aros0", "mode", "tap"], ["ip", "addr", "add", "192.168.166.1/24", "dev", "aros0"],
+            ["ip", "link", "set", "aros0", "up"], ["ip", "link", "set", "lo", "up"],
+            ["ip", "route", "add", "224.0.0.0/4", "dev", "aros0"]):
+      subprocess.run(c, check=True)
 # Amiberry uses its TAP backend, as on the aros-matter bench, only when it finds
 # /sys/class/net/aros0/tun_flags; otherwise it falls back to pcap, which gives the tap no
 # carrier and injects AROS's frames where the host's stack never sees them (the host then
 # cannot reach AROS at all). In this namespace /sys is the host's: mount our own.
 # Procedure and history: docs/test-benches.md.
-subprocess.run(["mount", "-t", "sysfs", "sysfs", "/sys"], check=True)
+if not HOSTTAP: subprocess.run(["mount", "-t", "sysfs", "sysfs", "/sys"], check=True)
 shutil.rmtree(work, ignore_errors=True)
 os.makedirs(work)
 sysd = os.path.abspath(work) + "/AROS"

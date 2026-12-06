@@ -101,3 +101,10 @@ URL found is recorded as such.
 - 2026-12-05: generic publication and discovery through mcp.library recorded as a step after L6 of ISSUE-0012; ISSUE-0018 is its first concrete use.
 - 2026-12-05: acceptance test set by the maintainer: discovery from the Linux host with no prior knowledge of address, name or port, URL resolution and an MCP transaction, on emulated m68k; Claude Code optional, not a blocker.
 - 2026-12-05: the Claude Code scenario is about the agent using discovery itself: no URL given, only a natural-language instruction; Linux commands allowed; emulated AROS as server; for later if unavailable, never a blocker.
+- 2026-12-05: publication (endpoint option) and discovery (`Find*`) through mcp.library, one source
+  with the linked programs; **acceptance passed on emulated m68k** (the host found, resolved and used
+  the endpoint knowing nothing of it); the library works without dnssd.library. Claude Code found the
+  endpoint by itself but could not use it: the endpoint refuses its own address as `Host`, and the
+  bench's allow list missed the RTK forms. Evaluated against #2447 (closed): defects of the version-1
+  find to fix (case, cancel on removal, bounded resolves, addresses, recovery after LOST); move onto
+  `DNSSD_FindA()` only if it is accepted upstream. [Evidence](../research/2026-12-05-dnssd-library.md).

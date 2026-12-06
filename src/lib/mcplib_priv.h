@@ -70,6 +70,11 @@
 #define MCPA_AccountQuarantine (MCPA_Base + 32) /* no new session of an account above it */
 #define MCPA_LedgerTotal   (MCPA_Base + 33)  /* bytes of blocks for the endpoint; default all */
 #define MCPA_LedgerQuarantine (MCPA_Base + 34)
+/* DNS-SD (ISSUE-0014): the instance name to publish the endpoint under, UTF-8, 1 to 63 bytes, in
+ * _agents._tcp with subtype _mcp, TXT as the draft asks and nothing more. Off unless given. Done by
+ * the endpoint's process through dnssd.library once the port listens, withdrawn when it stops;
+ * retried while dnssd.library or mdnsd is not there. Plain HTTP: a bench feature (ISSUE-0013). */
+#define MCPA_Publish       (MCPA_Base + 35)
 
 /* EpAddTool tags; the function runs in one of the endpoint's workers, never in the
  * caller's task, and its code must stay loaded until EpStop has returned. */
@@ -127,6 +132,7 @@
 #define MCPR_BUSY      9            /* another task runs this call */
 #define MCPR_NONET     10           /* no bsdsocket.library, signals or timer in this task */
 #define MCPR_REJECTED  11           /* the tool's definition breaks the header rules */
+#define MCPR_NODNSSD   12           /* no dnssd.library, or no session or browse with it */
 /* What is known of the effect on the server */
 #define MCPF_NONE      0            /* nothing was sent */
 #define MCPF_UNKNOWN   1
@@ -139,6 +145,22 @@
 #define MCPQC_ELAPSED  5            /* ms of the last run */
 #define MCPQC_RUNNING  6
 
+/* FindCreate tags (ISSUE-0014): discovery of endpoints announced by DNS-SD. */
+#define MCPD_Max           (MCPA_Base + 100) /* entries kept; default 16 */
+
+/* One endpoint found: as announced, printable ASCII only. Not trusted: nothing is contacted. */
+struct McpFound {
+    char name[64];                  /* the instance */
+    char host[256];                 /* SRV target, e.g. "arosbox.local" */
+    char path[128];                 /* TXT path */
+    char version[24];               /* TXT proto-ver */
+    UWORD port;
+    UWORD has_ipv4;
+    ULONG ipv4;                     /* host order, when resolved */
+    ULONG iface;
+    LONG removed;                   /* withdrawn during the run */
+};
+
 /* EpQuery(ep, what) */
 #define MCPE_STATE     1            /* MCPS_ below */
 #define MCPE_ACCEPTED  2
@@ -150,6 +172,9 @@
 #define MCPE_BLOCK     8            /* bytes of the endpoint's block */
 #define MCPE_RESULT    9            /* the loop's result once stopped: 0, -1, -2 */
 #define MCPE_SESSIONS  10           /* slots */
+#define MCPE_PUBLISHED 11           /* 1: the registration is confirmed now */
+#define MCPE_PUBLISH_LOST 12        /* registrations ended and retried */
+#define MCPE_REGISTRATIONS 13       /* registrations confirmed, in all */
 
 #define MCPS_CREATED  0
 #define MCPS_RUNNING  2
@@ -231,6 +256,23 @@ extern struct Library *McpLibBase;
              struct Library *, McpLibBase, 45, Mcp)
 #define McpCallDispose(c) \
     AROS_LC1(LONG, CallDispose, AROS_LCA(APTR, (c), A0), struct Library *, McpLibBase, 46, Mcp)
+
+/* Discovery (ISSUE-0014). Run in the owner's task; Turn and Cancel from any task. */
+#define McpFindCreate(tags) \
+    AROS_LC1(APTR, FindCreate, AROS_LCA(struct TagItem *, (tags), A0), struct Library *, McpLibBase, 47, Mcp)
+#define McpFindRun(f, ms) \
+    AROS_LC2(LONG, FindRun, AROS_LCA(APTR, (f), A0), AROS_LCA(ULONG, (ms), D0), struct Library *, McpLibBase, 48, Mcp)
+#define McpFindCancel(f, turn) \
+    AROS_LC2(LONG, FindCancel, AROS_LCA(APTR, (f), A0), AROS_LCA(const uint64_t *, (turn), A1), struct Library *, McpLibBase, 49, Mcp)
+#define McpFindTurn(f, out) \
+    AROS_LC2(LONG, FindTurn, AROS_LCA(APTR, (f), A0), AROS_LCA(uint64_t *, (out), A1), struct Library *, McpLibBase, 50, Mcp)
+#define McpFindCount(f) \
+    AROS_LC1(LONG, FindCount, AROS_LCA(APTR, (f), A0), struct Library *, McpLibBase, 51, Mcp)
+#define McpFindEntry(f, i, out) \
+    AROS_LC3(LONG, FindEntry, AROS_LCA(APTR, (f), A0), AROS_LCA(ULONG, (i), D0), AROS_LCA(struct McpFound *, (out), A1), \
+             struct Library *, McpLibBase, 52, Mcp)
+#define McpFindDispose(f) \
+    AROS_LC1(LONG, FindDispose, AROS_LCA(APTR, (f), A0), struct Library *, McpLibBase, 53, Mcp)
 
 #define mcp_json_parse(t, n, nodes, cap, d) AROS_LC5(LONG, JParse, AROS_LCA(const char *, (t), A0), \
     AROS_LCA(ULONG, (n), D0), AROS_LCA(mcp_node *, (nodes), A1), AROS_LCA(LONG, (cap), D1), \

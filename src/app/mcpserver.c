@@ -87,7 +87,6 @@ int main(void)
          ip[0] > 255 || ip[1] > 255 || ip[2] > 255 || ip[3] > 255))
         err = "bad LISTEN address";
     if (port < 1 || port > 65535) err = "bad PORT";
-    if (args[A_PUBLISH] && !err) err = "PUBLISH is not yet offered through mcp.library";
     before = AvailMem(MEMF_ANY);
     if (!err && !(McpLibBase = OpenLibrary("mcp.library", 0))) err = "no mcp.library";
     if (!err) {
@@ -102,6 +101,7 @@ int main(void)
             { MCPA_Instructions, (IPTR)"Read-only information about an AROS system." },
             { MCPA_MaxTools, 4 },
             { MCPA_SchemaNodes, 64 },
+            { args[A_PUBLISH] ? MCPA_Publish : TAG_IGNORE, args[A_PUBLISH] },
             { MCPA_Error, (IPTR)&err },
             { TAG_DONE, 0 }
         };
@@ -135,6 +135,8 @@ int main(void)
                (unsigned long)McpEpQuery(ep, MCPE_CANCELLED), (unsigned long)McpEpQuery(ep, MCPE_TIMEOUT),
                (unsigned long)McpEpQuery(ep, MCPE_REFUSED));
         printf("endpoint block %lu bytes\n", (unsigned long)McpEpQuery(ep, MCPE_BLOCK));
+        if (args[A_PUBLISH]) printf("dnssd: registrations %lu, lost %lu\n", (unsigned long)McpEpQuery(ep, MCPE_REGISTRATIONS),
+                                    (unsigned long)McpEpQuery(ep, MCPE_PUBLISH_LOST));
     } else if (!err && !ep) err = "cannot create the endpoint";
     if (ep && !McpEpDispose(ep)) printf("mcpserver: endpoint not disposed\n");
     if (McpLibBase) CloseLibrary(McpLibBase);

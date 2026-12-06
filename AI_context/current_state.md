@@ -104,7 +104,10 @@ ADR 011), with no further MIDI-specific testing.
 2. Generic DNS-SD publication and discovery through the library (0014).
 3. ARDA provider (0018), diagnostics first (P0, P1; P1b on the bench).
 4. TLS (0013).
-5. Later, not conditions of it: TLS (0013), registration (0016), DNS-SD gaps (0014), MRTR (0011),
+5. Later, not conditions of it: questions left by L6 for the ABI and optimisation, **not
+   reopening ISSUE-0012**: split the monolithic library (client apart, sessions and directory on
+   demand; principle 22), keep a call's network across runs (2 to 4 ms per call on m68k), async
+   calls ([L6](research/2026-12-05-l6-cost.md)); TLS (0013), registration (0016), DNS-SD gaps (0014), MRTR (0011),
    real hardware (0008).
 
 AROS-wide findings live in aros-matter (ISSUE-0010 application.library, 0011

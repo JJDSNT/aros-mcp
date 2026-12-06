@@ -81,6 +81,7 @@ void lib_task_gone(struct McpBase *b, ULONG id)
         }
     lib_orphan_by(b, id);
     for (n = b->b_calls.mlh_Head; n->mln_Succ; n = n->mln_Succ) call_task_gone((mcp_ccall *)n, id);
+    for (n = b->b_finds.mlh_Head; n->mln_Succ; n = n->mln_Succ) find_task_gone((mcp_find *)n, id);
 }
 
 /* Under Forbid(). Openers and creators the hook did not tell of; then frees what can be freed.
@@ -124,4 +125,8 @@ void lib_free_calls(struct McpBase *b)
         call_free((mcp_ccall *)n);
     }
     b->b_ncalls = 0;
+    for (n = b->b_finds.mlh_Head; (next = n->mln_Succ) != NULL; n = next) {
+        Remove((struct Node *)n);
+        find_free((mcp_find *)n);
+    }
 }

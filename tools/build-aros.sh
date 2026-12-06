@@ -35,10 +35,10 @@ $cc -o "$out/sendmidi" tests/poc/providers/sendmidi.c
 # Through mcp.library (ISSUE-0012): the library has the core and the loop and no C library;
 # lib/ holds the programs that use it, under the same names, for the same scripts.
 lib=$out/lib; mkdir -p "$lib"
-$mod0 -o "$lib/mcp.library" src/lib/mcplib.c src/lib/mcplib_ep.c src/lib/mcplib_call.c src/lib/mcplib_life.c src/lib/mcplib_crt.c \
+$mod0 -o "$lib/mcp.library" src/lib/mcplib.c src/lib/mcplib_ep.c src/lib/mcplib_call.c src/lib/mcplib_find.c src/lib/mcplib_life.c src/lib/mcplib_crt.c \
     src/net/mcp_loop.c src/net/mcp_call.c src/core/mcp_client.c \
     src/net/plat_aros.c src/core/mcp_json.c src/core/mcp_schema.c src/core/mcp_server.c src/core/mcp_http.c src/core/mcp_pool.c \
-    src/core/mcp_prov.c src/core/mcp_host.c -lgcc
+    src/core/mcp_prov.c src/core/mcp_host.c -DMCP_PUBLISH_IN_LIBRARY src/app/mcp_publish.c -lgcc
 $cc -DMCP_VIA_LIB -o "$lib/mcpserver" src/app/mcpserver.c
 $cc -o "$lib/eptest" tests/aros/eptest.c src/net/mcp_call.c src/net/plat_aros.c $core
 $cc -o "$lib/sesstest" tests/aros/sesstest.c src/net/mcp_call.c src/net/plat_aros.c $core
@@ -52,5 +52,6 @@ $cc -DMCP_VIA_LIB -o "$lib/provhost" $pv/provhost.c $pv/camdprov.c $pv/rexxprov.
 $mod -DMCP_VIA_LIB -o "$lib/camdprov" $pv/camdprov.c -lgcc
 $mod -DMCP_VIA_LIB -o "$lib/rexxprov" $pv/rexxprov.c -lgcc
 cp "$out/rexxhost" "$out/sendmidi" "$lib/"
+$cc -DMCP_VIA_LIB -o "$lib/mcpdiscover" src/app/mcpdiscover.c
 rm -rf "$obj"
 ls -l "$out" "$lib"
