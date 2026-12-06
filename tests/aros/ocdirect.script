@@ -1,0 +1,20 @@
+; OpenCode pilot O4: the engine's own MCP client against the native AROS endpoint, no bridge.
+; mcpserver (through mcp.library, dual-era) listens on the tap address 192.168.166.2:8765; the host
+; side (tests/opencode/run_direct_host.sh) adds it to the engine at runtime and drives it.
+Copy C:mcp.library LIBS:
+Execute SYS:System/Network/AROSTCP/S/startnet
+Wait 12
+Run >SYS:out/native.log C:mcpserver EXPOSE list_volumes test_sleep LISTEN 0.0.0.0 PORT 8765 HOST 192.168.166.2 RUNMS 900000
+Wait 4
+Echo >SYS:out/aros-done x
+Lab wait
+If EXISTS SYS:out/host-done
+  Skip done
+EndIf
+Wait 1
+Skip wait BACK
+Lab done
+Status >ENV:pid COMMAND=C:mcpserver
+Break $pid C
+Wait 4
+Echo >SYS:out/all-done x

@@ -1,0 +1,27 @@
+; OpenCode pilot O3: the bridge on hosted AROS. The native endpoint (mcpserver through mcp.library,
+; loopback only) offers list_volumes and test_sleep; mcpattach (Zune window) attaches both to the
+; OpenCode engine running on the host at 192.168.166.1:4096, through the engine's client-MCP
+; WebSocket; nothing dials into AROS. The host side (tests/opencode/run_aros_host.sh) starts the
+; engine, drives it with a local fake model and checks everything from SYS:out/attach.log; it sends
+; the window's commands through SYS:out/attach.cmd. The password is a throwaway lab value.
+Copy C:mcp.library LIBS:
+Execute SYS:System/Network/AROSTCP/S/startnet
+Wait 12
+Run >SYS:out/native.log C:mcpserver EXPOSE list_volumes test_sleep RUNMS 900000
+Wait 4
+SetEnv OPENCODE_PASSWORD pilot-aros-lab
+Run >SYS:out/attach.out C:mcpattach ENGINE 192.168.166.1 PORT 4096 TOOLS list_volumes,test_sleep NAME arosbox LOG SYS:out/attach.log CMD SYS:out/attach.cmd
+Echo >SYS:out/aros-done x
+Lab wait
+If EXISTS SYS:out/host-done
+  Skip done
+EndIf
+Wait 1
+Skip wait BACK
+Lab done
+Echo >SYS:out/attach.cmd quit
+Wait 8
+Status >ENV:pid COMMAND=C:mcpserver
+Break $pid C
+Wait 4
+Echo >SYS:out/all-done x

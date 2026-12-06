@@ -1,0 +1,36 @@
+#!/bin/sh
+# OpenCode pilot O4, host side of tests/aros/ocdirect.script (run by tests/aros/run_hosted.py with
+# AROS_HOST_TAP=1 once AROS wrote aros-done). Starts the pinned engine on
+# 127.0.0.1:4096 (it dials into AROS), isolated as run_pilot.sh, and runs direct_check.py.
+#   env: OPENCODE (the v2.4.5 binary), AROS_OUT (from run_hosted.py), PY (default build/oc-venv/bin/python)
+set -eu
+BIN=$OPENCODE
+PY=${PY:-build/oc-venv/bin/python}
+HERE=$(cd "$(dirname "$0")" && pwd)
+W=$(mktemp -d "${TMPDIR:-/tmp}/oca-aros.XXXXXX")
+mkdir -p "$W/home/config" "$W/home/data" "$W/home/cache" "$W/home/state" "$W/work"
+cat > "$W/work/opencode.json" <<'J'
+{
+  "provider": {
+    "fake": {
+      "npm": "@ai-sdk/openai-compatible",
+      "name": "Fake",
+      "options": { "baseURL": "http://127.0.0.1:18100/v1", "apiKey": "x" },
+      "models": { "m": { "name": "m", "tool_call": true } }
+    }
+  },
+  "model": "fake/m"
+}
+J
+PW=pilot-aros-lab
+(cd "$W/work" && HOME=$W/home XDG_CONFIG_HOME=$W/home/config XDG_DATA_HOME=$W/home/data \
+  XDG_CACHE_HOME=$W/home/cache XDG_STATE_HOME=$W/home/state OPENCODE_SERVER_PASSWORD=$PW \
+  exec "$BIN" serve --hostname 127.0.0.1 --port 4096 --print-logs --log-level info) > "$AROS_OUT/serve.log" 2>&1 &
+PID=$!
+trap 'kill $PID 2>/dev/null; wait $PID 2>/dev/null || true; rm -rf "$W"; touch "$AROS_OUT/host-done"' EXIT
+i=0
+until curl -s -o /dev/null -u "opencode:$PW" http://127.0.0.1:4096/api/info; do
+  i=$((i + 1)); [ $i -lt 60 ] || { echo "engine did not start"; exit 2; }
+  sleep 0.5
+done
+"$PY" "$HERE/direct_check.py" http://127.0.0.1:4096 "$PW" "$W/work" http://192.168.166.2:8765/mcp "$AROS_OUT"
