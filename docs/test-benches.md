@@ -113,3 +113,17 @@ from a worktree of `upstream/master` with submodules checked out (`git submodule
 (aros-matter followup H1: `proto/security.h`, `catalog_version.h` seen here on 2026-12-05);
 resuming the build gets past it. Tell it from an empty submodule first: that one fails again
 with `-j1`.
+
+## TLS benches (ISSUE-0013)
+
+- Keys: `SAN=... sh tests/tls/mkkeys.sh DIR` (default names `arosbox.local` and 192.168.166.2).
+- Host: `make test-tls` builds mbedTLS from the master build's sources (`tools/build-mbedtls.sh`)
+  and checks the endpoint against OpenSSL (`tests/host/tls_check.py`).
+- AROS: `tools/build-tls.sh OUT CC AR SDK` gives `mcpserver` with TLS and `mcpserver-measure`
+  (fixed entropy, **measurement only**, for the m68k image that has no entropy.resource).
+- TLS ports cannot pass the plaintext gate: the TLS checks run with `--no-gate` and fail on
+  silence themselves (their first step needs an answer).
+- `run_hosted.py` with `AROS_HOST_TAP=1` runs hosted AROS on the persistent tap of
+  `tools/host-tap.sh`, so that the host's Avahi sees it (the TLS acceptance).
+- A plaintext endpoint is announced only with `PLAIN`; every bench script that publishes plaintext
+  says so.

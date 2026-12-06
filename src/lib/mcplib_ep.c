@@ -223,6 +223,8 @@ mcp_ep *ep_create(struct McpBase *b, struct TagItem *tags)
     e->pub.port = (int)port;
     e->pub.hosts = &e->hosts[e->hosts[2] ? 3 : 2];  /* from the first free slot: the list ends at a NULL */
     e->pub.slots = 5;
+    e->pub.plain = (int)GetTagData(MCPA_PublishPlain, FALSE, tags);
+    e->pub.tls = 0;                                 /* the library has no TLS yet (ISSUE-0013) */
     e->state = MCPS_CREATED;
 
     e->creator = GetETaskID(FindTask(NULL));
@@ -440,6 +442,7 @@ IPTR ep_query(mcp_ep *e, ULONG what)
     case MCPE_RESULT: return (IPTR)(LONG)e->result;
     case MCPE_SESSIONS: return (IPTR)e->nsess;
     case MCPE_PUBLISHED: return (IPTR)e->pub.registered;
+    case MCPE_PLAIN_REFUSED: return (IPTR)e->pub.plain_refused;
     case MCPE_PUBLISH_LOST: return (IPTR)e->pub.lost;
     case MCPE_REGISTRATIONS: return (IPTR)e->pub.registrations;
     case MCPE_HOST_REFUSED: return (IPTR)e->pub.refused;

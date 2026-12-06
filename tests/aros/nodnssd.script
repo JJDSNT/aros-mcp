@@ -6,7 +6,7 @@ Avail >NIL: FLUSH
 Execute SYS:System/Network/AROSTCP/S/startnet
 Wait 8
 C:sesstest >SYS:out/sess.log
-Run >SYS:out/srv.log C:mcpserver EXPOSE list_volumes PUBLISH "No DNSSD"
+Run >SYS:out/srv.log C:mcpserver EXPOSE list_volumes PUBLISH "No DNSSD" PLAIN
 Wait 3
 C:mcpcall >SYS:out/call.log 127.0.0.1 8765 /mcp tools/call list_volumes
 C:mcpdiscover >SYS:out/discover.log 3

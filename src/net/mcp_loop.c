@@ -1,7 +1,25 @@
 #include "mcp_loop.h"
 #include <string.h>
 
-enum { C_FREE, C_READ, C_RUN, C_WRITE, C_LINGER };
+enum { C_FREE, C_READ, C_RUN, C_WRITE, C_LINGER, C_HANDSHAKE };
+
+/* The connection's bytes, through the transport when there is one. */
+static long c_recv(mcp_loop *l, mcp_conn *c, char *b, size_t n)
+{
+    const mcp_transport *t = l->cfg.tls;
+    return t ? t->recv(t->ctx, c->slot, b, n) : plat_recv(l->p, c->fd, b, n);
+}
+static long c_send(mcp_loop *l, mcp_conn *c, const char *b, size_t n)
+{
+    const mcp_transport *t = l->cfg.tls;
+    return t ? t->send(t->ctx, c->slot, b, n) : plat_send(l->p, c->fd, b, n);
+}
+static void c_shutdown(mcp_loop *l, mcp_conn *c)
+{
+    const mcp_transport *t = l->cfg.tls;
+    if (t) t->shutdown(t->ctx, c->slot);
+    plat_shutdown_send(l->p, c->fd);
+}
 
 const mcp_profile mcp_profile_default = { 8, 2, 0, 4096, 16384, 16384, 512, 32768 };
 /* About 24 KB in all. Enough for small tools; larger requests are refused, see above. */
@@ -76,6 +94,7 @@ static void drop(mcp_loop *l, mcp_conn *c)
         if (mcp_req_cancel(c->req, MCP_O_CANCELLED) && c->state == C_RUN) l->n_cancelled++;
         mcp_req_release(c->req);
     }
+    if (l->cfg.tls) l->cfg.tls->close(l->cfg.tls->ctx, c->slot);
     plat_close(l->p, c->fd);
     c->req = NULL;
     c->state = C_FREE;
@@ -117,9 +136,9 @@ static void failed(mcp_loop *l, mcp_conn *c, int status, const char *msg)
     id = ((mcp_job *)c->req->data)->id;
     p->ops.unlock(p->ops.ctx);
     if (id.p) mcp_server_failure(id, msg, mcp_req_effect(c->req), b, sizeof b, &n);
-    plat_send(l->p, c->fd, h, mcp_http_head(h, status, n));
-    if (n) plat_send(l->p, c->fd, b, n);
-    plat_shutdown_send(l->p, c->fd);
+    c_send(l, c, h, mcp_http_head(h, status, n));
+    if (n) c_send(l, c, b, n);
+    c_shutdown(l, c);
     mcp_req_release(c->req);
     c->req = NULL;
     c->state = C_LINGER;
@@ -133,7 +152,7 @@ static void reading(mcp_loop *l, mcp_conn *c)
     long k, e;
 
     if (!j->head_len) {
-        k = plat_recv(l->p, c->fd, j->in + j->in_len, l->prof.head - j->in_len);
+        k = c_recv(l, c, j->in + j->in_len, l->prof.head - j->in_len);
         if (k == PLAT_AGAIN) return;
         if (k <= 0) { drop(l, c); return; }
         j->in_len += (size_t)k;
@@ -147,14 +166,14 @@ static void reading(mcp_loop *l, mcp_conn *c)
         j->status = mcp_http_parse(&l->cfg.http, j->in, j->head_len, &j->q);
         if (j->status) { respond(l, c, j->status, 0); return; }
         if (j->q.expect_continue &&
-            plat_send(l->p, c->fd, "HTTP/1.1 100 Continue\r\n\r\n", 25) != 25) { drop(l, c); return; }
+            c_send(l, c, "HTTP/1.1 100 Continue\r\n\r\n", 25) != 25) { drop(l, c); return; }
         if (j->in_len > j->head_len + j->q.content_length) {
             respond(l, c, 400, 0);      /* pipelining is not offered */
             return;
         }
     } else {
         want = j->head_len + j->q.content_length - j->in_len;
-        k = plat_recv(l->p, c->fd, j->in + j->in_len, want);
+        k = c_recv(l, c, j->in + j->in_len, want);
         if (k == PLAT_AGAIN) return;
         if (k <= 0) { drop(l, c); return; }
         j->in_len += (size_t)k;
@@ -172,7 +191,7 @@ static void writing(mcp_loop *l, mcp_conn *c)
     while (j->sent < j->rhead_len + j->out_len) {
         const char *p = j->sent < j->rhead_len ? j->head + j->sent : j->out + (j->sent - j->rhead_len);
         size_t n = j->sent < j->rhead_len ? j->rhead_len - j->sent : j->rhead_len + j->out_len - j->sent;
-        long k = plat_send(l->p, c->fd, p, n);
+        long k = c_send(l, c, p, n);
         if (k == PLAT_AGAIN) return;
         if (k <= 0) { drop(l, c); return; }
         j->sent += (size_t)k;
@@ -181,7 +200,7 @@ static void writing(mcp_loop *l, mcp_conn *c)
     mcp_req_cancel(c->req, MCP_O_DONE);
     mcp_req_release(c->req);
     c->req = NULL;
-    plat_shutdown_send(l->p, c->fd);
+    c_shutdown(l, c);
     c->state = C_LINGER;
     c->deadline = plat_ms(l->p) + 1000;
 }
@@ -189,8 +208,18 @@ static void writing(mcp_loop *l, mcp_conn *c)
 static void discard(mcp_loop *l, mcp_conn *c)
 {
     char junk[512];
-    long k = plat_recv(l->p, c->fd, junk, sizeof junk);
+    long k = c_recv(l, c, junk, sizeof junk);
     if (k == 0 || k == PLAT_ERROR) drop(l, c);
+}
+
+static void handshaking(mcp_loop *l, mcp_conn *c)
+{
+    int h = l->cfg.tls->handshake(l->cfg.tls->ctx, c->slot);
+    if (h == MCP_T_AGAIN) return;
+    if (h == MCP_T_FAIL) { l->n_handshake_failed++; drop(l, c); return; }
+    l->n_handshakes++;
+    c->state = C_READ;                  /* the read time begins now */
+    c->deadline = plat_ms(l->p) + (uint32_t)l->cfg.read_ms;
 }
 
 static void accept_one(mcp_loop *l, int ls)
@@ -208,15 +237,21 @@ static void accept_one(mcp_loop *l, int ls)
         j->id.n = 0;
         j->in_len = j->head_len = j->out_len = j->rhead_len = j->sent = 0;
         c->fd = fd;
-        c->state = C_READ;
-        c->deadline = plat_ms(l->p) + (uint32_t)l->cfg.read_ms;
+        c->slot = i;
+        if (l->cfg.tls && l->cfg.tls->open(l->cfg.tls->ctx, i, l->p, fd) != 0) {
+            mcp_req_release(c->req);
+            c->req = NULL;
+            break;                      /* no room for its state: refused as when full */
+        }
+        c->state = l->cfg.tls ? C_HANDSHAKE : C_READ;
+        c->deadline = plat_ms(l->p) + (uint32_t)(l->cfg.tls && l->cfg.handshake_ms > 0 ? l->cfg.handshake_ms : l->cfg.read_ms);
         l->n_accepted++;
         return;
     }
     {
         char h[MCP_HTTP_HEAD_MAX];
         l->n_refused++;
-        plat_send(l->p, fd, h, mcp_http_head(h, 503, 0));     /* best effort */
+        if (!l->cfg.tls) plat_send(l->p, fd, h, mcp_http_head(h, 503, 0));     /* best effort; not in clear on a TLS port */
         plat_close(l->p, fd);
     }
 }
@@ -313,8 +348,12 @@ int mcp_loop_run(mcp_loop *l, plat *p, void (*ready)(void *), void *ready_arg)
             mcp_conn *c = &l->conns[i];
             long left;
             if (c->state == C_FREE) continue;
-            if (c->state == C_WRITE) FD_SET(c->fd, &w);
-            else FD_SET(c->fd, &r);
+            if (l->cfg.tls && c->state != C_RUN && l->cfg.tls->pending(l->cfg.tls->ctx, i)) wait = 0;  /* decoded already */
+            {
+                int d = l->cfg.tls && c->state != C_RUN ? l->cfg.tls->wants_write(l->cfg.tls->ctx, i) : -1;
+                if (d < 0) d = c->state == C_WRITE;
+                FD_SET(c->fd, d ? &w : &r);
+            }
             if (c->fd >= nfds) nfds = c->fd + 1;
             left = (long)(int32_t)(c->deadline - now);
             if (left < 0) left = 0;
@@ -326,9 +365,13 @@ int mcp_loop_run(mcp_loop *l, plat *p, void (*ready)(void *), void *ready_arg)
 
         for (i = 0; i < l->prof.conns; i++) {
             mcp_conn *c = &l->conns[i];
+            int go;
             if (c->state == C_FREE) continue;
-            if (c->state == C_READ && FD_ISSET(c->fd, &r)) reading(l, c);
-            else if (c->state == C_LINGER && FD_ISSET(c->fd, &r)) discard(l, c);
+            go = FD_ISSET(c->fd, &r) || FD_ISSET(c->fd, &w) ||
+                    (l->cfg.tls && c->state != C_RUN && l->cfg.tls->pending(l->cfg.tls->ctx, i));
+            if (c->state == C_HANDSHAKE && go) handshaking(l, c);
+            else if (c->state == C_READ && go) reading(l, c);
+            else if (c->state == C_LINGER && go) discard(l, c);
             else if (c->state == C_RUN) {
                 mcp_job *j = c->req->data;
                 int o = mcp_req_outcome(c->req);
@@ -338,12 +381,13 @@ int mcp_loop_run(mcp_loop *l, plat *p, void (*ready)(void *), void *ready_arg)
                 } else if (o == MCP_O_GONE) {
                     l->n_gone++;
                     failed(l, c, 503, "The provider went away");
-                } else if (FD_ISSET(c->fd, &r))
+                } else if (go)
                     discard(l, c);      /* a disconnect cancels */
             }
             if (c->state == C_WRITE) writing(l, c);
             if (c->state != C_FREE && (int32_t)(now - c->deadline) >= 0) {
                 if (c->state == C_READ) respond(l, c, 408, 0);
+                else if (c->state == C_HANDSHAKE) { l->n_handshake_failed++; drop(l, c); }
                 else if (c->state == C_RUN && mcp_req_cancel(c->req, MCP_O_TIMEOUT)) {
                     l->n_timeout++;
                     failed(l, c, 504, "The tool did not answer in time");

@@ -1,5 +1,6 @@
 #!/bin/sh
 # mkkeys.sh DIR - throwaway test keys and back-dated certificates, and DIR/testkeys.h
+# SAN: the names and addresses (default DNS:arosbox.local,IP:192.168.166.2)
 set -eu
 d=$1; mkdir -p "$d"; cd "$d"
 openssl ecparam -name prime256v1 -genkey -noout -out ec.key
@@ -18,7 +19,7 @@ unique_subject=no
 [p]
 commonName=supplied
 [e]
-subjectAltName=DNS:arosbox.local,IP:192.168.166.2
+subjectAltName=${SAN:-DNS:arosbox.local,IP:192.168.166.2}
 basicConstraints=CA:TRUE
 EOF
 for k in ec rsa; do

@@ -4,7 +4,7 @@
 Copy C:mcp.library LIBS:
 Execute SYS:System/Network/AROSTCP/S/startnet
 Wait 10
-Run >SYS:out/server.log C:mcpserver EXPOSE list_volumes LISTEN 0.0.0.0 PUBLISH "AROS MCP"
+Run >SYS:out/server.log C:mcpserver EXPOSE list_volumes LISTEN 0.0.0.0 PUBLISH "AROS MCP" PLAIN
 Wait 4
 Echo >SYS:out/go go
 Lab wait

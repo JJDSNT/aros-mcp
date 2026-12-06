@@ -6,12 +6,15 @@ DNS-SD (Avahi) to browse _agents._tcp, takes the first instance whose TXT says p
 the URL from what was announced only (SRV target and port, TXT path), resolves the target's name by
 mDNS, and completes an MCP transaction there (server/discover, tools/list, tools/call of the first
 tool), each answer validated against the official schema. Prints every step; exit 0 only when all
-of them worked. Fails on silence by itself (no gate: the gate needs the address)."""
-import json, socket, subprocess, sys, time
+of them worked. Fails on silence by itself (no gate: the gate needs the address).
+--tls CAFILE (ISSUE-0013): the URL is https, as the draft builds it, and the certificate is verified
+for the announced target name: the discovered URL must work as written."""
+import json, socket, ssl, subprocess, sys, time
 import jsonschema
 
 schema = json.load(open(sys.argv[1]))
 within = float(sys.argv[sys.argv.index("--within") + 1]) if "--within" in sys.argv else 90.0
+tls = sys.argv[sys.argv.index("--tls") + 1] if "--tls" in sys.argv else None
 def step(name, ok, info=""):
     print(("PASS " if ok else "FAIL ") + name + (": " + info if info else ""), flush=True)
     if not ok:
@@ -33,9 +36,9 @@ while time.monotonic() - t0 < within and not found:
     found = browse()
     if not found: time.sleep(3)
 step("an MCP endpoint announced on the link", found is not None, f"after {time.monotonic() - t0:.0f} s" if found else "none")
-url = f"http://{found['host']}:{found['port']}{found['txt']['path']}"
+url = f"{'https' if tls else 'http'}://{found['host']}:{found['port']}{found['txt']['path']}"
 print(f"     instance \"{found['name']}\" on {found['iface']}, TXT {found['txt']}")
-print(f"     URL from the announcement only: {url}  (the draft builds https; this bench is plaintext, ISSUE-0013)")
+print(f"     URL from the announcement only: {url}" + ("" if tls else "  (the draft builds https; this bench is plaintext, ISSUE-0013)"))
 
 res = subprocess.run(["avahi-resolve", "-4", "-n", found["host"]], capture_output=True, text=True, timeout=30).stdout.split()
 addr = res[1] if len(res) >= 2 else None
@@ -48,11 +51,14 @@ def post(method, params=None, name=None, host=None):
     head = (f"POST {found['txt']['path']} HTTP/1.1\r\nHost: {host or found['host'] + ':' + str(found['port'])}\r\nContent-Type: application/json\r\n"
             f"Accept: application/json, text/event-stream\r\nMCP-Protocol-Version: 2026-07-28\r\nMcp-Method: {method}\r\n"
             + (f"Mcp-Name: {name}\r\n" if name else "") + f"Content-Length: {len(body)}\r\nConnection: close\r\n\r\n")
-    s = socket.create_connection((addr, found["port"]), 15)
+    s = socket.create_connection((addr, found["port"]), 30)
+    if tls:   # verified for the name in the URL, as a client of that URL does
+        s = ssl.create_default_context(cafile=tls).wrap_socket(s, server_hostname=found["host"])
     s.sendall(head.encode() + body)
     out = b""
     while True:
-        b = s.recv(65536)
+        try: b = s.recv(65536)
+        except ssl.SSLEOFError: break
         if not b: break
         out += b
     s.close()
@@ -86,4 +92,4 @@ st, b = post("server/discover", host=f"{addr}:{found['port']}")
 step("Host = the announced address accepted", st == 200, f"HTTP {st}")
 st, b = post("server/discover", host=f"rebind.example:{found['port']}")
 step("Host = a foreign name refused", st == 403, f"HTTP {st}")
-print("ACCEPTED: found, resolved and used without knowing anything of the AROS beforehand")
+print("ACCEPTED: found, resolved and used without knowing anything of the AROS beforehand" + (", over TLS verified for the announced name" if tls else ""))

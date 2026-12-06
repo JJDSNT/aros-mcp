@@ -2,7 +2,7 @@
 Copy C:mcp.library LIBS:
 Execute SYS:System/Network/AROSTCP/S/startnet
 Wait 10
-Run >SYS:out/server.log C:mcpserver EXPOSE list_volumes LISTEN 0.0.0.0 PUBLISH "AROS Find"
+Run >SYS:out/server.log C:mcpserver EXPOSE list_volumes LISTEN 0.0.0.0 PUBLISH "AROS Find" PLAIN
 Wait 4
 C:findtest >>SYS:out/find.log deadline 3000
 C:findtest >>SYS:out/find.log cancel 30000 1000

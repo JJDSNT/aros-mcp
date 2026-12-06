@@ -1,0 +1,20 @@
+; ISSUE-0013 on m68k (no entropy.resource in the image): the TLS build must refuse to start, and
+; never fall back to plaintext; the measurement build (fixed entropy, NO SECURITY) gives handshake
+; times and the pool's use. Checked from the host (tlsm68k_host.sh).
+Execute SYS:System/Network/AROSTCP/S/startnet
+Wait 8
+C:mcpserver EXPOSE list_volumes LISTEN 0.0.0.0 HOST 192.168.166.2 TLSCERT C:ec.crt TLSKEY C:ec.key >SYS:out/noent.log
+Echo >SYS:out/noent-rc "$RC"
+Run >SYS:out/measure.log C:mcpserver-measure EXPOSE list_volumes LISTEN 0.0.0.0 HOST 192.168.166.2 TLSCERT C:ec.crt TLSKEY C:ec.key HANDSHAKEMS 90000
+Wait 10
+Echo >SYS:out/go go
+Lab wait
+If EXISTS SYS:out/host-done
+  Skip done
+EndIf
+Wait 3
+Skip wait BACK
+Lab done
+Status >ENV:pid COMMAND=C:mcpserver-measure
+Break $pid C
+Wait 10

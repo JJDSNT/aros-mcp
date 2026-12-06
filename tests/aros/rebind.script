@@ -3,7 +3,7 @@
 Copy C:mcp.library LIBS:
 Execute SYS:System/Network/AROSTCP/S/startnet
 Wait 10
-Run >SYS:out/server.log C:mcpserver EXPOSE list_volumes LISTEN 0.0.0.0 PUBLISH "AROS Spoof"
+Run >SYS:out/server.log C:mcpserver EXPOSE list_volumes LISTEN 0.0.0.0 PUBLISH "AROS Spoof" PLAIN
 Wait 3
 Echo >SYS:out/go go
 Lab p2

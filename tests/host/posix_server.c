@@ -123,6 +123,25 @@ static mcp_tool t_sleep = { "sleep", NULL, "Waits",
 static mcp_tool *table[24];
 
 
+#ifdef MCP_TLS
+#include "../../src/net/mcp_tls.h"
+static char *slurp(const char *path)
+{
+    FILE *f = fopen(path, "rb");
+    char *b;
+    long n;
+    if (!f) return NULL;
+    fseek(f, 0, SEEK_END);
+    n = ftell(f);
+    rewind(f);
+    b = malloc((size_t)n + 1);
+    if (b && fread(b, 1, (size_t)n, f) != (size_t)n) { free(b); b = NULL; }
+    if (b) b[n] = 0;
+    fclose(f);
+    return b;
+}
+#endif
+
 int main(int argc, char **argv)
 {
     char h1[32], h2[32];
@@ -131,7 +150,7 @@ int main(int argc, char **argv)
     mcp_profile prof = mcp_profile_default;
     void *mem;
     mcp_loop_config cfg = { 0x7F000001u, (uint16_t)port, { "/mcp", NULL, hosts, 0 }, 3000,
-                            argc > 2 ? atoi(argv[2]) : 30000, 3000, 2000, 2000 };
+                            argc > 2 ? atoi(argv[2]) : 30000, 3000, 2000, 2000, NULL, 0 };
     const char *err;
     pthread_t pt;
     int i;
@@ -147,6 +166,22 @@ int main(int argc, char **argv)
     sess.tools = ptools; sess.ntools = 2; sess.wake = pw;
     if (getenv("SMALL")) prof = mcp_profile_small;
     else prof.workers = 3;
+#ifdef MCP_TLS
+    /* TLS_CERT, TLS_KEY: PEM files; TLS_HEAP: pool bytes per connection (to test its bound). */
+    mcp_tls *tls = NULL;
+    void *tmem = NULL;
+    if (!err && getenv("TLS_CERT")) {
+        char *crt = slurp(getenv("TLS_CERT")), *key = slurp(getenv("TLS_KEY") ? getenv("TLS_KEY") : "");
+        size_t heap = getenv("TLS_HEAP") ? (size_t)atol(getenv("TLS_HEAP")) : 0;
+        tmem = malloc(mcp_tls_size(prof.conns, heap));
+        err = crt && key ? mcp_tls_init(tmem, mcp_tls_size(prof.conns, heap), prof.conns, heap, crt, key, &tls) : "TLS_CERT or TLS_KEY unreadable";
+        if (!err) cfg.tls = mcp_tls_transport(tls);
+        if (!err) fprintf(stderr, "tls base=%lu reserved=%lu\n", (unsigned long)mcp_tls_in_use(tls),
+                          (unsigned long)mcp_tls_size(prof.conns, heap));
+        free(crt);
+        free(key);
+    }
+#endif
     mem = malloc(mcp_loop_size(&prof));
     if (!err) err = mcp_loop_init(mem, mcp_loop_size(&prof), &prof, &cfg, &fx, &loop);
     if (err) { fprintf(stderr, "%s\n", err); return 1; }
@@ -164,6 +199,14 @@ int main(int argc, char **argv)
     fprintf(stderr, "session closed %d idle %d changes %d\n", i, mcp_prov_idle(&sess), changes);
     fprintf(stderr, "loop rc=%d done=%lu cancelled=%lu timeout=%lu refused=%lu gone=%lu\n", rc, loop->n_done,
             loop->n_cancelled, loop->n_timeout, loop->n_refused, loop->n_gone);
+#ifdef MCP_TLS
+    if (tls) {
+        fprintf(stderr, "tls handshakes=%lu failed=%lu peak=%lu in_use=%lu\n", loop->n_handshakes, loop->n_handshake_failed,
+                (unsigned long)mcp_tls_peak(tls), (unsigned long)mcp_tls_in_use(tls));
+        mcp_tls_free(tls);
+    }
+    free(tmem);
+#endif
     plat_done(&net);
     free(mem);
     return rc;

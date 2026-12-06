@@ -20,12 +20,31 @@ typedef struct {
 
 extern const mcp_profile mcp_profile_default, mcp_profile_small;
 
+/* A protected transport over each connection's socket (ISSUE-0013), or none: plain TCP. The loop
+ * knows nothing of how it is made. slot is the connection's index, 0 to conns - 1; every call is
+ * made in the loop's own task (the owner of the sockets), never in a worker. */
+enum { MCP_T_DONE, MCP_T_AGAIN, MCP_T_FAIL };
+typedef struct {
+    void *ctx;
+    int (*open)(void *ctx, int slot, plat *p, int fd);          /* 0, or -1: refused (memory) */
+    int (*handshake)(void *ctx, int slot);                       /* MCP_T_* */
+    long (*recv)(void *ctx, int slot, char *b, size_t n);        /* bytes, 0 closed, PLAT_AGAIN, PLAT_ERROR */
+    long (*send)(void *ctx, int slot, const char *b, size_t n);  /* the same */
+    int (*wants_write)(void *ctx, int slot);                     /* the last AGAIN: 1 to write, 0 to read, -1 none */
+    size_t (*pending)(void *ctx, int slot);                      /* bytes already read and decoded */
+    void (*shutdown)(void *ctx, int slot);                       /* says the end (close_notify), best effort */
+    void (*close)(void *ctx, int slot);                          /* frees the slot; the socket is the loop's */
+} mcp_transport;
+
 typedef struct {
     uint32_t ip;                    /* host order; loopback unless asked */
     uint16_t port;
     mcp_http_config http;           /* max_body 0: the profile's */
     long read_ms, run_ms, write_ms;
     int rate, burst;                /* requests per second sustained, and burst; 0: none */
+    const mcp_transport *tls;       /* NULL: plain */
+    long handshake_ms;              /* with tls: time for the handshake; 0: read_ms. Its own,
+                                       since on m68k one takes seconds (ISSUE-0013) */
 } mcp_loop_config;
 
 typedef struct {
@@ -39,7 +58,7 @@ typedef struct {
 } mcp_job;
 
 typedef struct {
-    int fd, state;
+    int fd, state, slot;
     mcp_req *req;
     uint32_t deadline;
 } mcp_conn;
@@ -57,6 +76,7 @@ typedef struct {
     long tokens;                    /* rate limiter, thousandths */
     uint32_t tokens_at;
     unsigned long n_accepted, n_refused, n_done, n_cancelled, n_timeout, n_gone;
+    unsigned long n_handshakes, n_handshake_failed;
 } mcp_loop;
 
 /* Bytes of the block, or 0 for an invalid profile. */

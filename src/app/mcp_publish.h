@@ -7,6 +7,9 @@ struct plat;
 typedef struct {
     const char *name;               /* instance, UTF-8, 1 to 63 bytes */
     int port;
+    /* ISSUE-0013: the draft builds an https URL from the announcement, so a plaintext endpoint is
+     * announced only when plain says so (a trusted bench); otherwise not at all, and said. */
+    int tls, plain, plain_refused;
     void *session, *op, *msgport;
     unsigned long retry_at;
     struct plat *net;

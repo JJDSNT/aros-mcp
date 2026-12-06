@@ -66,8 +66,8 @@ static const struct { const char *name, *title, *description, *schema; mcp_tool_
       test_sleep },
 };
 
-#define TEMPLATE "EXPOSE/M,LISTEN/K,PORT/K/N,HOST/K,RUNMS/K/N,PUBLISH/K,SMALL/S"
-enum { A_EXPOSE, A_LISTEN, A_PORT, A_HOST, A_RUNMS, A_PUBLISH, A_SMALL, A_COUNT };
+#define TEMPLATE "EXPOSE/M,LISTEN/K,PORT/K/N,HOST/K,RUNMS/K/N,PUBLISH/K,SMALL/S,PLAIN/S"
+enum { A_EXPOSE, A_LISTEN, A_PORT, A_HOST, A_RUNMS, A_PUBLISH, A_SMALL, A_PLAIN, A_COUNT };
 
 int main(void)
 {
@@ -102,6 +102,7 @@ int main(void)
             { MCPA_MaxTools, 4 },
             { MCPA_SchemaNodes, 64 },
             { args[A_PUBLISH] ? MCPA_Publish : TAG_IGNORE, args[A_PUBLISH] },
+            { MCPA_PublishPlain, args[A_PLAIN] ? TRUE : FALSE },
             { MCPA_Error, (IPTR)&err },
             { TAG_DONE, 0 }
         };
@@ -159,8 +160,28 @@ static mcp_tool tools[] = {
 static mcp_tool *table[4];
 static mcp_server server = { "aros-mcp", "0.1", "Read-only information about an AROS system.", table, 4, 0, NULL, 0, NULL };
 
-#define TEMPLATE "EXPOSE/M,LISTEN/K,PORT/K/N,HOST/K,RUNMS/K/N,PUBLISH/K,SMALL/S"
-enum { A_EXPOSE, A_LISTEN, A_PORT, A_HOST, A_RUNMS, A_PUBLISH, A_SMALL, A_COUNT };
+#ifdef MCP_TLS
+#include "../net/mcp_tls.h"
+#define TEMPLATE "EXPOSE/M,LISTEN/K,PORT/K/N,HOST/K,RUNMS/K/N,PUBLISH/K,SMALL/S,PLAIN/S,TLSCERT/K,TLSKEY/K,HANDSHAKEMS/K/N"
+#else
+#define TEMPLATE "EXPOSE/M,LISTEN/K,PORT/K/N,HOST/K,RUNMS/K/N,PUBLISH/K,SMALL/S,PLAIN/S"
+#endif
+enum { A_EXPOSE, A_LISTEN, A_PORT, A_HOST, A_RUNMS, A_PUBLISH, A_SMALL, A_PLAIN, A_TLSCERT, A_TLSKEY, A_HANDSHAKEMS, A_COUNT };
+
+#ifdef MCP_TLS
+/* A PEM file, whole and NUL-terminated, at most 16 KB; FreeVec it. */
+static char *pem(const char *path)
+{
+    BPTR f = Open((CONST_STRPTR)path, MODE_OLDFILE);
+    char *b = NULL;
+    LONG n;
+    if (!f) return NULL;
+    if ((b = AllocVec(16385, MEMF_ANY)) && (n = Read(f, b, 16384)) > 0 && n < 16384) b[n] = 0;
+    else if (b) { FreeVec(b); b = NULL; }
+    Close(f);
+    return b;
+}
+#endif
 
 static plat net;
 static void ready(void *v) { if (v) mcp_publish_start(v, &net); }
@@ -220,8 +241,34 @@ int main(void)
         pub.port = port;
         pub.hosts = &hosts[args[A_HOST] ? 3 : 2];  /* from the first free slot: the list ends at a NULL */
         pub.slots = 5;
+        pub.plain = args[A_PLAIN] != 0;
+#ifdef MCP_TLS
+        mcp_tls *tls = NULL;
+        void *tmem = NULL;
+        if (args[A_TLSCERT]) {
+            char *crt = pem((char *)args[A_TLSCERT]), *key = args[A_TLSKEY] ? pem((char *)args[A_TLSKEY]) : NULL;
+            size_t n = mcp_tls_size(prof->conns, 0);
+            if (!crt || !key) err = "TLSCERT or TLSKEY unreadable (PEM, at most 16 KB)";
+            else if (!(tmem = AllocVec(n, MEMF_ANY))) err = "no memory for TLS";
+            else if (!(err = mcp_tls_init(tmem, n, prof->conns, 0, crt, key, &tls))) cfg.tls = mcp_tls_transport(tls);
+            cfg.handshake_ms = args[A_HANDSHAKEMS] ? *(LONG *)args[A_HANDSHAKEMS] : 10000;
+            if (crt) FreeVec(crt);
+            if (key) FreeVec(key);
+        }
+        pub.tls = tls != NULL;
+        if (!err)
+#endif
         err = mcp_loop_init(mem, mcp_loop_size(prof), prof, &cfg, &server, &loop);
         if (!err) rc = mcp_loop_run(loop, &net, ready, args[A_PUBLISH] ? &pub : NULL);
+#ifdef MCP_TLS
+        if (tls) {
+            if (!err) printf("tls: handshakes %lu, failed %lu; pool reserved %lu, peak %lu, in use at the end %lu\n",
+                             loop->n_handshakes, loop->n_handshake_failed, (unsigned long)mcp_tls_size(prof->conns, 0),
+                             (unsigned long)mcp_tls_peak(tls), (unsigned long)mcp_tls_in_use(tls));
+            mcp_tls_free(tls);
+        }
+        if (tmem) FreeVec(tmem);
+#endif
         mcp_publish_stop(&pub);
         plat_done(&net);
         if (err) rc = 20;

@@ -1,0 +1,18 @@
+; ISSUE-0013: mcpserver with TLS (mbedTLS of the AROS tree's sources, plus the server handshake),
+; checked from the host by an independent implementation (tls_remote_check.py, OpenSSL).
+; The certificate (ec.crt, ec.key) names arosbox.local and 192.168.166.2.
+Execute SYS:System/Network/AROSTCP/S/startnet
+Wait 8
+Run >SYS:out/mcpserver.log C:mcpserver EXPOSE list_volumes LISTEN 0.0.0.0 PORT 8765 HOST 192.168.166.2 TLSCERT C:ec.crt TLSKEY C:ec.key
+Wait 4
+Echo >SYS:out/go go
+Lab wait
+If EXISTS SYS:out/host-done
+  Skip done
+EndIf
+Wait 2
+Skip wait BACK
+Lab done
+Status >ENV:pid COMMAND=C:mcpserver
+Break $pid C
+Wait 6

@@ -88,6 +88,7 @@
 #define MCPT_UserData      (MCPA_Base + 47)
 #define MCPT_SchemaNodes   (MCPA_Base + 48)  /* of the endpoint's; default 32 */
 #define MCPT_Destructive   (MCPA_Base + 49)  /* with MCPT_ReadOnly FALSE: may destroy (destructiveHint) */
+#define MCPA_PublishPlain  (MCPA_Base + 50)  /* announce although plaintext (trusted bench; ISSUE-0013) */
 
 /* EpSessionOpen tags. The tools are the provider's and must stay, unchanged, until the
  * session is no longer pinned (EpSessionQuery MCPX_PINNED). */
@@ -181,6 +182,7 @@ struct McpFound {
 #define MCPE_REGISTRATIONS 13       /* registrations confirmed, in all */
 #define MCPE_FOLLOWS 15             /* resolves of its own instance begun */
 #define MCPE_FOLLOWS_OPEN 16        /* of them still open: at most 1, 0 once stopped */
+#define MCPE_PLAIN_REFUSED 17       /* 1: not announced, being plaintext without MCPA_PublishPlain */
 #define MCPE_HOST_REFUSED 14        /* announced names or addresses not let in as Host: not this machine's */
 
 #define MCPS_CREATED  0

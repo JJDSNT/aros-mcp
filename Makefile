@@ -7,7 +7,7 @@ CORE = $(wildcard src/core/*.c)
 DEPS = $(CORE) $(wildcard src/core/*.h) tests/host/fixture.h
 B = build
 
-.PHONY: check-noalloc check-plain all test fuzz size-m68k clean
+.PHONY: check-noalloc check-plain all test test-tls fuzz size-m68k clean
 NET = src/net/mcp_loop.c src/net/plat_posix.c
 all: $(B)/mcpcall $(B)/test_client $(B)/test_core $(B)/test_pool $(B)/test_prov $(B)/test_ledger $(B)/test_park $(B)/test_parity $(B)/test_start $(B)/test_clock $(B)/two_loops $(B)/two_loops_tsan $(B)/fuzz $(B)/json_cli $(B)/posix_server $(B)/posix_server_tsan
 
@@ -26,6 +26,20 @@ $(B)/test_start: tests/host/test_start.c $(DEPS) $(NET) $(wildcard src/net/*.h)
 $(B)/posix_server: tests/host/posix_server.c $(DEPS) $(NET) $(wildcard src/net/*.h)
 	@mkdir -p $(B)
 	$(CC) $(WARN) $(SAN) -o $@ $< $(CORE) $(NET) -lpthread
+
+# ISSUE-0013: TLS over the AROS tree's mbedTLS sources, built for the host (tools/build-mbedtls.sh).
+MBED = $(B)/mbed-host
+$(MBED)/libmbedtls-mcp.a: src/net/mcp_tls_config.h tools/build-mbedtls.sh
+	tools/build-mbedtls.sh $(MBED) $(CC) ar
+$(B)/posix_server_tls: tests/host/posix_server.c $(DEPS) $(NET) src/net/mcp_tls.c $(wildcard src/net/*.h) $(MBED)/libmbedtls-mcp.a
+	$(CC) -std=c99 -Wall -Wextra -Werror -g -O1 -fsanitize=address,undefined -fno-sanitize-recover=all -DMCP_TLS -DMCP_TLS_HOST \
+	  -I$(MBED)/inc -I$(MBED)/src-include '-DMBEDTLS_CONFIG_FILE="mcp_tls_config.h"' -D_DEFAULT_SOURCE \
+	  -o $@ $< $(CORE) $(NET) src/net/mcp_tls.c $(MBED)/libmbedtls-mcp.a -lpthread
+
+# Needs the mbedTLS sources of an AROS build (tools/build-mbedtls.sh); not part of "make test".
+test-tls: $(B)/posix_server_tls
+	SAN="DNS:localhost,IP:127.0.0.1" sh tests/tls/mkkeys.sh $(B)/tlskeys-host >/dev/null 2>&1
+	python3 tests/host/tls_check.py $(B)/posix_server_tls $(B)/tlskeys-host
 
 $(B)/posix_server_tsan: tests/host/posix_server.c $(DEPS) $(NET) $(wildcard src/net/*.h)
 	$(CC) $(WARN) -g -O1 -fsanitize=thread -o $@ $< $(CORE) $(NET) -lpthread

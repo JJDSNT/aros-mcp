@@ -462,8 +462,10 @@ static void provider(void)
     ended = 1;
 }
 
-#define TEMPLATE "EXPOSE/M/A,LISTEN/K,PORT/K/N,PUBLISH/K,ARDAPORT/K/N,ALLOW/K"
-enum { O_EXPOSE, O_LISTEN, O_PORT, O_PUBLISH, O_ARDAPORT, O_ALLOW, O_N };
+/* DIAGNOSTICS: every P1 tool (read-only, no memory reading, no control), named as a class so that
+ * a command line stays within AmigaDOS's length; the others are still exposed only by name. */
+#define TEMPLATE "EXPOSE/M,LISTEN/K,PORT/K/N,PUBLISH/K,ARDAPORT/K/N,ALLOW/K,DIAGNOSTICS/S,PLAIN/S"
+enum { O_EXPOSE, O_LISTEN, O_PORT, O_PUBLISH, O_ARDAPORT, O_ALLOW, O_DIAG, O_PLAIN, O_N };
 
 int main(void)
 {
@@ -489,14 +491,20 @@ int main(void)
     }
     if (o[O_LISTEN] && sscanf((char *)o[O_LISTEN], "%u.%u.%u.%u", &a, &b, &cc, &dd) != 4) { printf("bad LISTEN\n"); return 20; }
     for (i = 0; i < NT; i++)                                /* only what is named is listed or callable */
-        for (e = (char **)o[O_EXPOSE]; e && *e; e++)
-            if (!strcmp(*e, T[i].name)) {
+        for (e = (char **)o[O_EXPOSE]; ; e++) {
+            int named = e && *e && !strcmp(*e, T[i].name);
+            int diag = (!e || !*e) && o[O_DIAG] && T[i].ro && T[i].args <= A_ADDRESS && strcmp(T[i].name, "arda_modules")
+                       && strcmp(T[i].name, "arda_symbol") && strcmp(T[i].name, "arda_address");
+            if (!named && !diag) { if (!e || !*e) break; continue; }
+            {
                 mcp_tool *t = &tools[ntools];
                 t->name = T[i].name; t->description = T[i].description; t->input_schema = T[i].schema;
                 t->schema_nodes = snodes[ntools]; t->schema_cap = 48; t->exposed = 1;
                 t->read_only = T[i].ro; t->destructive = T[i].destructive;
                 index_of[ntools++] = (int)i;
             }
+            break;
+        }
     if (!ntools) { printf("ardamcp: no tool exposed (EXPOSE names them)\n"); FreeArgs(rd); return 20; }
     if (!(McpLibBase = OpenLibrary("mcp.library", 0))) { printf("no mcp.library\n"); FreeArgs(rd); return 20; }
     {
@@ -507,6 +515,7 @@ int main(void)
                                { MCPA_Sessions, 1 }, { MCPA_SessionCalls, 3 }, { MCPA_CallBytes, 65536 },
                                { MCPA_RunMs, 15000 },
                                { o[O_PUBLISH] ? MCPA_Publish : TAG_IGNORE, o[O_PUBLISH] },
+                               { MCPA_PublishPlain, o[O_PLAIN] ? TRUE : FALSE },
                                { MCPA_Error, (IPTR)&why }, { TAG_DONE, 0 } };
         ep = McpEpCreate(t);
     }

@@ -256,6 +256,11 @@ void mcp_publish_start(mcp_publish *p, struct plat *net)
     for (i = 0; i < n; i++)
         if ((unsigned char)p->name[i] < 0x20 || p->name[i] == 0x7F) n = 0;
     if (n < 1 || n > 63) { SAY("dnssd: bad instance name\n"); return; }
+    if (!p->tls && !p->plain) {
+        p->plain_refused = 1;
+        SAY("dnssd: not published: the endpoint is plaintext and an announcement leads to an https URL (PLAIN: trusted bench only)\n");
+        return;
+    }
     DNSSDBase = OpenLibrary(DNSSDNAME, DNSSD_VERSION);
     p->base = DNSSDBase;
     if (DNSSDBase) p->msgport = CreateMsgPort();

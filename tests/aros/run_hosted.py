@@ -6,10 +6,13 @@ runs an AmigaDOS script and a host command beside it.
 usage: run_hosted.py WORKDIR SCRIPT BIN_DIR [--timeout S] [--trigger FILE -- HOST COMMAND...]
 The image comes from $AROS_IMAGE (.../linux-x86_64/AROS). AROS is 192.168.166.2,
 the host .1. Files the script writes to SYS:out/ end in WORKDIR/out. The host
-command starts when SYS:out/FILE appears; it may create $AROS_OUT/<name>."""
+command starts when SYS:out/FILE appears; it may create $AROS_OUT/<name>.
+AROS_HOST_TAP=1: no private namespace; the persistent tap of tools/host-tap.sh in the host's own
+namespace, so that the host's services (Avahi) see AROS (ISSUE-0013 acceptance), as run_amiga.py."""
 import os, sys, shutil, subprocess, time, signal
 
-if os.environ.get("AROS_NS") != "1":
+hosttap = os.environ.get("AROS_HOST_TAP") == "1"
+if not hosttap and os.environ.get("AROS_NS") != "1":
     os.environ["AROS_NS"] = "1"
     os.execvp("unshare", ["unshare", "-Urn", sys.executable] + sys.argv)
 
@@ -31,7 +34,10 @@ work, script, bins = argv
 if host and not nogate:
     host = [sys.executable, os.path.join(os.path.dirname(os.path.abspath(__file__)), "gate.py"), gate, "--"] + host
 img = os.environ["AROS_IMAGE"]
-for c in (["ip", "tuntap", "add", "dev", "aros0", "mode", "tap"], ["ip", "addr", "add", "192.168.166.1/24", "dev", "aros0"],
+if hosttap:
+    if subprocess.run(["ip", "link", "show", "aros0"], capture_output=True).returncode:
+        sys.exit("AROS_HOST_TAP=1 needs the persistent tap: tools/host-tap.sh up")
+for c in () if hosttap else (["ip", "tuntap", "add", "dev", "aros0", "mode", "tap"], ["ip", "addr", "add", "192.168.166.1/24", "dev", "aros0"],
           ["ip", "link", "set", "aros0", "up"], ["ip", "link", "set", "lo", "up"],
           ["ip", "route", "add", "224.0.0.0/4", "dev", "aros0"]):
     subprocess.run(c, check=True)

@@ -1,0 +1,21 @@
+; ISSUE-0013 acceptance: mcpserver with TLS, published by DNS-SD; the host finds it knowing nothing
+; of this machine and uses the URL as written, https, the certificate verified for the announced
+; name (discover_accept.py --tls). Without PLAIN: a TLS endpoint needs no opt-in to be announced.
+Copy C:mcp.library LIBS:
+Execute SYS:System/Network/AROSTCP/S/startnet
+Wait 8
+Run >SYS:out/server.log C:mcpserver EXPOSE list_volumes LISTEN 0.0.0.0 PUBLISH "AROS TLS" TLSCERT C:ec.crt TLSKEY C:ec.key
+Wait 4
+Run >SYS:out/plain.log C:mcpserver EXPOSE list_volumes LISTEN 0.0.0.0 PORT 8766 PUBLISH "AROS Plain"
+Wait 4
+Echo >SYS:out/go go
+Lab wait
+If EXISTS SYS:out/host-done
+  Skip done
+EndIf
+Wait 2
+Skip wait BACK
+Lab done
+Status >ENV:pid COMMAND=C:mcpserver
+Break $pid C
+Wait 6
