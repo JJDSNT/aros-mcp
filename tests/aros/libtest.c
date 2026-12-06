@@ -1,7 +1,7 @@
 /* L1 of ISSUE-0012: the shell of mcp.library. Open and close balance; expunge refused while
  * open and done when not, delayed or at once; the library reloaded with fresh counts
- * after it went; no memory kept by repeated load and unload; an opener that died without
- * closing keeps the library. Prints "ok" or "FAIL" lines and a summary. */
+ * after it went; no memory kept by repeated load and unload; an opener that ends without
+ * closing: its open recovered (L5) and the library unloads. Prints "ok" or "FAIL" lines. */
 #include <exec/execbase.h>
 #include <exec/memory.h>
 #include <dos/dostags.h>
@@ -61,7 +61,7 @@ int main(void)
     b = OpenLibrary("mcp.library", 0);
     CHECK(b == a, "second open, same base");
     CHECK(a->lib_OpenCnt == 2 && McpQuery(a, MCPQ_OPENS) == 2, "open count 2, opens 2");
-    CHECK(McpQuery(a, MCPQ_HOLDS) == 0 && McpQuery(a, MCPQ_REVISION) == 4, "no holds, revision 4");
+    CHECK(McpQuery(a, MCPQ_HOLDS) == 0 && McpQuery(a, MCPQ_REVISION) >= 5, "no holds, revision 5 or later");
 
     /* A newer version asked: the loader tries to put the old one out first (an expunge,
      * refused because it is open) and fails. */
@@ -116,7 +116,8 @@ int main(void)
     printf("info mean free, first half minus second: %ld bytes\n", grew);
     CHECK(load > 0 && grew < load, "no trend as large as one load");
 
-    /* An opener ends without closing: its count stays, expunge is refused, no guess. */
+    /* An opener ends without closing (L5): its task is gone, so its open is taken off, counted as
+     * recovered, and the library unloads; before L5 the count stayed and the library with it. */
     {
         struct TagItem t[] = { { NP_Entry, (IPTR)orphan }, { NP_Name, (IPTR)"mcp orphan" }, { TAG_DONE, 0 } };
         CHECK(loaded() == 0, "not loaded before the orphan");
@@ -125,10 +126,9 @@ int main(void)
         Delay(10);
         a = loaded();
         CHECK(orphan_runs == 1 && orphan_done, "it ran once and ended");
-        CHECK(a && a->lib_OpenCnt == 1, "its opener gone, the count stays 1 (count %d, opens %lu, closes %lu)",
-              a ? a->lib_OpenCnt : -1, a ? (unsigned long)McpQuery(a, MCPQ_OPENS) : 0UL,
-              a ? (unsigned long)McpQuery(a, MCPQ_CLOSES) : 0UL);
-        CHECK(!expunge(), "expunge refused: the library stays loaded");
+        CHECK(a && a->lib_OpenCnt == 0 && McpQuery(a, MCPQ_RECOVERED) == 1, "its opener gone: its open recovered (count %d)",
+              a ? a->lib_OpenCnt : -1);
+        CHECK(expunge(), "then the library unloads");
     }
 
     printf("%s: %d failed\n", fails ? "FAIL" : "PASS", fails);

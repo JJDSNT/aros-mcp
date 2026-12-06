@@ -1,0 +1,12 @@
+; lifetest three times in one boot, then three times without the step that removes a task from
+; outside: what the first run leaves is first-use growth of the system; what every run leaves is
+; kept per run; the difference between the two series is what RemTask() from outside leaves.
+Copy C:mcp.library LIBS:
+Execute SYS:System/Network/AROSTCP/S/startnet
+Wait 8
+C:lifetest >SYS:out/life1.log
+C:lifetest >SYS:out/life2.log
+C:lifetest >SYS:out/life3.log
+C:lifetest >SYS:out/life4.log noremove
+C:lifetest >SYS:out/life5.log noremove
+C:lifetest >SYS:out/life6.log noremove

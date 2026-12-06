@@ -1,0 +1,22 @@
+; L6 of ISSUE-0012: the same calls to a linked server and to one through mcp.library (port 8766),
+; with the linked client (httpbench) and the library's (callbench). Bench idle.
+Copy C:mcp.library LIBS:
+Execute SYS:System/Network/AROSTCP/S/startnet
+Wait 8
+Run >SYS:out/srv-linked.log C:mcpserver EXPOSE list_volumes
+Run >SYS:out/srv-lib.log C:mcpserverl EXPOSE list_volumes PORT 8766
+Wait 3
+C:httpbench 127.0.0.1 8765 list_volumes 50 >SYS:out/h-linked.log
+C:httpbench 127.0.0.1 8766 list_volumes 50 >SYS:out/h-lib.log
+C:callbench 8765 list_volumes 50 >SYS:out/c-linked.log
+C:callbench 8766 list_volumes 50 >SYS:out/c-lib.log
+C:httpbench 127.0.0.1 8765 list_volumes 50 >SYS:out/h-linked2.log
+C:httpbench 127.0.0.1 8766 list_volumes 50 >SYS:out/h-lib2.log
+C:callbench 8765 list_volumes 50 >SYS:out/c-linked2.log
+C:callbench 8766 list_volumes 50 >SYS:out/c-lib2.log
+C:callbench 8765 list_volumes 20 lookup >SYS:out/c-lookup.log
+Status >ENV:pid COMMAND=C:mcpserver
+Break $pid C
+Status >ENV:pid COMMAND=C:mcpserverl
+Break $pid C
+Wait 3

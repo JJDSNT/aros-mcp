@@ -95,7 +95,7 @@ int main(int argc, char **argv)
 {
     APTR ep;
     const char *why;
-    struct Library *first;
+    struct Library *first, *keep;
     long round_bytes[ROUNDS], control[ROUNDS];
     int i, r, bad;
 
@@ -120,8 +120,11 @@ int main(int argc, char **argv)
     CHECK(call(8772, "hello"), "called: the tool answered through the library");
     CHECK(call(8771, "other"), "the other program's endpoint answers too");
     CHECK(McpEpDispose(ep) == 0, "dispose while running: refused");
+    /* One open is given back while another is kept: closing the *last* open with endpoints
+     * running would let go of them (L5 orphans them; lifetest covers that). */
+    keep = OpenLibrary("mcp.library", 0);
     CloseLibrary(McpLibBase);
-    CHECK(!expunge(), "this program closed it, endpoints remain: expunge refused");
+    CHECK(!expunge() && (McpQuery(keep, MCPQ_WHY) & MCPW_ENDPOINTS), "one open given back, endpoints remain: expunge refused, and why");
     McpLibBase = OpenLibrary("mcp.library", 0);
     CHECK(McpLibBase == first && loaded() == first, "opened again: the same library, never unloaded");
     CHECK(call(8772, "hello"), "still answering");
@@ -165,6 +168,7 @@ int main(int argc, char **argv)
     CHECK(i * 2 > ROUNDS - 2, "after two warm-up rounds, most rounds keep less than 8 bytes a cycle (%d of %d)",
           i, ROUNDS - 2);
 
+    CloseLibrary(keep);
     CloseLibrary(McpLibBase);
     plat_done(&net);
     printf("%s: %d failed\n", fails ? "FAIL" : "PASS", fails);

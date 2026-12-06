@@ -30,10 +30,17 @@ of the library (principle 26). *Shown:* `eptest` closes the library with endpoin
 expunge is refused and reopening gives the same base. *Not for:* a library that starts
 nothing that outlives a call.
 
-**An opener that dies keeps its count.** Nothing in exec closes a library for a task that
-ends; the count stays and the library stays. Do not guess it free. Telling abandoned
-references from live ones needs task identity (`task.resource`, as dnssd.library and CAMD 43
-use it) and is a step of its own here (L5). *Shown:* `libtest`, the orphan process.
+**Abandoned is not the same as not quiescent.** Nothing in exec closes a library for a task that
+ends. With task identity (`task.resource`'s `TNA_REMOVED` hook, as dnssd.library uses it, and
+`FindTaskByPID()` as a fallback) the opens of a gone task can be taken off and what it made can be
+stopped and freed; what is still out in an operation (a lent call of a provider that died) cannot,
+and stays until its owner proves it. The hook only marks under `Forbid()` and signals; the owner
+acts. Say why an expunge is refused. *Shown:* `lifetest`.
+
+**Measure memory with the program's own allocations settled.** A test's first `printf` allocates
+stdout's buffer, freed when the program ends: read before it, it shows as 4 096 bytes "lost" in
+every run. Print once before the first reading; run twice in a boot to tell first-use growth of
+the system from what is kept per run.
 
 **Same source, linked or through the library.** The functions a client calls are vectors;
 a private header maps the core's function names to vector calls when a macro is defined,

@@ -9,3 +9,5 @@ $cc -DPLAIN -o "$out/plainbench" tests/bench/provbench.c src/net/plat_aros.c $co
 $cc -o "$out/httpbench" tests/bench/httpbench.c src/net/plat_aros.c src/net/mcp_call.c src/core/mcp_client.c $core
 $cc -o "$out/modbench" tests/bench/modbench.c $core
 $cc -nostartfiles -nostdlib -o "$out/modprov" tests/bench/modprov.c
+# L6 of ISSUE-0012: the library's client, and the two servers side by side (tests/aros/l6.script)
+$cc -o "$out/callbench" tests/bench/callbench.c

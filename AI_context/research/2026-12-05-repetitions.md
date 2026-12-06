@@ -57,8 +57,9 @@ with these as a gain. Hosted stack figures include the hosted system's own use.
 - **m68k `lowmem`**: now a real result (the one of 2026-11-30 had no contact with AROS).
 - **The call that never connected** (one of nine hosted D runs, 2026-11-30): not seen in the runs of
   this day (three linked and nine library trials hosted, each with its D); not traced.
-- **The −71 840 bytes of `provtest`**, and the 72 560 of `lifetest` (L5): close to each other, the
-  first without the library. Not explained.
+- **The −71 840 bytes of `provtest`**, and the 72 560 of `lifetest` (L5): explained in the
+  [L5 evidence](2026-12-05-l5-lifecycle.md): first-use growth of the system in the first run of a
+  boot, plus 4 096 bytes of stdout's buffer that the measurement counted; the library keeps nothing.
 - **CAMD with its drivers on m68k**: not repeated, by the maintainer's decision (ARDA is the
   demonstrator; CAMD only as the library's regression, `camdprov` in the trial).
 - Not repeated: the conformance tool, real hardware.

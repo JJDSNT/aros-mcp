@@ -166,3 +166,8 @@ included; the library must refuse expunge then, and not guess.
   [Evidence](../research/2026-12-05-l5-lifecycle.md). Pending: `lifetest` on m68k and the
   regression of L1 to L4 with the L5 library (`build/reval.sh`, run started), the 72 560 bytes.
   Suspension repetitions done: [repetitions](../research/2026-12-05-repetitions.md).
+- 2026-12-05: **L5 done**: `lifetest` passes on hosted and m68k (master); L1 to L4 pass with the L5
+  library on both (`libtest` and `eptest` brought to the L5 contract); the memory left by `lifetest`
+  explained (first-use growth of the system, stdout's buffer in the measurement, a task removed
+  from outside); the library keeps nothing. [Evidence](../research/2026-12-05-l5-lifecycle.md).
+  Next: L6.

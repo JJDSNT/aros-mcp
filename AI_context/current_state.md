@@ -9,8 +9,10 @@ shell, L2, an endpoint through the library, and L3, provider sessions through it
 unchanged), are done and tested on hosted and m68k emulated:
 [L1](research/2026-12-05-l1-library-shell.md), [L2](research/2026-12-05-l2-endpoint.md),
 [L3](research/2026-12-05-l3-sessions.md), and L4, a client call through it
-([L4](research/2026-12-05-l4-client.md)), are done. **L1 to L4 pass on the master build
-`cf305037ad`, hosted and m68k.** Next: L5.
+([L4](research/2026-12-05-l4-client.md)), and L5, expunge with everything and tasks that go
+([L5](research/2026-12-05-l5-lifecycle.md)), are done. **L1 to L5 pass on the master build
+`cf305037ad`, hosted and m68k.** The repetitions left at the suspension are done:
+[repetitions](research/2026-12-05-repetitions.md). Next: L6.
 
 m68k on the master image needs the bench without `pointer.prefs` (aros-matter B90, PR #2437 open):
 with it, 2 of 9 runs crashed early; without it, none of 9.
@@ -64,7 +66,7 @@ what was learned, apart from MCP: [principles](../docs/operation-lifecycle.md).
 | [0009](issues/ISSUE-0009.md) | CAMD proof of concept | none | review | low |
 | [0010](issues/ISSUE-0010.md) | Tool security MUSTs | M1 | review | high |
 | [0011](issues/ISSUE-0011.md) | Client multi round-trip requests | M2 | ready | medium |
-| [0012](issues/ISSUE-0012.md) | Shared mcp.library and expunge | M2 | doing (L1 to L4 done) | critical |
+| [0012](issues/ISSUE-0012.md) | Shared mcp.library and expunge | M2 | doing (L1 to L5 done) | critical |
 | [0013](issues/ISSUE-0013.md) | TLS for advertised endpoints | M3 | doing | critical |
 | [0014](issues/ISSUE-0014.md) | DNS-SD gaps | M3 | ready | medium |
 | [0015](issues/ISSUE-0015.md) | Architectural exercises for the provider contracts | none | done | high |
@@ -96,7 +98,7 @@ discovery through the library (0014), then the ARDA provider (0018), before TLS 
 the demonstrator; CAMD is kept only as the regression the library needs (`camdprov` in the trial of
 ADR 011), with no further MIDI-specific testing.
 
-1. **ISSUE-0012, the internal mcp.library**: L1 to L4 done; L5, L6.
+1. **ISSUE-0012, the internal mcp.library**: L1 to L5 done; L6.
 2. Generic DNS-SD publication and discovery through the library (0014).
 3. ARDA provider (0018), diagnostics first (P0, P1; P1b on the bench).
 4. TLS (0013).

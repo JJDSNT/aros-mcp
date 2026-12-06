@@ -50,7 +50,7 @@
 
 | | hosted, master `cf305037ad` | m68k, master |
 |---|---|---|
-| `lifetest`, 22 checks | PASS, first run | M68K_LIFE |
+| `lifetest`, 22 checks | PASS, first run | PASS |
 
 `lifetest`: held only by its own open; an opener that ends without closing has its open taken
 off; an endpoint whose creator ends stops and is freed, the reason saying "orphans" meanwhile;
@@ -61,7 +61,34 @@ proves the end, then can; a call never disposed by a task that ended stays until
 the end only the test's open holds the library; closed, the library unloads with all that, loads
 again fresh, unloads again.
 
-Free memory from before the first load to after the last unload: 72 560 bytes less (hosted). Not
-explained. The linked `provtest` (no library at all) ends about 71 840 bytes short on the same
-image, which points away from the library but proves nothing; tasks removed without their own
-cleanup are in the test too. To be looked at.
+### Regression of L1 to L4 with the L5 library (master, hosted and m68k)
+
+`sesstest`, `calltest`, `lifetest`, `m1` and `m1lib` with `wire.py`, and the trial C, D, A
+`--lib`: as before on both (m68k: the two bound failures of the wire checks, linked and library
+alike). Two tests asserted what L5 changes on purpose and were brought to the L5 contract:
+`libtest` (an opener that ends without closing: its open is now recovered and the library
+unloads, where L1 kept the count) and `eptest` (closing the *last* open with an endpoint running
+now lets go of it; the test keeps another open while it checks the refused expunge). Both pass
+on hosted and m68k after the change.
+
+### The memory that did not come back: explained
+
+`lifetest` run several times in one boot (`life2.script`), free memory from before its first load
+of the library to after its last unload:
+
+| run in the boot | bytes |
+|---|---|
+| 1st | 72 544 (68 464 once the artefact below is removed) |
+| 2nd, 3rd | 4 944 each |
+| 4th to 6th, without the task removed from outside (`noremove`) | 4 096 each |
+| after reading stdout's buffer into the first measurement: 2nd, 3rd | 816, 848 |
+| the same, 4th to 6th, `noremove` | 16, −16, 0 |
+
+- The first run's ~68 KB is first-use growth of the system (the TCP stack's steps, seen in every
+  calls-only control); it does not come again.
+- 4 096 bytes in every run was **stdout's buffer**, allocated by the test's first `printf` after the
+  first reading and freed when the program ends, after the last: an artefact of the measurement.
+  The same artefact explains the "4096 bytes once per program" of `provtest` on 2026-11-30.
+- About 830 bytes per run come with the step that removes a provider's process from outside with
+  `RemTask()`: a process removed so skips its own dos cleanup; that memory is exec's and dos's.
+- Without that step, **the library keeps nothing**: −16 to 16 bytes, fragmentation.

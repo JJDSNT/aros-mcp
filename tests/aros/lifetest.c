@@ -134,13 +134,16 @@ static struct Task *spawn(int what)
 }
 static int until(volatile int *flag, int ticks) { int i; for (i = 0; i < ticks && !*flag; i++) Delay(1); return *flag; }
 
-int main(void)
+int main(int argc, char **argv)
 {
     APTR e1 = NULL, e2 = NULL;
+    int remove_ok = !(argc > 1 && !strcmp(argv[1], "noremove"));   /* skip the task removed from outside */
     mcp_session *s;
     ULONG before, unloaded_free;
     int i;
 
+    printf("info lifetest\n");                     /* stdout's buffer exists before the first reading */
+    fflush(stdout);
     unloaded_free = (ULONG)AvailMem(MEMF_ANY);
     if (loaded()) { printf("mcp.library is loaded already: the test needs it alone\n"); return 20; }
     if (!(McpLibBase = OpenLibrary("mcp.library", 0))) { printf("no mcp.library\n"); return 20; }
@@ -173,13 +176,13 @@ int main(void)
     Signal(ch.task, SIGBREAKF_CTRL_F); until(&ch.done, 200);
 
     /* 4. A provider takes a call and is removed while it holds it. */
-    e1 = endpoint(8793, 1, NULL, NULL);
+    e1 = remove_ok ? endpoint(8793, 1, NULL, NULL) : NULL;
     {
         const char *why = NULL;
         struct TagItem t[] = { { MCPS_Name, (IPTR)"holder" }, { MCPS_Tools, (IPTR)ptool }, { MCPS_ToolCount, 1 },
                                { MCPS_Error, (IPTR)&why }, { TAG_DONE, 0 } };
         s = e1 ? McpEpSessionOpen(e1, t) : NULL;
-        CHECK(s != NULL, "a session opened%s%s", why ? ": " : "", why ? why : "");
+        if (remove_ok) CHECK(s != NULL, "a session opened%s%s", why ? ": " : "", why ? why : "");
     }
     if (s) {
         struct Task *p, *k;
