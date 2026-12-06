@@ -7,7 +7,8 @@ Updated: 2026-12-06
 **ISSUE-0018 (ARDA) is done** ([evidence](research/2026-12-05-arda.md)): the ARDA client, the read-only
 diagnostics, memory reading and control behind exposure by name, publication by DNS-SD, and Claude
 Code finding the endpoint by itself and diagnosing the emulated m68k AROS. **ISSUE-0013 (TLS) is
-in progress**. T1: TLS as an optional transport of the loop over a private mbedTLS, the linked
+done on hosted AROS** (T5, [closing evidence and limitations](research/2026-12-06-tls-t5.md);
+not on m68k, which has no entropy source; deferred work in ISSUE-0020, after the dual-era work). T1: TLS as an optional transport of the loop over a private mbedTLS, the linked
 `mcpserver` first ([T1](research/2026-12-06-tls.md), [ADR 012](../docs/adr-012.md), proposed);
 plaintext endpoints are announced only with `PLAIN`. T2: several TLS endpoints at once
 ([T2](research/2026-12-06-tls-t2.md)): per-instance arenas charged by task, mbedTLS's own mutexes
@@ -21,7 +22,8 @@ through it pass OpenSSL's checks; m68k refuses for want of entropy. T4: client T
 ([T4](research/2026-12-06-tls-t4.md)): calls through mcp.library with `MCPC_TlsCA` verify the
 server's certificate and name (no unverified mode), the call's deadline and cancel cover the
 handshake, nothing is sent on a refusal; host (ASan, TSAN) and hosted AROS pass, mcptls.library
-expunges after use. Open: m68k latency and entropy, connection blocking, provisioning. The ARDA anomalies Claude
+expunges after use. T5: a TLS endpoint discovered and called as written on AROS, both sides
+through the library; the whole TLS matrix green from one build. Next: the dual-era work. The ARDA anomalies Claude
 Code reported stay recorded as unverified leads ([ARDA](research/2026-12-05-arda.md)), outside
 the MCP scope.
 
@@ -94,13 +96,14 @@ what was learned, apart from MCP: [principles](../docs/operation-lifecycle.md).
 | [0010](issues/ISSUE-0010.md) | Tool security MUSTs | M1 | review | high |
 | [0011](issues/ISSUE-0011.md) | Client multi round-trip requests | M2 | ready | medium |
 | [0012](issues/ISSUE-0012.md) | Shared mcp.library and expunge | M2 | review (L1 to L6 done) | critical |
-| [0013](issues/ISSUE-0013.md) | TLS for advertised endpoints | M3 | doing | critical |
+| [0013](issues/ISSUE-0013.md) | TLS for advertised endpoints | M3 | done (2026-12-06, hosted; limitations recorded) | critical |
 | [0014](issues/ISSUE-0014.md) | DNS-SD gaps; publication and discovery through mcp.library | M3 | done (IPv6, several links, expiry left) | medium |
 | [0015](issues/ISSUE-0015.md) | Architectural exercises for the provider contracts | none | done | high |
 | [0016](issues/ISSUE-0016.md) | Evaluate application.library before any new registry | none | doing | high |
 | [0017](issues/ISSUE-0017.md) | Refactor for the provider contract (R1 to R5, R7) | none | done | critical |
 | [0018](issues/ISSUE-0018.md) | ARDA as the first use case of mcp.library | none | done (2026-12-06; limitations recorded) | high |
 | [0019](issues/ISSUE-0019.md) | More transports: stdio and Exec message ports | none | backlog (after L6, no priority change) | medium |
+| [0020](issues/ISSUE-0020.md) | TLS follow-ups: m68k, blocking, provisioning, packaging | none | backlog (after dual-era) | medium |
 
 ## Pinned revisions
 
@@ -115,7 +118,7 @@ what was learned, apart from MCP: [principles](../docs/operation-lifecycle.md).
 ## Evidence
 
 - [M0a](research/2026-11-30-m0a-evidence.md), [M0b to M3](research/2026-11-30-m1-m3-evidence.md)
-- [TLS evaluation](research/2026-11-30-tls-evaluation.md), [T1](research/2026-12-06-tls.md), [T2](research/2026-12-06-tls-t2.md), [T3](research/2026-12-06-tls-t3.md), [T4](research/2026-12-06-tls-t4.md)
+- [TLS evaluation](research/2026-11-30-tls-evaluation.md), [T1](research/2026-12-06-tls.md), [T2](research/2026-12-06-tls-t2.md), [T3](research/2026-12-06-tls-t3.md), [T4](research/2026-12-06-tls-t4.md), [T5](research/2026-12-06-tls-t5.md)
 - [Upstream desk audit](research/2026-11-30-upstream-desk-audit.md)
 
 ## Next
@@ -127,12 +130,13 @@ ADR 011), with no further MIDI-specific testing.
 
 1. ~~ISSUE-0012, the internal mcp.library~~: L1 to L6 done, in review.
 2. ~~Generic DNS-SD publication and discovery through the library (0014)~~: done.
-3. ARDA provider (0018), diagnostics first (P0, P1; P1b on the bench).
-4. TLS (0013).
-5. Later, not conditions of it: questions left by L6 for the ABI and optimisation, **not
+3. ~~ARDA provider (0018)~~: done (limitations recorded).
+4. ~~TLS (0013)~~: done on hosted AROS (T1 to T5); follow-ups in ISSUE-0020.
+5. **Dual-era support** (maintainer, 2026-12-06): next; not yet scoped in an issue.
+6. Later, not conditions of it: questions left by L6 for the ABI and optimisation, **not
    reopening ISSUE-0012**: split the monolithic library (client apart, sessions and directory on
    demand; principle 22), keep a call's network across runs (2 to 4 ms per call on m68k), async
-   calls ([L6](research/2026-12-05-l6-cost.md)); TLS (0013), registration (0016), DNS-SD gaps (0014), MRTR (0011),
+   calls ([L6](research/2026-12-05-l6-cost.md)); TLS follow-ups (0020), registration (0016), DNS-SD gaps (0014), MRTR (0011),
    real hardware (0008).
 
 AROS-wide findings live in aros-matter (ISSUE-0010 application.library, 0011

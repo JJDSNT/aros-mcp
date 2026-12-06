@@ -1,0 +1,37 @@
+; ISSUE-0013 T5: TLS end to end on AROS, both sides through mcp.library and one mcptls.library (an
+; endpoint instance and client instances at once). A TLS endpoint published by DNS-SD, discovered
+; on AROS (mcpdiscover), and called at the discovered URL with its certificate verified; then a
+; name it does not carry, and a plaintext request, refused. tlse2e_host.py checks the logs.
+Copy C:mcp.library LIBS:
+Copy C:mcptls.bin LIBS:mcptls.library
+Execute SYS:System/Network/AROSTCP/S/startnet
+Wait 12
+Run >SYS:out/server.log C:mcpserver EXPOSE list_volumes LISTEN 0.0.0.0 PORT 8765 HOST 192.168.166.2 PUBLISH "AROS TLS" TLSCERT C:ec.crt TLSKEY C:ec.key
+Wait 6
+Echo >SYS:out/go go
+C:mcpdiscover >SYS:out/discover.log 10
+Set MCP_TLSCA C:ec.crt
+Set MCP_ELAPSED 1
+C:mcpcall >SYS:out/ip.log 192.168.166.2 8765 /mcp tools/list
+Set MCP_TLSNAME arosbox.local
+C:mcpcall >SYS:out/url.log 192.168.166.2 8765 /mcp tools/list
+Unset MCP_TLSNAME
+C:mcpcall >SYS:out/call.log 192.168.166.2 8765 /mcp tools/call list_volumes "{}"
+Set MCP_TLSNAME arosbox.local
+C:mcpcall >SYS:out/name.log 127.0.0.1 8765 /mcp tools/list
+Set MCP_TLSNAME other.example
+C:mcpcall >SYS:out/wrong.log 127.0.0.1 8765 /mcp tools/list
+Unset MCP_TLSNAME
+Unset MCP_TLSCA
+C:mcpcall >SYS:out/plain.log 192.168.166.2 8765 /mcp tools/list
+Status >ENV:pid COMMAND=C:mcpserver
+Break $pid C
+Wait 6
+Echo >SYS:out/calls-done x
+Lab wait
+If EXISTS SYS:out/host-done
+  Skip done
+EndIf
+Wait 1
+Skip wait BACK
+Lab done

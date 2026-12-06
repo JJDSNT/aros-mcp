@@ -1,7 +1,7 @@
 ---
 id: ISSUE-0013
 title: "TLS for advertised endpoints"
-status: doing
+status: done
 priority: critical
 type: feature
 owner: jaime
@@ -26,6 +26,7 @@ Evaluate the mbedTLS port in the AROS tree for server and client; cost on m68k; 
 - [x] certificate policy decided for T1: the operator's certificate and key, checked to match; clients verify the name (ADR 012, proposed); provisioning on AROS open
 - [x] memory and time measured (no low-memory machine)
 - [x] client TLS through mcp.library: certificate and name verified, deadline and cancel during the handshake (T4)
+- [x] a discovered URL works as written: from the host (T1) and on AROS through the library (T5); m68k not (no entropy, ISSUE-0020)
 
 # Success / failure criterion
 
@@ -93,7 +94,15 @@ Evaluate the mbedTLS port in the AROS tree for server and client; cost on m68k; 
   the running task, its block in the call's. Host: 18 checks under ASan and TSAN (our server and
   OpenSSL, TLS 1.3 and 1.2, expired, not yet valid, wrong name, wrong CA, stalled handshake to the
   deadline, cancel during the handshake, plaintext server), arena back to base each call. Hosted
-  AROS through mcp.library: 15 + 5 checks, 0 failures, mcptls.library expunged after use (T3
+  AROS through mcp.library: 14 + 5 checks, 0 failures, mcptls.library expunged after use (T3
   follow-up done). mcp.library +1 912 bytes of text on m68k. Follow-ups kept: handshake latency on
   m68k (now each TLS call: no resumption), connection blocking, m68k entropy; a cancel waits for a
   computing step; the L5 path with a live client has no test.
+- 2026-12-06: **T5, closed** ([evidence](../research/2026-12-06-tls-t5.md)). End to end on AROS,
+  both sides through mcp.library: a TLS endpoint discovered on AROS and called at the discovered
+  URL with its name verified, a wrong name and a plaintext request refused (9 checks). The whole
+  TLS matrix re-run from one build: make test, make test-tls (77 checks, ASan and TSAN),
+  tlsaccept (ACCEPTED), tlslib, tlscall, tlse2e, m3lib, call: 0 failures. **The criterion is met
+  on hosted AROS** (T1 acceptance, T5 end to end); **not on m68k** (no entropy source). The
+  limitations are listed in T5; the deferred work is [ISSUE-0020](ISSUE-0020.md), after the
+  dual-era work. Correction: T4's hosted run has 14 AROS checks, not 15.

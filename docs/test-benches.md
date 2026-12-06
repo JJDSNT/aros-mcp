@@ -129,6 +129,9 @@ with `-j1`.
   the spot by `tests/host/tls_stub.py`, which needs Python `cryptography`) under ASan and TSAN;
   hosted, `tlscall.script` + `tlscall_host.py` (`tlscall`, `mcpcall`, `mcp.library` and
   `mcptls.bin` in the bench directory; the host serves on 192.168.166.1:9441-9445).
+- End to end (T5): `tlse2e.script` + `tlse2e_host.py` (mcp.library, mcpserver, mcpcall,
+  mcpdiscover, `mcptls.bin`, `ec.crt`/`ec.key` from `mkkeys.sh` with the default names): an endpoint
+  discovered and called on AROS, both sides through the library.
 - AROS: `tools/build-tls.sh OUT CC AR SDK` gives `mcpserver` with TLS and `mcpserver-measure`
   (fixed entropy, **measurement only**, for the m68k image that has no entropy.resource).
 - TLS ports cannot pass the plaintext gate: the TLS checks run with `--no-gate` and fail on
