@@ -1,0 +1,339 @@
+/* ardamcp - the read-only diagnostics of ARDA as MCP tools, through mcp.library (ISSUE-0018, P1).
+ *
+ * ARDA owns the semantics (what is diagnosed and how); this program only maps a fixed list of its
+ * commands to tools. ARDA stays on 127.0.0.1: this endpoint, with its policy, is the only door from
+ * outside. Model C: one provider session, answered by a task of its own that keeps one connection
+ * to ARDA (commands run one at a time there anyway), woken by the library's signal.
+ *
+ * Only commands ARDA serves without CONTROL. No tool is listed or callable unless named in EXPOSE;
+ * each says in its description what it may reveal. Arguments are bounded by the schema and their
+ * characters checked here again; the ARDA client refuses any line that could carry a second
+ * command. ARDA's text is data: it goes out in structuredContent, never into a description or an
+ * error built here.
+ *
+ *   ardamcp EXPOSE/M [LISTEN a.b.c.d] [PORT n] [PUBLISH name] [ARDAPORT n] */
+#define MCP_VIA_LIB
+#include "../lib/mcplib_priv.h"
+#include "arda_client.h"
+#include <dos/dos.h>
+#include <dos/dostags.h>
+#include <proto/exec.h>
+#include <proto/dos.h>
+#include <stdio.h>
+#include <string.h>
+
+struct Library *McpLibBase;
+static const char version[] __attribute__((used)) = "\0$VER: ardamcp 0.1 (5.12.2026)";
+
+/* What a tool may reveal: written into its description. */
+#define LOW   "Reveals: versions of the diagnostic agent only."
+#define SYS   "Reveals: exact system versions, running tasks and system objects (what known flaws may apply)."
+#define NET   "Reveals: network topology (addresses, hardware addresses, neighbours, routes, DNS servers)."
+#define LOGS  "Reveals: whatever programs wrote to the system log (paths, names, possibly secrets)."
+#define MEM   "Reveals: where code lies in memory (helps attacks on other ways in)."
+
+enum { A_NONE, A_FILTER, A_LOG, A_PROTO, A_SYMBOL, A_ADDRESS };
+static const struct {
+    const char *name, *cmd, *description, *schema;
+    int args;
+} T[] = {
+    { "arda_version", "VERSION", "ARDA's protocol and agent version. " LOW, "{\"type\":\"object\",\"additionalProperties\":false}", A_NONE },
+    { "arda_status", "STATUS", "The diagnostic agent's own state: uptime, connections, limits. " LOW, "{\"type\":\"object\",\"additionalProperties\":false}", A_NONE },
+    { "arda_sysinfo", "SYSINFO", "AROS version, CPU, clocks and system time. " SYS, "{\"type\":\"object\",\"additionalProperties\":false}", A_NONE },
+    { "arda_memory", "MEMORY", "Free and total memory by type, and exec's memory headers. " SYS, "{\"type\":\"object\",\"additionalProperties\":false}", A_NONE },
+    { "arda_tasks", "TASKS", "Tasks and processes with state, priority, stack and CPU use; optional name filter. " SYS,
+      "{\"type\":\"object\",\"properties\":{\"filter\":{\"type\":\"string\",\"maxLength\":32}},\"additionalProperties\":false}", A_FILTER },
+    { "arda_libs", "LIBS", "Libraries in memory: name, version, open count. " SYS, "{\"type\":\"object\",\"additionalProperties\":false}", A_NONE },
+    { "arda_devices", "DEVICES", "Devices in memory: name, version, open count. " SYS, "{\"type\":\"object\",\"additionalProperties\":false}", A_NONE },
+    { "arda_resources", "RESOURCES", "Resources in memory. " SYS, "{\"type\":\"object\",\"additionalProperties\":false}", A_NONE },
+    { "arda_ports", "PORTS", "Public message ports and their owners. " SYS, "{\"type\":\"object\",\"additionalProperties\":false}", A_NONE },
+    { "arda_semaphores", "SEMAPHORES", "Public semaphores, owners and waiters. " SYS, "{\"type\":\"object\",\"additionalProperties\":false}", A_NONE },
+    { "arda_log_status", "LOG STATUS", "State of the trace ring and of the log sources. " LOW, "{\"type\":\"object\",\"additionalProperties\":false}", A_NONE },
+    { "arda_log_read", "LOG READ", "The newest entries of the system-wide log ring, oldest first. " LOGS,
+      "{\"type\":\"object\",\"properties\":{\"count\":{\"type\":\"integer\",\"minimum\":1,\"maximum\":100},"
+      "\"since\":{\"type\":\"integer\",\"minimum\":0,\"maximum\":2147483647},\"source\":{\"type\":\"string\",\"enum\":[\"agent\",\"app\",\"syslog\"]}},"
+      "\"additionalProperties\":false}", A_LOG },
+    { "arda_net_status", "NET STATUS", "TCP/IP stack summary: host name, interfaces, routes, DNS servers. " NET, "{\"type\":\"object\",\"additionalProperties\":false}", A_NONE },
+    { "arda_net_interfaces", "NET INTERFACES", "Network interfaces with addresses and counters. " NET, "{\"type\":\"object\",\"additionalProperties\":false}", A_NONE },
+    { "arda_net_routes", "NET ROUTES", "The routing table. " NET, "{\"type\":\"object\",\"additionalProperties\":false}", A_NONE },
+    { "arda_net_arp", "NET ARP", "The ARP table: neighbours and their hardware addresses. " NET, "{\"type\":\"object\",\"additionalProperties\":false}", A_NONE },
+    { "arda_net_stats", "NET STATS", "IP, TCP and UDP counters of the stack. " NET,
+      "{\"type\":\"object\",\"properties\":{\"protocol\":{\"type\":\"string\",\"enum\":[\"IP\",\"TCP\",\"UDP\",\"ALL\"]}},\"additionalProperties\":false}", A_PROTO },
+    { "arda_modules", "MODULES", "Modules known to debug.library with their address ranges; optional name filter. " MEM,
+      "{\"type\":\"object\",\"properties\":{\"filter\":{\"type\":\"string\",\"maxLength\":32}},\"additionalProperties\":false}", A_FILTER },
+    { "arda_symbol", "SYMBOL", "The symbols at up to 8 addresses. " MEM,
+      "{\"type\":\"object\",\"properties\":{\"addresses\":{\"type\":\"array\",\"items\":{\"type\":\"string\",\"maxLength\":18},\"minItems\":1,\"maxItems\":8}},"
+      "\"required\":[\"addresses\"],\"additionalProperties\":false}", A_SYMBOL },
+    { "arda_address", "ADDRESS", "Where a symbol (or a prefix ending in *) lies; optional module. " MEM,
+      "{\"type\":\"object\",\"properties\":{\"symbol\":{\"type\":\"string\",\"minLength\":1,\"maxLength\":48},\"module\":{\"type\":\"string\",\"maxLength\":32}},"
+      "\"required\":[\"symbol\"],\"additionalProperties\":false}", A_ADDRESS },
+};
+#define NT (sizeof T / sizeof *T)
+
+static mcp_node snodes[NT][40];
+static mcp_tool tools[NT];
+static int ntools;
+static int index_of[NT];            /* tools[i] is T[index_of[i]] */
+
+/* ---- arguments to a command line ---- */
+static int word_ok(const char *s, const char *extra)
+{
+    for (; *s; s++)
+        if (!((*s >= 'A' && *s <= 'Z') || (*s >= 'a' && *s <= 'z') || (*s >= '0' && *s <= '9') || strchr(extra, *s))) return 0;
+    return 1;
+}
+
+/* A string argument, copied and terminated; its length, or -1 when it is not a string or too long. */
+static long get_str(const mcp_doc *d, int node, char *v, size_t cap)
+{
+    long n = mcp_json_str_copy(d, node, v, cap - 1);
+    if (n < 0) return -1;
+    v[n] = 0;
+    return n;
+}
+
+/* NULL and the line, or a static reason the arguments are refused (not ARDA's text). */
+static const char *line_for(int t, const char *args, size_t alen, char *line, size_t cap)
+{
+    mcp_node nodes[64];
+    mcp_doc d;
+    char v[64];
+    int root = 0, k;
+    long long n;
+    snprintf(line, cap, "%s", T[t].cmd);
+    if (T[t].args == A_NONE) return NULL;
+    if (mcp_json_parse(args, alen, nodes, 64, &d) < 0) return "arguments are not JSON";
+    switch (T[t].args) {
+    case A_FILTER:
+        if ((k = mcp_json_get(&d, root, "filter")) >= 0) {
+            if (get_str(&d, k, v, sizeof v) < 0 || !word_ok(v, "_.-:")) return "filter: letters, digits and _ . - : only";
+            if (v[0]) snprintf(line + strlen(line), cap - strlen(line), " %s", v);
+        }
+        return NULL;
+    case A_LOG:
+        n = 50;
+        if ((k = mcp_json_get(&d, root, "count")) >= 0 && mcp_json_int(&d, k, (int64_t *)&n) != MCP_INT_OK) return "count: an integer";
+        snprintf(line + strlen(line), cap - strlen(line), " %lld", n);
+        if ((k = mcp_json_get(&d, root, "since")) >= 0 && mcp_json_int(&d, k, (int64_t *)&n) == MCP_INT_OK)
+            snprintf(line + strlen(line), cap - strlen(line), " SINCE=%lld", n);
+        if ((k = mcp_json_get(&d, root, "source")) >= 0 && get_str(&d, k, v, sizeof v) > 0 && word_ok(v, ""))
+            snprintf(line + strlen(line), cap - strlen(line), " SRC=%s", v);
+        return NULL;
+    case A_PROTO:
+        if ((k = mcp_json_get(&d, root, "protocol")) >= 0 && get_str(&d, k, v, sizeof v) > 0 && word_ok(v, ""))
+            snprintf(line + strlen(line), cap - strlen(line), " %s", v);
+        return NULL;
+    case A_SYMBOL: {
+        int a = mcp_json_get(&d, root, "addresses"), i;
+        if (a < 0 || d.nodes[a].type != MCP_J_ARR) return "addresses: a list of 0x... strings";
+        for (i = a + 1; i < d.nodes[a].end; i = d.nodes[i].end) {
+            if (get_str(&d, i, v, sizeof v) < 3 || v[0] != '0' || (v[1] | 32) != 'x' || !word_ok(v + 2, "")) return "addresses: 0x and hexadecimal digits";
+            snprintf(line + strlen(line), cap - strlen(line), " %s", v);
+        }
+        return NULL;
+    }
+    case A_ADDRESS:
+        if ((k = mcp_json_get(&d, root, "symbol")) < 0 || get_str(&d, k, v, sizeof v) < 1 || !word_ok(v, "_.*")) return "symbol: letters, digits and _ . * only";
+        snprintf(line + strlen(line), cap - strlen(line), " %s", v);
+        if ((k = mcp_json_get(&d, root, "module")) >= 0) {
+            if (get_str(&d, k, v, sizeof v) < 0 || !word_ok(v, "_.-")) return "module: letters, digits and _ . - only";
+            if (v[0]) snprintf(line + strlen(line), cap - strlen(line), " %s", v);
+        }
+        return NULL;
+    }
+    return NULL;
+}
+
+/* ---- an ARDA response to JSON ---- */
+struct emit { mcp_writer *w; int open; };
+static void field(void *ctx, const char *k, size_t kl, const char *v, size_t vl)
+{
+    struct emit *e = ctx;
+    char key[48];
+    if (!k) return;                                         /* the tag was written by the caller */
+    if (kl >= sizeof key) kl = sizeof key - 1;
+    memcpy(key, k, kl); key[kl] = 0;
+    mcp_w_key(e->w, key);
+    mcp_w_latin1(e->w, v, vl);
+}
+struct tagger { char tag[32]; int has; };
+static void tag_of(void *ctx, const char *k, size_t kl, const char *v, size_t vl)
+{
+    struct tagger *t = ctx;
+    (void)kl;
+    if (!k && !t->has) { if (vl >= sizeof t->tag) vl = sizeof t->tag - 1; memcpy(t->tag, v, vl); t->tag[vl] = 0; t->has = 1; }
+}
+
+/* {"text": ...} or {"fields": {...}, "records": [{"tag":..., ...}], "truncated": bool} */
+static void to_json(const arda_rx *rx, mcp_writer *w)
+{
+    struct emit e = { w, 0 };
+    const char *l = NULL;
+    mcp_w_obj(w);
+    if (rx->kind == ARDA_OK_LINE) {
+        mcp_w_key(w, "text");
+        mcp_w_latin1(w, arda_rx_text(rx), strlen(arda_rx_text(rx)));
+        mcp_w_obj_end(w);
+        return;
+    }
+    mcp_w_key(w, "fields");
+    mcp_w_obj(w);
+    while ((l = arda_rx_line(rx, l)) != NULL) {             /* untagged lines: the fields */
+        struct tagger t = { { 0 }, 0 };
+        arda_fields(l, tag_of, &t);
+        if (!t.has) arda_fields(l, field, &e);
+    }
+    mcp_w_obj_end(w);
+    mcp_w_key(w, "records");
+    mcp_w_arr(w);
+    while ((l = arda_rx_line(rx, l)) != NULL) {             /* tagged lines: the records */
+        struct tagger t = { { 0 }, 0 };
+        arda_fields(l, tag_of, &t);
+        if (!t.has) continue;
+        mcp_w_obj(w);
+        mcp_w_key(w, "tag");
+        mcp_w_latin1(w, t.tag, strlen(t.tag));
+        arda_fields(l, field, &e);
+        mcp_w_obj_end(w);
+    }
+    mcp_w_arr_end(w);
+    mcp_w_key(w, "truncated");
+    mcp_w_bool(w, rx->truncated);
+    mcp_w_obj_end(w);
+}
+
+/* ---- the provider task ---- */
+static mcp_session *session;
+static uint64_t gen;
+static volatile int stopping, ended;
+static struct Task *volatile provtask;
+static volatile ULONG provmask;
+static UWORD ardaport = 7777;
+static char rxbuf[65536 + 512];
+
+static void say(mcp_pcall *c, uint64_t serial, const char *text)
+{
+    mcp_writer w;
+    mcp_w_init(&w, c->buf, c->cap);
+    mcp_w_cstr(&w, text);
+    McpProvAnswer(c, &serial, (ULONG)w.len, 1);
+}
+
+static void provider(void)
+{
+    BYTE sig = AllocSignal(-1);
+    arda_conn conn = { NULL, -1 };
+    int up = 0;
+    mcp_pcall *c;
+    McpProvSetWake(session, &gen, FindTask(NULL), 1UL << sig);
+    provmask = 1UL << sig;
+    provtask = FindTask(NULL);
+    for (;;) {
+        while ((c = McpProvTake(session, &gen)) != NULL) {
+            uint64_t serial = c->serial;
+            int i, t = -1, rc = ARDA_C_CONNECT, attempt;
+            char line[ARDA_MAX_LINE + 1];
+            const char *why;
+            arda_rx rx;
+            mcp_writer w;
+            for (i = 0; i < ntools; i++) if (c->tool == &tools[i]) t = index_of[i];
+            if (t < 0) { say(c, serial, "unknown tool"); continue; }
+            if ((why = line_for(t, c->buf, c->len, line, sizeof line)) != NULL) { say(c, serial, why); continue; }
+            for (attempt = 0; attempt < 2; attempt++) {     /* ARDA drops an idle client: one new try */
+                if (!up) { up = arda_connect(&conn, 0x7F000001, ardaport, 1UL << sig, 3000) == ARDA_C_OK; if (!up) arda_close(&conn); }
+                if (!up) { rc = ARDA_C_CONNECT; break; }
+                arda_rx_init(&rx, rxbuf, sizeof rxbuf);
+                rc = arda_command(&conn, line, &rx, 0, 10000);
+                if (rc == ARDA_C_OK) break;
+                arda_close(&conn);
+                up = 0;
+            }
+            if (rc == ARDA_C_CONNECT) { say(c, serial, "ARDA is not reachable on 127.0.0.1 (is it running?)"); continue; }
+            if (rc != ARDA_C_OK) { say(c, serial, rc == ARDA_C_LIMIT ? "ARDA's answer is larger than this provider reads" : "ARDA did not answer properly"); continue; }
+            if (rx.kind == ARDA_ERR) {
+                char m[64];
+                snprintf(m, sizeof m, "ARDA refused the command (ERR %d)", rx.code);   /* its text stays out */
+                say(c, serial, m);
+                continue;
+            }
+            mcp_w_init(&w, c->buf, c->cap);
+            to_json(&rx, &w);
+            if (w.err) say(c, serial, "the answer does not fit this endpoint's call buffer");
+            else McpProvAnswer(c, &serial, (ULONG)w.len, 0);
+        }
+        if (stopping && McpProvClose(session, &gen)) break;
+        Wait(1UL << sig);
+    }
+    arda_close(&conn);
+    Forbid();
+    provtask = NULL;
+    FreeSignal(sig);
+    ended = 1;
+}
+
+#define TEMPLATE "EXPOSE/M/A,LISTEN/K,PORT/K/N,PUBLISH/K,ARDAPORT/K/N"
+enum { O_EXPOSE, O_LISTEN, O_PORT, O_PUBLISH, O_ARDAPORT, O_N };
+
+int main(void)
+{
+    IPTR o[O_N] = { 0 };
+    struct RDArgs *rd = ReadArgs(TEMPLATE, o, NULL);
+    const char *why = NULL;
+    unsigned a = 127, b = 0, cc = 0, dd = 1, i;
+    char **e;
+    APTR ep = NULL;
+    LONG port;
+    if (!rd) { PrintFault(IoErr(), "ardamcp"); return 20; }
+    port = o[O_PORT] ? *(LONG *)o[O_PORT] : 8780;
+    if (o[O_ARDAPORT]) ardaport = (UWORD)*(LONG *)o[O_ARDAPORT];
+    if (o[O_LISTEN] && sscanf((char *)o[O_LISTEN], "%u.%u.%u.%u", &a, &b, &cc, &dd) != 4) { printf("bad LISTEN\n"); return 20; }
+    for (i = 0; i < NT; i++)                                /* only what is named is listed or callable */
+        for (e = (char **)o[O_EXPOSE]; e && *e; e++)
+            if (!strcmp(*e, T[i].name)) {
+                mcp_tool *t = &tools[ntools];
+                t->name = T[i].name; t->description = T[i].description; t->input_schema = T[i].schema;
+                t->schema_nodes = snodes[ntools]; t->schema_cap = 40; t->read_only = 1; t->exposed = 1;
+                index_of[ntools++] = (int)i;
+            }
+    if (!ntools) { printf("ardamcp: no tool exposed (EXPOSE names them)\n"); FreeArgs(rd); return 20; }
+    if (!(McpLibBase = OpenLibrary("mcp.library", 0))) { printf("no mcp.library\n"); FreeArgs(rd); return 20; }
+    {
+        struct TagItem t[] = { { MCPA_Address, (IPTR)(a << 24 | b << 16 | cc << 8 | dd) }, { MCPA_Port, (IPTR)port },
+                               { MCPA_Name, (IPTR)"arda" }, { MCPA_Version, (IPTR)"0.1" },
+                               { MCPA_Instructions, (IPTR)"Read-only diagnostics of an AROS system, by its ARDA agent." },
+                               { MCPA_Conns, 3 }, { MCPA_Out, 131072 }, { MCPA_Nodes, 4096 }, { MCPA_MaxTools, 1 }, { MCPA_SchemaNodes, 8 },
+                               { MCPA_Sessions, 1 }, { MCPA_SessionCalls, 3 }, { MCPA_CallBytes, 65536 },
+                               { MCPA_RunMs, 15000 },
+                               { o[O_PUBLISH] ? MCPA_Publish : TAG_IGNORE, o[O_PUBLISH] },
+                               { MCPA_Error, (IPTR)&why }, { TAG_DONE, 0 } };
+        ep = McpEpCreate(t);
+    }
+    if (ep && !(why = (const char *)McpEpStart(ep))) {
+        struct TagItem st[] = { { MCPS_Name, (IPTR)"arda" }, { MCPS_Tools, (IPTR)tools }, { MCPS_ToolCount, (IPTR)ntools },
+                                { MCPS_Error, (IPTR)&why }, { TAG_DONE, 0 } };
+        session = McpEpSessionOpen(ep, st);
+        if (session && McpEpSessionGen(session, &gen)) {
+            struct TagItem pt[] = { { NP_Entry, (IPTR)provider }, { NP_Name, (IPTR)"ardamcp provider" }, { NP_StackSize, 24576 }, { TAG_DONE, 0 } };
+            if (CreateNewProc(pt)) {
+                printf("ardamcp: %d tools on port %ld%s\n", ntools, (long)port, o[O_PUBLISH] ? ", published" : "");
+                Wait(SIGBREAKF_CTRL_C);
+                stopping = 1;
+                for (i = 0; i < 300 && !ended; i++) {
+                    Forbid();
+                    if (provtask) Signal(provtask, provmask);
+                    Permit();
+                    Delay(1);
+                }
+            } else why = "no provider process";
+        }
+    }
+    if (ep) {
+        McpEpStop(ep);
+        printf("ardamcp: done %lu, published %lu\n", (unsigned long)McpEpQuery(ep, MCPE_DONE), (unsigned long)McpEpQuery(ep, MCPE_REGISTRATIONS));
+        if (!McpEpDispose(ep)) printf("ardamcp: endpoint kept (a session is still pinned)\n");
+    }
+    if (why) printf("ardamcp: %s\n", why);
+    CloseLibrary(McpLibBase);
+    FreeArgs(rd);
+    return why ? 20 : 0;
+}

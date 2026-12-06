@@ -1,0 +1,31 @@
+; ISSUE-0018 P1: ARDA's read-only diagnostics as MCP tools through mcp.library (ardamcp), checked
+; from the host (ardamcp_check.py). ARDA on loopback only; some tools exposed, not all.
+Copy C:mcp.library LIBS:
+Execute SYS:System/Network/AROSTCP/S/startnet
+Wait 8
+Run >SYS:out/arda-agent.log SYS:Developer/Debug/ARDA
+Wait 2
+Run >SYS:out/ardamcp.log C:ardamcp EXPOSE arda_version arda_sysinfo arda_tasks arda_net_interfaces LISTEN 0.0.0.0 PORT 8765 PUBLISH "AROS ARDA"
+Wait 4
+Echo >SYS:out/go go
+Lab p2
+If EXISTS SYS:out/stop-arda
+  Skip stoparda
+EndIf
+Wait 1
+Skip p2 BACK
+Lab stoparda
+Status >ENV:apid COMMAND=SYS:Developer/Debug/ARDA
+Break $apid C
+Wait 2
+Echo >SYS:out/arda-stopped x
+Lab wait
+If EXISTS SYS:out/host-done
+  Skip done
+EndIf
+Wait 2
+Skip wait BACK
+Lab done
+Status >ENV:pid COMMAND=C:ardamcp
+Break $pid C
+Wait 4

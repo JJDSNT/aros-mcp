@@ -178,3 +178,7 @@ Placed as **P1b**, after P1 works on loopback, and gated by the conditions above
 - 2026-12-05: begun after ISSUE-0012 (review) and ISSUE-0014 (done). **P0 done**: the ARDA client,
   independent of MCP (checked mechanically), tested on the host and against ARDA on hosted and m68k.
   [Evidence](../research/2026-12-05-arda.md). Next: P1, the provider of the read-only diagnostics.
+- 2026-12-05: **P1 and P1b done**: `ardamcp`, the read-only diagnostics as tools through mcp.library,
+  17 checks on hosted and m68k; the ARDA endpoint found by DNS-SD from the host knowing nothing of the
+  AROS, and used (m68k). The maintainer: P2 and P3 do not wait for TLS to be built on the bench; use
+  off a trusted bench still needs authentication and TLS.

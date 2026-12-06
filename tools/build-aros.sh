@@ -50,6 +50,8 @@ $cc -DMCP_VIA_LIB -o "$lib/mcpcall" src/app/mcpcall.c
 $cc -o "$lib/calltest" tests/aros/calltest.c
 $cc -o "$lib/lifetest" tests/aros/lifetest.c
 $cc -o "$lib/findtest" tests/aros/findtest.c
+# ISSUE-0018 P1: ARDA's diagnostics as tools, through the library
+$cc -o "$lib/ardamcp" src/arda/ardamcp.c src/arda/arda_client.c src/arda/arda_proto.c
 # The trial of ADR 011 through the library: the same providers' sources, sessions by vectors.
 $cc -DMCP_VIA_LIB -o "$lib/provhost" $pv/provhost.c $pv/camdprov.c $pv/rexxprov.c
 $mod -DMCP_VIA_LIB -o "$lib/camdprov" $pv/camdprov.c -lgcc
