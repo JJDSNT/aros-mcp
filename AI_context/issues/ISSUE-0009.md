@@ -49,3 +49,7 @@ MidiHub. Where it lives (own repository or an examples directory) is open.
 - 2026-11-30: moved to tests/poc/camd as a proof of concept without precedent (proposed
   ADR 011). It did not validate provider independence: internal headers, same
   process, synchronous.
+- 2026-12-05: the maintainer moved the demonstrator to ARDA (ISSUE-0018). CAMD stays only as the
+  regression mcp.library needs: `camdprov` in the trial of ADR 011 (`trial.py`, drivers removed on
+  m68k). No further MIDI-specific tests; the m68k crash of `camd.library` with the network MIDI
+  drivers (2026-11-30) is not pursued here.

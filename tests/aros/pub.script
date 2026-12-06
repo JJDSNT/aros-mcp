@@ -1,0 +1,4 @@
+; Publication fails at each of its calls while the server runs (pubtest.c).
+Execute SYS:System/Network/AROSTCP/S/startnet
+Wait 10
+C:pubtest >SYS:out/pub.log

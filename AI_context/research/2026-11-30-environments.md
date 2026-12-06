@@ -40,7 +40,7 @@ AROS_CFLAGS.
 | m68k text sizes | yes (compiler and flags stated); the SDK is of another revision |
 | `GetUpTime()` hosted: 3.7 million readings in 20 s, none back, steps of about 5 ms | yes |
 | `GetUpTime()` m68k | **not measured**: the run was cut off |
-| `camd.library` crash on m68k with `applemidi` or `networkmidi2` | seen on that image only; its drivers are of 11-11. Not looked at on master |
+| `camd.library` crash on m68k with `applemidi` or `networkmidi2` | seen on that image only; its drivers are of 11-11. **Not pursued** (maintainer, 2026-12-05: ARDA is the demonstrator; CAMD only as the library's regression in the trial) |
 | 72 bytes in one round of `starttest` on m68k | not explained |
 | one call of nine D runs on hosted never connected | not traced; looks like aros-matter 0013 |
 

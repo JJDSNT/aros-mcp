@@ -1,0 +1,12 @@
+; Latency by model (tests/bench): S, S+, W, C in one program; A as whole HTTP calls to a server;
+; a provider module loaded with LoadSeg(). Times are measured only with nothing else running.
+Execute SYS:System/Network/AROSTCP/S/startnet
+Wait 8
+C:provbench 1000 >SYS:out/provbench.log
+Run >SYS:out/srv.log C:mcpserver EXPOSE list_volumes
+Wait 2
+C:httpbench 127.0.0.1 8765 list_volumes 50 >SYS:out/httpbench.log
+C:modbench C:modprov 100 >SYS:out/modbench.log
+Status >ENV:pid COMMAND=C:mcpserver
+Break $pid C
+Wait 2

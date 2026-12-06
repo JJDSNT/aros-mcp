@@ -1,13 +1,14 @@
-/* mcp.library: L1 and L2 of ISSUE-0012. Internal and unstable: no public header, no
+/* mcp.library: L1 to L5 of ISSUE-0012. Internal and unstable: no public header, no
  * stable vector, no version promise. Built without startup code or a C library; it opens
  * dos.library and utility.library itself.
  *
- * Expunge is refused while anything holds the library: an opener (lib_OpenCnt) or an
- * internal hold (b_holds: an endpoint not yet disposed, whoever made it; an endpoint is
- * not disposed while a provider session of it is pinned). A refused
- * expunge leaves LIBF_DELEXP set and the last close finishes it. An opener that dies
- * without closing keeps its count (ADR 006): the library is not unloaded then, and does
- * not guess. */
+ * Expunge is refused while anything holds the library: a live opener, an endpoint in use, a
+ * client call running, a provider session pinned (the reason is visible: Query MCPQ_WHY). What
+ * a task that is gone abandoned is recovered (L5, mcplib_life.c): its opens are taken off, its
+ * endpoints stop and are freed once nothing of them is pinned, its running calls are marked so
+ * that nobody signals it. Operations that are not quiescent are never recovered: a lent call of a
+ * provider that died stays quarantined until the endpoint's owner proves it. A refused expunge
+ * leaves LIBF_DELEXP set and the last close finishes it. */
 #include <exec/types.h>
 #include <exec/resident.h>
 #include <exec/libraries.h>
@@ -20,29 +21,59 @@
 
 #define LIBNAME "mcp.library"
 #define LIBVER 0
-#define LIBREV 4
+#define LIBREV 5
 
 struct ExecBase *SysBase;
 struct DosLibrary *DOSBase;
 struct Library *UtilityBase;
 
 static const char libname[] = LIBNAME;
-static const char libid[] = "mcp.library 0.4 (5.12.2026) internal, unstable\r\n";
+static const char libid[] = "mcp.library 0.5 (5.12.2026) internal, unstable\r\n";
 
+void lib_hook_install(struct McpBase *b);
+void lib_hook_remove(struct McpBase *b);
+void lib_free_calls(struct McpBase *b);
+
+/* Under Forbid() (exec calls Open, Close and Expunge so). Must not wait. */
 static BPTR unload(struct McpBase *b)
 {
     BPTR seg;
-    if (b->b_lib.lib_OpenCnt || b->b_holds) {
+    lib_reclaim(b);
+    if (b->b_lib.lib_OpenCnt || b->b_holds || b->b_running) {
         b->b_lib.lib_Flags |= LIBF_DELEXP;
         b->b_refused++;
         return BNULL;
     }
     seg = b->b_seglist;
     Remove(&b->b_lib.lib_Node);
+    lib_hook_remove(b);
+    lib_free_calls(b);              /* never disposed: no opener is left who could reach them */
     CloseLibrary(UtilityBase);
     CloseLibrary((struct Library *)DOSBase);
     FreeMem((UBYTE *)b - b->b_lib.lib_NegSize, b->b_lib.lib_NegSize + b->b_lib.lib_PosSize);
     return seg;
+}
+
+/* Who opened, by task identity; a bounded table. */
+static void opener(struct McpBase *b, int delta)
+{
+    ULONG id = GetETaskID(FindTask(NULL));
+    int i, free_ = -1;
+    for (i = 0; i < MAX_OPENERS; i++) {
+        if (id && b->b_openers[i].id == id) {
+            if (delta < 0 && b->b_openers[i].count == 0) break;
+            b->b_openers[i].count += (ULONG)delta;
+            if (b->b_openers[i].count == 0) {
+                b->b_openers[i].id = 0;
+                lib_orphan_by(b, id);   /* it let go of the library: what it made is abandoned */
+            }
+            return;
+        }
+        if (!b->b_openers[i].id && free_ < 0) free_ = i;
+    }
+    if (delta > 0 && id && free_ >= 0) { b->b_openers[free_].id = id; b->b_openers[free_].count = 1; return; }
+    if (delta > 0) b->b_untracked++;
+    else if (b->b_untracked) b->b_untracked--;
 }
 
 AROS_LH1(struct Library *, Open, AROS_LHA(ULONG, version, D0), struct McpBase *, b, 1, Mcp)
@@ -52,6 +83,7 @@ AROS_LH1(struct Library *, Open, AROS_LHA(ULONG, version, D0), struct McpBase *,
     b->b_lib.lib_OpenCnt++;
     b->b_lib.lib_Flags &= ~LIBF_DELEXP;
     b->b_opens++;
+    opener(b, 1);
     return &b->b_lib;
     AROS_LIBFUNC_EXIT
 }
@@ -60,7 +92,9 @@ AROS_LH0(BPTR, Close, struct McpBase *, b, 2, Mcp)
 {
     AROS_LIBFUNC_INIT
     b->b_closes++;
-    if (--b->b_lib.lib_OpenCnt == 0 && (b->b_lib.lib_Flags & LIBF_DELEXP))
+    opener(b, -1);
+    if (b->b_lib.lib_OpenCnt) b->b_lib.lib_OpenCnt--;
+    if (b->b_lib.lib_OpenCnt == 0 && (b->b_lib.lib_Flags & LIBF_DELEXP))
         return unload(b);
     return BNULL;
     AROS_LIBFUNC_EXIT
@@ -95,6 +129,18 @@ AROS_LH1(IPTR, Query, AROS_LHA(ULONG, what, D0), struct McpBase *, b, 5, Mcp)
     case MCPQ_HOLDS: r = b->b_holds; break;
     case MCPQ_REVISION: r = LIBREV; break;
     case MCPQ_ENDPOINTS: r = b->b_endpoints; break;
+    case MCPQ_WHY: r = lib_why(b); break;
+    case MCPQ_RECOVERED: r = b->b_recovered; break;
+    case MCPQ_RECLAIMED: r = b->b_reclaimed; break;
+    case MCPQ_RUNNING: r = b->b_running; break;
+    case MCPQ_CALLS: r = b->b_ncalls; break;
+    case MCPQ_HOOKED: r = (IPTR)b->b_hooked; break;
+    case MCPQ_ORPHANS: {
+        struct MinNode *n;
+        r = 0;
+        for (n = b->b_eps.mlh_Head; n->mln_Succ; n = n->mln_Succ) r += (IPTR)ep_orphaned((mcp_ep *)n);
+        break;
+    }
     default: r = (IPTR)-1; break;
     }
     Permit();
@@ -221,7 +267,7 @@ AROS_LH3(void, WInit, AROS_LHA(mcp_writer *, w, A0), AROS_LHA(char *, buf, A1), 
 
 /* Client calls (L4); nothing of the endpoint. */
 AROS_LH1(APTR, CallCreate, AROS_LHA(struct TagItem *, tags, A0), struct McpBase *, b, 40, Mcp)
-{ AROS_LIBFUNC_INIT (void)b; return call_create(tags); AROS_LIBFUNC_EXIT }
+{ AROS_LIBFUNC_INIT return call_create(b, tags); AROS_LIBFUNC_EXIT }
 AROS_LH4(LONG, CallRun, AROS_LHA(APTR, c, A0), AROS_LHA(const char *, method, A1), AROS_LHA(const char *, tool, A2),
          AROS_LHA(const char *, args, A3), struct McpBase *, b, 41, Mcp)
 { AROS_LIBFUNC_INIT (void)b; return call_run(c, method, tool, args); AROS_LIBFUNC_EXIT }
@@ -310,6 +356,9 @@ AROS_UFH3(struct Library *, McpInit,
     b->b_lib.lib_IdString = (APTR)libid;
     b->b_seglist = seglist;
     b->b_holds = b->b_opens = b->b_closes = b->b_refused = b->b_endpoints = 0;
+    NEWLIST((struct List *)&b->b_eps);
+    NEWLIST((struct List *)&b->b_calls);
+    lib_hook_install(b);
     return &b->b_lib;
     AROS_USERFUNC_EXIT
 }

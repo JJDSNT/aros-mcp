@@ -1,0 +1,6 @@
+; L5 of ISSUE-0012: tasks that go without cleaning up, and expunge with everything (lifetest.c).
+Copy C:mcp.library LIBS:
+Execute SYS:System/Network/AROSTCP/S/startnet
+Wait 8
+C:lifetest >SYS:out/life.log
+Echo >>SYS:out/life.log "rc $RC"

@@ -7,15 +7,42 @@
 #include "../core/mcp_prov.h"
 #include "mcplib_priv.h"
 
+#include <exec/lists.h>
+#include <utility/hooks.h>
+
+#define MAX_OPENERS 16
+
 struct McpBase {
     struct Library b_lib;
     BPTR b_seglist;
     ULONG b_holds;                  /* internal references: endpoints not disposed */
     ULONG b_opens, b_closes, b_refused, b_endpoints;
+    /* L5: who holds what, by task identity (GetETaskID), under Forbid() */
+    struct MinList b_eps, b_calls;
+    struct { ULONG id, count; } b_openers[MAX_OPENERS];
+    ULONG b_untracked;              /* opens the table had no room for: never recovered */
+    ULONG b_recovered;              /* opens of dead tasks taken off */
+    ULONG b_reclaimed;              /* abandoned endpoints freed */
+    ULONG b_running;                /* calls running now: not quiescent */
+    ULONG b_ncalls;                 /* call blocks alive */
+    APTR b_taskres;
+    struct Hook b_hook;
+    int b_hooked;
 };
+
+/* Inside the library: what the task-gone hook, the expunge and the reclaim share. */
+void lib_orphan_by(struct McpBase *b, ULONG id);
+void lib_task_gone(struct McpBase *b, ULONG id);
+int lib_reclaim(struct McpBase *b);
+ULONG lib_why(struct McpBase *b);
 
 typedef struct mcp_ep mcp_ep;
 mcp_ep *ep_create(struct McpBase *b, struct TagItem *tags);
+void ep_task_gone(mcp_ep *e, ULONG id);
+int ep_reclaimable(mcp_ep *e);
+int ep_orphaned(mcp_ep *e);
+int ep_pinned(mcp_ep *e);
+void ep_free(mcp_ep *e);
 const char *ep_add_tool(mcp_ep *e, struct TagItem *tags);
 const char *ep_start(mcp_ep *e);
 LONG ep_stop(mcp_ep *e);
@@ -32,7 +59,9 @@ LONG prov_over(mcp_session *s, const uint64_t *gen);
 LONG prov_wanted(mcp_pcall *c, const uint64_t *serial);
 void prov_signal(mcp_session *s, const uint64_t *gen);
 typedef struct mcp_ccall mcp_ccall;
-mcp_ccall *call_create(struct TagItem *tags);
+mcp_ccall *call_create(struct McpBase *b, struct TagItem *tags);
+void call_task_gone(mcp_ccall *c, ULONG id);
+void call_free(mcp_ccall *c);
 LONG call_run(mcp_ccall *c, const char *method, const char *tool, const char *args);
 LONG call_cancel(mcp_ccall *c, const uint64_t *turn);
 LONG call_turn(mcp_ccall *c, uint64_t *out);

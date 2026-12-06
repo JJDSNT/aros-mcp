@@ -1,0 +1,4 @@
+; Every failure point of a server's start (starttest.c): refused, nothing left, starts again.
+Execute SYS:System/Network/AROSTCP/S/startnet
+Wait 8
+C:starttest >SYS:out/start.log

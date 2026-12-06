@@ -35,12 +35,17 @@ struct mcp_sess {
     struct mcp_ep *ep;
     struct Task *volatile task;     /* the provider's, while it may be woken */
     volatile ULONG mask;
+    volatile ULONG task_id;         /* its identity (L5) */
+    volatile int dead;              /* its task went; the endpoint's process declares it gone */
     int slot;
     mcp_session s;
 };
 
 struct mcp_ep {
+    struct MinNode node;            /* in the library's list (L5) */
     struct McpBase *base;
+    ULONG creator;                  /* GetETaskID() of the task that made it */
+    volatile int orphaned;          /* its creator is gone, or let go of the library */
     mcp_profile prof;
     mcp_loop_config cfg;
     mcp_server server;
@@ -214,7 +219,9 @@ mcp_ep *ep_create(struct McpBase *b, struct TagItem *tags)
     e->cfg.burst = (int)GetTagData(MCPA_Burst, 100, tags);
     e->state = MCPS_CREATED;
 
+    e->creator = GetETaskID(FindTask(NULL));
     Forbid();
+    AddTail((struct List *)&b->b_eps, (struct Node *)&e->node);
     b->b_holds++;
     b->b_endpoints++;
     Permit();
@@ -272,6 +279,20 @@ static int any_pinned(mcp_ep *e)
     return 0;
 }
 
+/* In the endpoint's process before every wait (L5): what the task-gone hook marked. */
+static long ep_tick(void *v)
+{
+    mcp_ep *e = v;
+    int i;
+    if (e->orphaned) plat_stop(&e->net);
+    for (i = 0; i < e->nsess; i++)
+        if (e->sess[i].dead) {
+            e->sess[i].dead = 0;
+            mcp_prov_gone(&e->sess[i].s, 0);        /* gone, not proven ended */
+        }
+    return -1;
+}
+
 static void ready(void *v)
 {
     mcp_ep *e = v;
@@ -285,6 +306,7 @@ static void ep_entry(void)
     mcp_ep *e = FindTask(NULL)->tc_UserData;
     int rc = -1;
     if (plat_init(&e->net)) {
+        plat_set_tick(&e->net, 0, ep_tick, e);
         rc = mcp_loop_run(e->loop, &e->net, ready, e);
         /* Sessions outlive the loop: a provider that closes later must not signal this
          * process, which is about to go, nor workers that are gone. */
@@ -380,10 +402,11 @@ LONG ep_dispose(mcp_ep *e)
     if (e->state != MCPS_CREATED && e->state != MCPS_STOPPED) return 0;
     if (any_pinned(e) || (e->hosted && !mcp_host_done(&e->host))) return 0;
     b = e->base;
-    FreeVec(e);
     Forbid();
+    Remove((struct Node *)&e->node);
     b->b_holds--;
     Permit();
+    FreeVec(e);
     return 1;
 }
 
@@ -466,7 +489,7 @@ void ep_session_gone(void *h, LONG ended)
 {
     struct mcp_sess *w = of(h);
     if (!w || !w->ep->hosted) return;
-    if (ended) { Forbid(); w->task = NULL; Permit(); }
+    if (ended) { Forbid(); w->task = NULL; w->task_id = 0; Permit(); }
     mcp_prov_gone(&w->s, ended != 0);
 }
 
@@ -520,7 +543,7 @@ LONG prov_close(mcp_session *s, const uint64_t *gen)
     done = mcp_prov_close(s, *gen);
     if (done) {
         Forbid();
-        if (w->s.gen == *gen) w->task = NULL;
+        if (w->s.gen == *gen) { w->task = NULL; w->task_id = 0; }
         Permit();
     }
     return done;
@@ -556,6 +579,59 @@ LONG prov_set_wake(mcp_session *s, const uint64_t *gen, struct Task *task, ULONG
     Forbid();
     w->task = task;
     w->mask = mask;
+    w->task_id = task ? GetETaskID(task) : 0;
     Permit();
     return 1;
 }
+
+/* ---- L5: what the library's task-gone hook and expunge ask of an endpoint (under Forbid) ---- */
+
+void ep_task_gone(mcp_ep *e, ULONG id)
+{
+    int i, wake = 0;
+    if (e->creator == id && !e->orphaned) { e->orphaned = 1; wake = 1; }
+    for (i = 0; i < e->nsess; i++)
+        if (e->sess[i].task_id == id) {
+            e->sess[i].task = NULL;                 /* nobody signals a dead task */
+            e->sess[i].task_id = 0;
+            e->sess[i].dead = 1;
+            wake = 1;
+        }
+    /* RUNNING under Forbid(): the process exists (it leaves under Forbid() after STOPPED). */
+    if (wake && e->state == MCPS_RUNNING) Signal(e->net.owner, e->net.wake_mask);
+}
+
+int ep_orphaned(mcp_ep *e) { return e->orphaned; }
+
+/* The plat's semaphore is the pool's lock; it exists once the endpoint has been started. */
+static int pinned_locked(mcp_ep *e)
+{
+    int i;
+    for (i = 0; i < e->nsess; i++)
+        if (e->sess[i].s.charged || e->sess[i].s.unproven) return 1;
+    return 0;
+}
+
+int ep_pinned(mcp_ep *e)
+{
+    int p;
+    if (!e->hosted || (e->state != MCPS_RUNNING && e->state != MCPS_STOPPED)) return 0;
+    if (!AttemptSemaphore(&e->net.sem)) return 1;   /* in use this very moment: say so */
+    p = pinned_locked(e);
+    ReleaseSemaphore(&e->net.sem);
+    return p;
+}
+
+/* Orphaned, its process gone (STOPPED seen under Forbid()), nothing pinned, the directory free. */
+int ep_reclaimable(mcp_ep *e)
+{
+    int ok;
+    if (!e->orphaned || (e->state != MCPS_CREATED && e->state != MCPS_STOPPED)) return 0;
+    if (!e->hosted) return 1;
+    if (!AttemptSemaphore(&e->net.sem)) return 0;
+    ok = !pinned_locked(e) && mcp_host_done(&e->host);
+    ReleaseSemaphore(&e->net.sem);
+    return ok;
+}
+
+void ep_free(mcp_ep *e) { FreeVec(e); }

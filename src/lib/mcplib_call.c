@@ -23,10 +23,13 @@
 #define ALIGN16(n) (((n) + 15) & ~(size_t)15)
 #define CALL_MAGIC 0x4d43434cUL
 
-enum { CS_IDLE, CS_SETUP, CS_RUNNING };
+enum { CS_IDLE, CS_SETUP, CS_RUNNING, CS_ABANDONED };
 
 struct mcp_ccall {
+    struct MinNode link;            /* in the library's list (L5); first */
     ULONG magic;
+    struct McpBase *base;
+    ULONG runner;                   /* GetETaskID() of the task running it */
     struct SignalSemaphore sem;
     int state;
     uint64_t turn, cancel_turn;     /* the current or last run; a turn cancelled ahead */
@@ -74,7 +77,7 @@ static mcp_ccall *valid(void *h)
     return c && c->magic == CALL_MAGIC ? c : NULL;
 }
 
-mcp_ccall *call_create(struct TagItem *tags)
+mcp_ccall *call_create(struct McpBase *b, struct TagItem *tags)
 {
     const char **why = (const char **)GetTagData(MCPC_Error, 0, tags);
     size_t reqcap = GetTagData(MCPC_Request, 8192, tags), anscap = GetTagData(MCPC_Answer, 65536, tags);
@@ -115,7 +118,20 @@ mcp_ccall *call_create(struct TagItem *tags)
     InitSemaphore(&c->sem);
     c->magic = CALL_MAGIC;
     c->outcome = MCPR_NONE;
+    c->base = b;
+    Forbid();
+    AddTail((struct List *)&b->b_calls, (struct Node *)&c->link);
+    b->b_ncalls++;
+    Permit();
     return c;
+}
+
+static void not_running(mcp_ccall *c)
+{
+    Forbid();
+    if (c->base->b_running) c->base->b_running--;
+    c->runner = 0;
+    Permit();
 }
 
 /* Decides the outcome once; the first decision stays. Under the semaphore. */
@@ -150,6 +166,7 @@ LONG call_run(mcp_ccall *c, const char *method, const char *tool, const char *ar
     long left;
     if (!(c = valid(c)) || !method) return MCPR_BADARGS;
     ObtainSemaphore(&c->sem);
+    if (c->state == CS_ABANDONED) c->state = CS_IDLE;    /* its runner is gone; usable again */
     if (c->state != CS_IDLE) { ReleaseSemaphore(&c->sem); return MCPR_BUSY; }
     c->turn++;
     c->decided = 0;
@@ -163,18 +180,24 @@ LONG call_run(mcp_ccall *c, const char *method, const char *tool, const char *ar
         return MCPR_CANCELLED;
     }
     c->state = CS_SETUP;
+    Forbid();                                       /* running: not quiescent (L5) */
+    c->runner = GetETaskID(FindTask(NULL));
+    c->base->b_running++;
+    Permit();
     ReleaseSemaphore(&c->sem);
 
     if (!plat_init(&c->net)) {
         ObtainSemaphore(&c->sem);
         decide(c, MCPR_NONET, MCPF_NONE);
         c->state = CS_IDLE;
+        not_running(c);
         ReleaseSemaphore(&c->sem);
         return c->outcome;
     }
     ObtainSemaphore(&c->sem);
     if (c->decided) {                               /* cancelled while setting up */
         c->state = CS_IDLE;
+        not_running(c);
         ReleaseSemaphore(&c->sem);
         plat_done(&c->net);
         return c->outcome;
@@ -231,6 +254,7 @@ LONG call_run(mcp_ccall *c, const char *method, const char *tool, const char *ar
     else decide(c, code(rc), rc == MCP_CALL_CONNECT ? MCPF_NONE : MCPF_UNKNOWN);
     if (c->outcome != MCPR_OK) c->kind = MCP_C_INVALID;  /* a cancelled answer is not given */
     c->state = CS_IDLE;                             /* no cancel touches the net after this */
+    not_running(c);
     ReleaseSemaphore(&c->sem);
     plat_done(&c->net);
     return c->outcome;
@@ -241,7 +265,7 @@ LONG call_cancel(mcp_ccall *c, const uint64_t *turn)
     LONG r = 0;
     if (!(c = valid(c)) || !turn) return 0;
     ObtainSemaphore(&c->sem);
-    if (*turn == c->turn && c->state != CS_IDLE && !c->decided) {
+    if (*turn == c->turn && (c->state == CS_SETUP || c->state == CS_RUNNING) && !c->decided) {
         decide(c, MCPR_CANCELLED, c->state == CS_RUNNING ? MCPF_UNKNOWN : MCPF_NONE);
         if (c->state == CS_RUNNING) plat_stop(&c->net);
         r = 1;
@@ -257,7 +281,7 @@ LONG call_turn(mcp_ccall *c, uint64_t *out)
 {
     if (!(c = valid(c)) || !out) return 0;
     ObtainSemaphore(&c->sem);
-    *out = c->state == CS_IDLE ? c->turn + 1 : c->turn;
+    *out = c->state == CS_IDLE || c->state == CS_ABANDONED ? c->turn + 1 : c->turn;
     ReleaseSemaphore(&c->sem);
     return 1;
 }
@@ -273,7 +297,7 @@ IPTR call_query(mcp_ccall *c, ULONG what)
     case MCPQC_STATUS: r = (IPTR)c->status; break;
     case MCPQC_EFFECT: r = (IPTR)c->effect; break;
     case MCPQC_ELAPSED: r = (IPTR)c->elapsed; break;
-    case MCPQC_RUNNING: r = (IPTR)(c->state != CS_IDLE); break;
+    case MCPQC_RUNNING: r = (IPTR)(c->state == CS_SETUP || c->state == CS_RUNNING); break;
     }
     ReleaseSemaphore(&c->sem);
     return r;
@@ -285,7 +309,7 @@ LONG call_answer(mcp_ccall *c, const char **text, ULONG *len)
     mcp_span s;
     if (!(c = valid(c)) || !text || !len) return 0;
     ObtainSemaphore(&c->sem);
-    if (c->state != CS_IDLE || c->outcome != MCPR_OK || c->kind == MCP_C_INVALID) {
+    if ((c->state != CS_IDLE) || c->outcome != MCPR_OK || c->kind == MCP_C_INVALID) {
         ReleaseSemaphore(&c->sem);
         return 0;
     }
@@ -301,9 +325,28 @@ LONG call_dispose(mcp_ccall *c)
     if (!c) return 1;
     if (!(c = valid(c))) return 0;
     ObtainSemaphore(&c->sem);
-    if (c->state != CS_IDLE) { ReleaseSemaphore(&c->sem); return 0; }
+    if (c->state != CS_IDLE && c->state != CS_ABANDONED) { ReleaseSemaphore(&c->sem); return 0; }
     c->magic = 0;
     ReleaseSemaphore(&c->sem);
+    Forbid();
+    Remove((struct Node *)&c->link);
+    if (c->base->b_ncalls) c->base->b_ncalls--;
+    Permit();
     FreeVec(c);
     return 1;
 }
+
+/* L5, under Forbid(): its runner is gone. The run will never go on; it is no longer running,
+ * and no cancel signals the dead task (the state is not SETUP nor RUNNING any more). Its
+ * system resources were the dead task's. */
+void call_task_gone(mcp_ccall *c, ULONG id)
+{
+    if (c->runner != id || (c->state != CS_SETUP && c->state != CS_RUNNING)) return;
+    c->state = CS_ABANDONED;
+    c->decided = 1;
+    c->outcome = MCPR_NONE;
+    c->runner = 0;
+    if (c->base->b_running) c->base->b_running--;
+}
+
+void call_free(mcp_ccall *c) { c->magic = 0; FreeVec(c); }

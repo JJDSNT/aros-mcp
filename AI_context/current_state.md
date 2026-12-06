@@ -90,9 +90,16 @@ what was learned, apart from MCP: [principles](../docs/operation-lifecycle.md).
 
 ## Next
 
-1. **ISSUE-0012, the internal mcp.library**: L1 to L4 done; L5, L6. Nothing technical blocks it.
-2. After L6: generic DNS-SD publication and discovery through the library (0014); ARDA provider (0018), diagnostics first, its first use.
-3. Later, not conditions of it: TLS (0013), registration (0016), DNS-SD gaps (0014), MRTR (0011),
+Order set by the maintainer on 2026-12-05: **finish L5 and L6, then DNS-SD publication and
+discovery through the library (0014), then the ARDA provider (0018), before TLS (0013).** ARDA is
+the demonstrator; CAMD is kept only as the regression the library needs (`camdprov` in the trial of
+ADR 011), with no further MIDI-specific testing.
+
+1. **ISSUE-0012, the internal mcp.library**: L1 to L4 done; L5, L6.
+2. Generic DNS-SD publication and discovery through the library (0014).
+3. ARDA provider (0018), diagnostics first (P0, P1; P1b on the bench).
+4. TLS (0013).
+5. Later, not conditions of it: TLS (0013), registration (0016), DNS-SD gaps (0014), MRTR (0011),
    real hardware (0008).
 
 AROS-wide findings live in aros-matter (ISSUE-0010 application.library, 0011

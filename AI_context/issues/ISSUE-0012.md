@@ -48,6 +48,30 @@ promise. Models A, C and D as they are.
 | L5 | expunge with everything: active client, server, session, quarantine that never returns | refused, reason visible; never a use after unload |
 | L6 | sizes and latencies against the linked programs | m68k |
 
+## L5 design (2026-12-05)
+
+What may hold the library, and which of it can be recovered (guideline 4):
+
+| Reference | Kind | When its task dies (TNA_REMOVED) | Expunge |
+|---|---|---|---|
+| an open (`lib_OpenCnt`) | abandoned if its task is gone | recovered: the dead task's opens are taken off, counted | refused while any live open |
+| an endpoint | abandoned if its creator is gone, or let go: its creator closed its last open | marked orphaned; its own process stops the loop; reclaimed (freed) once stopped and no session pinned | refused while any endpoint, reason visible |
+| a provider session | its wake task gone | registration dropped at once (no signal to a dead task); the endpoint's process declares it gone, not proven ended: posted and taken calls end (503), what was lent stays quarantined | refused while pinned; only `EpSessionGone(s, 1)` from the endpoint's owner proves it |
+| a running call | not quiescent while its task lives | marked abandoned under `Forbid()`; no cancel signals the dead task; its block freed at unload | refused while a call runs |
+| an idle call never disposed | no reference the library acts on | nothing | freed at unload: no opener is left who could reach it |
+
+- Identity by `GetETaskID()`, never by address (principle 27). The hook runs in whoever removes the
+  task, not under `Forbid()`, and must not wait: it marks under `Forbid()` and signals; the owner
+  (an endpoint's process, or the next expunge) acts.
+- Without task.resource, or for a notice missed: abandoned openers and creators are found by
+  `FindTaskByPID()` when an expunge is asked.
+- The reason an expunge was refused is visible (`Query`): live openers, endpoints, orphans not yet
+  reclaimable, running calls, pinned sessions.
+- **Not recoverable, and said**: a program that ends without closing, run from a shell whose
+  process lives on (its opens and endpoints stay with a live task); a plain tool's code unloaded
+  while its endpoint still calls it (the creator must stop it first; the library narrows the window
+  by orphaning at the creator's last close and at its task's end, but cannot close it).
+
 ## Pending: revalidation on the current master
 
 L1 and L2 were validated on images older than upstream/master `cf305037ad` (hosted master
@@ -138,3 +162,7 @@ included; the library must refuse expunge then, and not guess.
   aros-matter B90 (Intuition, ECS, PR #2437 open); without the file, nine runs, none crashed. The
   m68k bench now runs without it. `calltest` recalibrated for m68k (see the L4 evidence).
   **L4 done.** Next: L5.
+- 2026-12-05: **L5 implemented**; `lifetest` passes on hosted master (22 checks).
+  [Evidence](../research/2026-12-05-l5-lifecycle.md). Pending: `lifetest` on m68k and the
+  regression of L1 to L4 with the L5 library (`build/reval.sh`, run started), the 72 560 bytes.
+  Suspension repetitions done: [repetitions](../research/2026-12-05-repetitions.md).

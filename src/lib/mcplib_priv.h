@@ -13,6 +13,20 @@
 #define MCPQ_HOLDS     4            /* internal references now: endpoints not disposed */
 #define MCPQ_REVISION  5
 #define MCPQ_ENDPOINTS 6            /* endpoints created since loaded */
+/* L5: why an expunge would be refused now, and what was recovered */
+#define MCPQ_WHY       7            /* MCPW_ bits below; 0: it would unload */
+#define MCPQ_RECOVERED 8            /* opens of dead tasks taken off */
+#define MCPQ_RECLAIMED 9            /* abandoned endpoints freed */
+#define MCPQ_RUNNING   10           /* client calls running now */
+#define MCPQ_CALLS     11           /* call blocks alive (freed at unload if never disposed) */
+#define MCPQ_ORPHANS   12           /* endpoints abandoned, not yet freed */
+#define MCPQ_HOOKED    13           /* 1: task.resource tells of tasks that go */
+
+#define MCPW_OPENERS   1            /* live opens */
+#define MCPW_ENDPOINTS 2            /* endpoints in use by someone */
+#define MCPW_ORPHANS   4            /* abandoned endpoints still stopping, or with a pinned session */
+#define MCPW_RUNNING   8            /* client calls running */
+#define MCPW_PINNED    16           /* a provider session is pinned: lent calls, quarantine unproven */
 
 /* EpCreate tags. Every bound has the default profile's value unless given; the small
  * profile is a starting point for small machines. The endpoint's memory is one block

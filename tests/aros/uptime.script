@@ -1,0 +1,4 @@
+; GetUpTime(), ReadEClock() and GetSysTime() read for 20 s (uptime.c): steps back, jumps, cost.
+; Nothing else may run on the machine meanwhile.
+Wait 5
+C:uptime 20 >SYS:out/uptime.log
