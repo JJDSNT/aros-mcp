@@ -45,7 +45,8 @@ $(B)/%: tests/host/%.c $(DEPS)
 	@mkdir -p $(B)
 	$(CC) $(WARN) $(SAN) -o $@ $< $(CORE) -lpthread
 
-test: $(B)/test_core $(B)/test_client $(B)/test_pool $(B)/test_prov $(B)/test_ledger $(B)/test_park $(B)/test_parity $(B)/test_start $(B)/test_clock $(B)/two_loops
+test: $(B)/test_arda $(B)/test_core $(B)/test_client $(B)/test_pool $(B)/test_prov $(B)/test_ledger $(B)/test_park $(B)/test_parity $(B)/test_start $(B)/test_clock $(B)/two_loops
+	$(B)/test_arda
 	$(B)/test_client
 	$(B)/test_core
 	$(B)/test_pool
@@ -83,3 +84,9 @@ size-m68k:
 
 clean:
 	rm -rf $(B)
+
+# The ARDA client (ISSUE-0018): built from its own files only, nothing of the MCP core; and the
+# check that it stays so.
+$(B)/test_arda: tests/host/test_arda.c src/arda/arda_proto.c src/arda/arda_proto.h
+	$(CC) $(WARN) $(SAN) -o $@ tests/host/test_arda.c src/arda/arda_proto.c
+	@! nm $@ | grep -q ' mcp_' || { echo "the ARDA client links something of MCP"; exit 1; }

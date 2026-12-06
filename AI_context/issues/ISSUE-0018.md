@@ -1,14 +1,14 @@
 ---
 id: ISSUE-0018
 title: "ARDA as the first use case of mcp.library: diagnostics, then control"
-status: backlog
+status: doing
 priority: high
 type: feature
 owner: jaime
 milestone: none
 created_at: 2026-12-05
 updated_at: 2026-12-05
-blockers: [ISSUE-0012]
+blockers: []
 depends_on: [ISSUE-0012, ISSUE-0010, ISSUE-0013, ISSUE-0014]
 ---
 
@@ -175,3 +175,6 @@ Placed as **P1b**, after P1 works on loopback, and gated by the conditions above
   integration scenario (P1b), with ISSUE-0013 and ISSUE-0014; read-only answers classed by
   what they reveal. Still after L6.
 - 2026-12-05: the publication mechanism itself moved to ISSUE-0014 (generic, after L6); here only its use.
+- 2026-12-05: begun after ISSUE-0012 (review) and ISSUE-0014 (done). **P0 done**: the ARDA client,
+  independent of MCP (checked mechanically), tested on the host and against ARDA on hosted and m68k.
+  [Evidence](../research/2026-12-05-arda.md). Next: P1, the provider of the read-only diagnostics.

@@ -30,6 +30,8 @@ mod="$cc -DMODULE -fno-tree-loop-distribute-patterns -nostartfiles -nostdlib"
 $cc -o "$out/provhost" $pv/provhost.c $pv/camdprov.c $pv/rexxprov.c src/net/mcp_loop.c src/net/plat_aros.c $core
 $mod -o "$out/camdprov" $pv/camdprov.c src/core/mcp_json.c -lgcc
 $mod -o "$out/rexxprov" $pv/rexxprov.c src/core/mcp_json.c -lgcc
+# ISSUE-0018: the ARDA client, from its own files only (nothing of MCP)
+$cc -o "$out/ardatest" tests/aros/ardatest.c src/arda/arda_client.c src/arda/arda_proto.c
 $cc -o "$out/rexxhost" tests/poc/providers/rexxhost.c
 $cc -o "$out/sendmidi" tests/poc/providers/sendmidi.c
 # Through mcp.library (ISSUE-0012): the library has the core and the loop and no C library;
