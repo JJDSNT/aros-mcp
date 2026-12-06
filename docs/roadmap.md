@@ -12,3 +12,16 @@ The first goal is a small native, testable protocol implementation, not a comple
 | M5 | System MCP and application SDK; capability providers outside the library, in the form ADR 011 settles; see ADR 010 | Scoped OS tools, authorization; for providers, native CAMD ownership, real-time separation and tests with each side absent |
 
 Each gate records reproducible commands, versions, outcomes and known limitations. Test lifecycle properties as soon as the relevant mechanism exists; do not defer them to M4. Abnormal local task death is not a leak-free acceptance promise. Review public ABI only after prototype evidence. Prototypes exist for M0 to M3; no gate is closed and no conformance is claimed. State and evidence: AI_context/current_state.md.
+
+## OpenCode interoperability (a parallel workstream)
+
+This workstream is not a gate in the table above and does not change it. Plan and contracts are in
+[opencode-interoperability.md](opencode-interoperability.md).
+
+| Phase | Steps | Status |
+|---|---|---|
+| 1. AROS as an MCP server for the engine | O1 contract, O2 isolated attachment, O3 a native tool through mcp.library with Zune, O4 direct HTTP control, O5 reproducible example | Done on hosted AROS ([ISSUE-0023](../AI_context/issues/ISSUE-0023.md)). m68k not run. |
+| 2. AROS as an MCP client front end for the engine | O6 discovery through `McpFind`, O7 one list of engine-known and discovered servers, O8 connect and manage, O9 the engine using remote tools through mcp.library, O10 validation in both directions | Assessed, not started ([ISSUE-0024](../AI_context/issues/ISSUE-0024.md)) |
+
+Neither phase waits for aros-websockets or for the TLS consolidation. The example is not part of
+mcp.library's ABI.

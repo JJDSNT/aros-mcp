@@ -27,6 +27,13 @@ Server, legacy era:
    as cancellation); there is no resumable stream to recover a dropped answer.
 2. **`notifications/cancelled` is accepted (202) and not acted on**: without sessions request ids
    are not unique across clients.
+   Evidence from a real client (2026-12-06, OpenCode pilot O4,
+   [note](../research/2026-12-06-opencode-o3-o5.md)): the OpenCode engine v2.4.5 was set to
+   `protocol: legacy`. When interrupted, it sends only `notifications/cancelled` and keeps the
+   connection. The AROS tool then ran to its end, 15 s, and the engine logged the late answer.
+   In `auto` mode the same engine negotiates 2026-07-28 and its cancel stops the tool. This is
+   the evidence asked for before any change. A change needs a correlation design: request ids
+   per client without sessions.
 3. **No server-to-client features**: no GET stream (405), no sampling, elicitation, roots,
    logging or list-changed notifications.
 4. 2025-06-18 and 2025-03-26 are answered with 2025-11-25 (the client decides); the deprecated

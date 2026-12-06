@@ -33,7 +33,25 @@ probes once, legacy initializes, nothing asked for is sent twice (`MCPR_STALE`).
 ([D3](research/2026-12-06-dual-era-d3.md)): hosted AROS in both roles with and without TLS, and
 **Claude Code's own MCP client calling the AROS endpoint natively** (modern era); m68k plaintext in
 both eras. ISSUE-0021 closed; ADR 013 proposed; deferred limitations in ISSUE-0022. Next, per the
-maintainer's recorded direction: the OpenCode pilot ([opencode-interoperability.md](../docs/opencode-interoperability.md)). Pilot step 1 done statically ([contract](research/2026-12-06-opencode-client-mcp-contract.md)): outbound WebSocket, engine as legacy MCP client (2025-11-25, no probe), Basic/`auth_token` or a 60 s single-use ticket, location on the engine's host, attachments absent from `GET /api/mcp`. Step 2 diagnostic done ([note](research/2026-12-06-opencode-attach-step2.md)): the v2.4.5 engine binary, a host responder and a local fake model, 33 checks, 0 failures (`make test-opencode`); tools reach the model through Code Mode, interrupt sends `notifications/cancelled`, a call lost with its connection is reported as an unknown tool, no replay. Next: the `oc_ws` responder on AROS with a native tool through `Call*`. The ARDA anomalies Claude
+maintainer's recorded direction: the OpenCode pilot ([opencode-interoperability.md](../docs/opencode-interoperability.md)). Pilot step 1 done statically ([contract](research/2026-12-06-opencode-client-mcp-contract.md)): outbound WebSocket, engine as legacy MCP client (2025-11-25, no probe), Basic/`auth_token` or a 60 s single-use ticket, location on the engine's host, attachments absent from `GET /api/mcp`. Step 2 diagnostic done ([note](research/2026-12-06-opencode-attach-step2.md)): the v2.4.5 engine binary, a host responder and a local fake model, 33 checks, 0 failures (`make test-opencode`); tools reach the model through Code Mode, interrupt sends `notifications/cancelled`, a call lost with its connection is reported as an unknown tool, no replay. Phase 1 of the widened OpenCode workstream (O1 to O5, ISSUE-0023) is done on hosted AROS ([O3 to O5](research/2026-12-06-opencode-o3-o5.md), [example](../examples/opencode/README.md)):
+
+- **O3.** `mcpattach`, our own bridge with a Zune window, carries engine calls to a native tool
+  through mcp.library. Cancellation reaches the library, effects stay distinct, nothing is
+  replayed, and the window's longest gap is 105 ms. 13 checks on AROS, and 22 checks on the host
+  under ASan/UBSan and under TSAN. TSAN found and fixed a race in `quit`.
+- **O4.** The engine is a direct client of the AROS endpoint: 27 checks over legacy, auto and
+  2026-07-28.
+  - **Fixed:** a query in the request target gave 404 (`mcp_http.c`), which made `auto` fall
+    back to legacy.
+  - **Recorded:** legacy `notifications/cancelled` is not acted on, now with evidence in
+    ISSUE-0022.
+- **O5.** The example and its README.
+- **Not run:** m68k, WSS on the engine leg, and two clients in one location.
+
+Next: phase 2 (O6 to O10, ISSUE-0024, assessed, not started). It covers discovery through
+`McpFind`, one Zune list of engine-known and discovered servers, connect and manage, and the
+engine using remote tools through mcp.library, validated in both directions. It does not wait for
+aros-websockets or for TLS. The ARDA anomalies Claude
 Code reported stay recorded as unverified leads ([ARDA](research/2026-12-05-arda.md)), outside
 the MCP scope.
 
