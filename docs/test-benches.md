@@ -167,3 +167,16 @@ with `-j1`.
   start-up status.
 - m68k (D3): `eram68k.script` with `ERA_PLAIN_ONLY=1` (no TLS: no entropy; no Claude Code: the
   private namespace has no Internet), through `run_amiga.py` and the same host script.
+
+## OpenCode pilot benches
+
+- `make test-opencode OPENCODE=path/to/opencode`: the client-MCP attachment against the pinned
+  engine binary (v2.4.5, `opencode-linux-x64.tar.gz`, sha256 in `tests/opencode/run_pilot.sh`).
+  Test-only and opt-in. It makes `build/oc-venv` (`websockets` 17.4), runs `opencode serve` on
+  127.0.0.1:4096 with a throwaway password and fresh HOME/XDG directories under `build/oc-pilot`,
+  and gives the engine a deterministic local model (`tests/opencode/fake_llm.py`, through the
+  built-in OpenAI-compatible provider). `pilot_check.py` opens the attachments itself
+  (`attach_responder.py`) and prints PASS, FAIL and OBS lines. 2026-12-06: 33 passed, 0 failed,
+  three runs in a row
+  ([note](../AI_context/research/2026-12-06-opencode-attach-step2.md)). A full run takes about a
+  minute.

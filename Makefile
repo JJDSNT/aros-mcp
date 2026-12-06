@@ -7,7 +7,7 @@ CORE = $(wildcard src/core/*.c)
 DEPS = $(CORE) $(wildcard src/core/*.h) tests/host/fixture.h
 B = build
 
-.PHONY: test-era test-era-tls check-noalloc check-plain all test test-tls fuzz size-m68k clean
+.PHONY: test-opencode test-era test-era-tls check-noalloc check-plain all test test-tls fuzz size-m68k clean
 NET = src/net/mcp_loop.c src/net/plat_posix.c
 all: $(B)/mcpcall $(B)/test_client $(B)/test_core $(B)/test_pool $(B)/test_prov $(B)/test_ledger $(B)/test_park $(B)/test_parity $(B)/test_start $(B)/test_clock $(B)/two_loops $(B)/two_loops_tsan $(B)/fuzz $(B)/json_cli $(B)/posix_server $(B)/posix_server_tsan
 
@@ -62,6 +62,16 @@ test-tls: $(B)/posix_server_tls $(B)/tls_multi $(B)/tls_multi_tsan $(B)/tls_clie
 	TLS_MULTI_MIN=8 TSAN_OPTIONS=halt_on_error=1 setarch $$(uname -m) -R python3 tests/host/tls_multi_check.py $(B)/tls_multi_tsan $(B)/tlskeys-host
 	python3 tests/host/tls_client_check.py $(B)/tls_client $(B)/posix_server_tls $(B)/tlskeys-host
 	TSAN_OPTIONS=halt_on_error=1 setarch $$(uname -m) -R python3 tests/host/tls_client_check.py $(B)/tls_client_tsan $(B)/posix_server_tls $(B)/tlskeys-host
+
+# OpenCode pilot step 2: the client-MCP attachment against the pinned engine binary, test-only and
+# opt-in. OPENCODE=path to `opencode` v2.4.5 (release asset opencode-linux-x64.tar.gz, sha256 in
+# tests/opencode/run_pilot.sh); isolated HOME/XDG, 127.0.0.1 only, a local fake model.
+OCPY = $(B)/oc-venv/bin/python
+$(OCPY):
+	uv venv -q $(B)/oc-venv && uv pip install -q --python $(OCPY) "websockets==17.4"
+test-opencode: $(OCPY)
+	@test -n "$(OPENCODE)" || { echo "set OPENCODE=path/to/opencode (v2.4.5)"; exit 2; }
+	sh tests/opencode/run_pilot.sh "$(OPENCODE)" $(B)/oc-pilot $(OCPY)
 
 # ISSUE-0021: dual-era against reference SDKs, test-only and opt-in (needs network the first time):
 # Python mcp 2.3.0 (dual-era) in build/era-venv, the TypeScript SDK (legacy) in build/era-node.
