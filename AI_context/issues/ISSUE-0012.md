@@ -1,7 +1,7 @@
 ---
 id: ISSUE-0012
 title: "Shared mcp.library and expunge"
-status: doing
+status: review
 priority: critical
 type: feature
 owner: jaime
@@ -171,3 +171,10 @@ included; the library must refuse expunge then, and not guess.
   explained (first-use growth of the system, stdout's buffer in the measurement, a task removed
   from outside); the library keeps nothing. [Evidence](../research/2026-12-05-l5-lifecycle.md).
   Next: L6.
+- 2026-12-05: **L6 done**: sizes and latencies against the linked programs, hosted and m68k.
+  Server through the library not distinguishable from linked; the library's client about 2 to
+  4 ms (4 %) more per call on m68k (per-run plat_init, a candidate for later); the library is
+  monolithic, so one plain program alone pays more code than linked (principle 22): a design
+  question for the ABI, recorded, not solved. [Evidence](../research/2026-12-05-l6-cost.md).
+  **L1 to L6 done; to review.** Open for the ABI: the split of the library, async calls,
+  publication through the library (ISSUE-0014, next).
