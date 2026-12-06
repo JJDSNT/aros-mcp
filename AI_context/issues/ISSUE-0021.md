@@ -1,7 +1,7 @@
 ---
 id: ISSUE-0021
 title: "Dual-era MCP: 2025-11-25 and 2026-07-28, client and server, one shared core"
-status: doing
+status: done
 priority: critical
 type: feature
 owner: jaime
@@ -36,7 +36,7 @@ decisions and the stated cancellation limitation:
 - [x] D0: specification differences, cMCP v0.12.0 evaluated, strategies, reuse decision, stages
 - [x] D1 accepted (criteria in D0 section 6)
 - [x] D2 accepted
-- [ ] D3 accepted
+- [x] D3 accepted
 
 # Success / failure criterion
 
@@ -85,9 +85,22 @@ decisions and the stated cancellation limitation:
   legacy stub with counters, the Python SDK server, server-everything, servers changing era,
   deadline and cancel in probe and handshake); `era_tls_check.py` 11; `make test`, `make test-tls`
   green. m68k: mcp.library +3 064 bytes of text.
-- Deferred protocol limitations (to close with D3 or move to a follow-up issue): a cancel during
+- Deferred protocol limitations (moved to ISSUE-0022 at the close): a cancel during
   probe or handshake reports effect unknown; the cached-modern stale rule is a heuristic on
   `-32000..-32099`; one modern version, no retry on `-32022`; no DELETE of a legacy session;
   no legacy server-to-client features (GET stream, sampling, elicitation, roots); legacy
   `notifications/cancelled` taken and not acted on, and a closed connection still cancels (D0);
   no stdio era probing (ISSUE-0019).
+- 2026-12-06: **D3 done**, [note](../research/2026-12-06-dual-era-d3.md). Hosted AROS, both roles
+  through mcp.library, four endpoints (dual and modern-only, plain and TLS): AROS calls AROS in
+  each mode with one probe or one initialize per call lifetime and memory back; the Python and
+  TypeScript SDK clients served by the AROS endpoints; **Claude Code 2.1.337's own MCP client**
+  connected to the AROS endpoint and called `list_volumes` natively, getting the AROS volumes
+  (it chose the modern era against the dual endpoint, and falls back to `initialize` when
+  refused); 33 checks, 0 failures. m68k plaintext: 20 of 21 checks; the failed one was a free-memory
+  window that landed on an AROSTCP TIME_WAIT step (measured with `eramem.script`: era-independent
+  steps, returned later; nothing per run in the call); the check now tolerates one stack step on
+  m68k. ADR 013 proposed. Regression green (`make test`, `make test-tls`, `make test-era`,
+  `make test-era-tls`).
+- 2026-12-06: **closed.** The deferred protocol limitations moved to
+  [ISSUE-0022](ISSUE-0022.md) (backlog). ISSUE-0020 stays deferred.
