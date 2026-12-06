@@ -66,12 +66,27 @@ static const struct { const char *name, *title, *description, *schema; mcp_tool_
       test_sleep },
 };
 
-#define TEMPLATE "EXPOSE/M,LISTEN/K,PORT/K/N,HOST/K,RUNMS/K/N,PUBLISH/K,SMALL/S,PLAIN/S"
-enum { A_EXPOSE, A_LISTEN, A_PORT, A_HOST, A_RUNMS, A_PUBLISH, A_SMALL, A_PLAIN, A_COUNT };
+/* TLS through mcp.library, which opens mcptls.library only for an endpoint that asks (T3). */
+#define TEMPLATE "EXPOSE/M,LISTEN/K,PORT/K/N,HOST/K,RUNMS/K/N,PUBLISH/K,SMALL/S,PLAIN/S,TLSCERT/K,TLSKEY/K,HANDSHAKEMS/K/N"
+enum { A_EXPOSE, A_LISTEN, A_PORT, A_HOST, A_RUNMS, A_PUBLISH, A_SMALL, A_PLAIN, A_TLSCERT, A_TLSKEY, A_HANDSHAKEMS, A_COUNT };
+
+/* A PEM file, whole and NUL-terminated, at most 16 KB; FreeVec it. */
+static char *pem(const char *path)
+{
+    BPTR f = Open((CONST_STRPTR)path, MODE_OLDFILE);
+    char *b = NULL;
+    LONG n;
+    if (!f) return NULL;
+    if ((b = AllocVec(16385, MEMF_ANY)) && (n = Read(f, b, 16384)) > 0 && n < 16384) b[n] = 0;
+    else if (b) { FreeVec(b); b = NULL; }
+    Close(f);
+    return b;
+}
 
 int main(void)
 {
     IPTR args[A_COUNT] = { 0 };
+    char *crt = NULL, *key = NULL;
     struct RDArgs *rd = ReadArgs(TEMPLATE, args, NULL);
     const char *err = NULL;
     APTR ep = NULL;
@@ -87,6 +102,11 @@ int main(void)
          ip[0] > 255 || ip[1] > 255 || ip[2] > 255 || ip[3] > 255))
         err = "bad LISTEN address";
     if (port < 1 || port > 65535) err = "bad PORT";
+    if (!err && args[A_TLSCERT]) {
+        crt = pem((char *)args[A_TLSCERT]);
+        key = args[A_TLSKEY] ? pem((char *)args[A_TLSKEY]) : NULL;
+        if (!crt || !key) err = "TLSCERT and TLSKEY: readable PEM files, at most 16 KB";
+    }
     before = AvailMem(MEMF_ANY);
     if (!err && !(McpLibBase = OpenLibrary("mcp.library", 0))) err = "no mcp.library";
     if (!err) {
@@ -103,10 +123,15 @@ int main(void)
             { MCPA_SchemaNodes, 64 },
             { args[A_PUBLISH] ? MCPA_Publish : TAG_IGNORE, args[A_PUBLISH] },
             { MCPA_PublishPlain, args[A_PLAIN] ? TRUE : FALSE },
+            { crt ? MCPA_TlsCert : TAG_IGNORE, (IPTR)crt },
+            { key ? MCPA_TlsKey : TAG_IGNORE, (IPTR)key },
+            { MCPA_HandshakeMs, args[A_HANDSHAKEMS] ? (IPTR)*(LONG *)args[A_HANDSHAKEMS] : 10000 },
             { MCPA_Error, (IPTR)&err },
             { TAG_DONE, 0 }
         };
         ep = McpEpCreate(t);
+        if (crt) { FreeVec(crt); crt = NULL; }     /* copied into the endpoint's block */
+        if (key) { FreeVec(key); key = NULL; }
     }
     for (i = 0; ep && !err && i < sizeof tools / sizeof *tools; i++) {
         char **e;
@@ -136,12 +161,19 @@ int main(void)
                (unsigned long)McpEpQuery(ep, MCPE_CANCELLED), (unsigned long)McpEpQuery(ep, MCPE_TIMEOUT),
                (unsigned long)McpEpQuery(ep, MCPE_REFUSED));
         printf("endpoint block %lu bytes\n", (unsigned long)McpEpQuery(ep, MCPE_BLOCK));
+        if (McpEpQuery(ep, MCPE_TLS))
+            printf("tls: handshakes %lu, failed %lu, refused at the limit %lu; arena reserved %lu, peak %lu\n",
+                   (unsigned long)McpEpQuery(ep, MCPE_TLS_HANDSHAKES), (unsigned long)McpEpQuery(ep, MCPE_TLS_FAILED),
+                   (unsigned long)McpEpQuery(ep, MCPE_TLS_REFUSED), (unsigned long)McpEpQuery(ep, MCPE_TLS_RESERVED),
+                   (unsigned long)McpEpQuery(ep, MCPE_TLS_PEAK));
         if (args[A_PUBLISH]) printf("dnssd: registrations %lu, lost %lu, announced names refused as Host %lu, own follows begun %lu, still open %lu\n",
                                     (unsigned long)McpEpQuery(ep, MCPE_REGISTRATIONS), (unsigned long)McpEpQuery(ep, MCPE_PUBLISH_LOST),
                                     (unsigned long)McpEpQuery(ep, MCPE_HOST_REFUSED), (unsigned long)McpEpQuery(ep, MCPE_FOLLOWS),
                                     (unsigned long)McpEpQuery(ep, MCPE_FOLLOWS_OPEN));
     } else if (!err && !ep) err = "cannot create the endpoint";
     if (ep && !McpEpDispose(ep)) printf("mcpserver: endpoint not disposed\n");
+    if (crt) FreeVec(crt);
+    if (key) FreeVec(key);
     if (McpLibBase) CloseLibrary(McpLibBase);
     if (!err) printf("memory before %lu after %lu\n", before, (unsigned long)AvailMem(MEMF_ANY));
     if (err) printf("mcpserver: %s\n", err);

@@ -1,0 +1,10 @@
+; ISSUE-0013 T3 on m68k (no entropy.resource in the image): through mcp.library, mcptls.library is
+; loaded and refuses TLS for want of entropy, saying so; nothing listens in plaintext instead.
+Copy C:mcp.library LIBS:
+Copy C:mcptls.bin LIBS:mcptls.library
+Execute SYS:System/Network/AROSTCP/S/startnet
+Wait 8
+C:mcpserver EXPOSE list_volumes LISTEN 0.0.0.0 PORT 8765 HOST 192.168.166.2 TLSCERT C:ec.crt TLSKEY C:ec.key >SYS:out/noent.log
+Echo >SYS:out/noent-rc "$RC"
+Avail FLUSH >NIL:
+Version mcptls.library >SYS:out/version.log

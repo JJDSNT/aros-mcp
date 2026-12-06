@@ -1,0 +1,26 @@
+; ISSUE-0013 T3: TLS through mcp.library, which opens mcptls.library only for an endpoint that asks.
+; 1. without mcptls.library a TLS endpoint is refused, saying why; 2. two TLS endpoints at once in
+; two programs (one mcptls.library, so one mbedTLS state for both: the T2 design through the
+; library), checked from the host by OpenSSL at the same time (tlslib_host.sh).
+Copy C:mcp.library LIBS:
+Execute SYS:System/Network/AROSTCP/S/startnet
+Wait 8
+C:mcpserver EXPOSE list_volumes LISTEN 0.0.0.0 PORT 8765 HOST 192.168.166.2 TLSCERT C:ec.crt TLSKEY C:ec.key >SYS:out/nolib.log
+Copy C:mcptls.bin LIBS:mcptls.library
+Copy C:mcpserver C:mcpserver2
+Run >SYS:out/server1.log C:mcpserver EXPOSE list_volumes LISTEN 0.0.0.0 PORT 8765 HOST 192.168.166.2 TLSCERT C:ec.crt TLSKEY C:ec.key
+Run >SYS:out/server2.log C:mcpserver2 EXPOSE list_volumes LISTEN 0.0.0.0 PORT 8766 HOST 192.168.166.2 TLSCERT C:ec.crt TLSKEY C:ec.key
+Wait 6
+Echo >SYS:out/go go
+Lab wait
+If EXISTS SYS:out/host-done
+  Skip done
+EndIf
+Wait 2
+Skip wait BACK
+Lab done
+Status >ENV:pid COMMAND=C:mcpserver
+Break $pid C
+Status >ENV:pid COMMAND=C:mcpserver2
+Break $pid C
+Wait 6

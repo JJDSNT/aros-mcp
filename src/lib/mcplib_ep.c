@@ -12,10 +12,16 @@
  * - Lifetime: an endpoint is a hold on the library from creation to dispose; expunge is
  *   refused while one exists, whoever created it and whether that task lives. Started is
  *   not running: EpStart returns once the port listens and the workers are up, or failed.
- *   The process leaves under Forbid(), so the library's code stays until it is gone. */
+ *   The process leaves under Forbid(), so the library's code stays until it is gone.
+ * - TLS (ISSUE-0013 T3): with MCPA_TlsCert, mcptls.library is opened at creation and closed at
+ *   dispose; its block (sized by it) and the PEM texts are part of the endpoint's block. The TLS
+ *   instance lives for one run: made in EpStart, in the caller's task, and freed by the endpoint's
+ *   process once its loop has ended, before it leaves; so what L5 frees under Forbid() never
+ *   holds TLS state. Without MCPA_TlsCert nothing of TLS is opened. */
 #include "mcplib_int.h"
 #include "../core/mcp_host.h"
 #include "../app/mcp_publish.h"
+#include "../tls/mcptls.h"
 #include <stddef.h>
 #include <exec/memory.h>
 #include <dos/dostags.h>
@@ -76,6 +82,12 @@ struct mcp_ep {
     int hosted, pending_account, max_quarantine, max_failures;
     struct SignalSemaphore opensem;  /* one opening at a time per endpoint */
     mcp_publish pub;                /* ISSUE-0014; publishing when pub.name is set */
+    struct Library *tlsbase;        /* ISSUE-0013 T3: mcptls.library, when TLS */
+    void *tlsmem, *tls;             /* its block; the instance of this run */
+    size_t tlssize;
+    char *cert, *key;               /* copies, in the block */
+    unsigned long tlscounts[3];     /* handshakes, failed, refused, of the last run */
+    size_t tlspeak;
 };
 
 /* Text without the C library: s, then a decimal port. */
@@ -106,7 +118,9 @@ mcp_ep *ep_create(struct McpBase *b, struct TagItem *tags)
     int max_tools, nodes, nsess, ncalls, naccounts;
     size_t loopsize, size, sesssize, callbytes;
     char *m;
-    const char *host;
+    const char *host, *cert, *key;
+    size_t certlen, keylen, tlssize;
+    struct Library *tlsbase;
     ULONG port;
 
     prof = GetTagData(MCPA_Small, FALSE, tags) ? mcp_profile_small : mcp_profile_default;
@@ -135,13 +149,33 @@ mcp_ep *ep_create(struct McpBase *b, struct TagItem *tags)
         return NULL;
     }
     if (!nsess) ncalls = naccounts = 0, callbytes = 0;
+    cert = (const char *)GetTagData(MCPA_TlsCert, 0, tags);
+    key = (const char *)GetTagData(MCPA_TlsKey, 0, tags);
+    certlen = keylen = tlssize = 0;
+    tlsbase = NULL;
+    if (cert) {
+        certlen = strlen(cert) + 1;
+        keylen = key ? strlen(key) + 1 : 0;
+        if (!key || certlen > 16385 || keylen > 16385) { if (why) *why = "TLS: a certificate and a key, PEM, at most 16 KB each"; return NULL; }
+        if (!(tlsbase = OpenLibrary(MCPTLS_NAME, 0))) { if (why) *why = "TLS asked for, and no mcptls.library"; return NULL; }
+        if (!(tlssize = TlsSize(tlsbase, prof.conns, 0))) {
+            CloseLibrary(tlsbase);
+            if (why) *why = "TLS: invalid number of connections";
+            return NULL;
+        }
+    }
     sesssize = ALIGN16((size_t)nsess * sizeof(struct mcp_sess)) + ALIGN16((size_t)nsess * sizeof(mcp_session *)) +
                ALIGN16((size_t)nsess * (size_t)ncalls * sizeof(mcp_pcall)) +
                ALIGN16((size_t)nsess * (size_t)ncalls * callbytes) + ALIGN16((size_t)naccounts * sizeof(mcp_account));
 
     size = ALIGN16(sizeof *e) + ALIGN16((size_t)max_tools * sizeof(mcp_tool)) +
-           ALIGN16((size_t)max_tools * sizeof(mcp_tool *)) + ALIGN16((size_t)nodes * sizeof(mcp_node)) + sesssize + loopsize;
-    if (!(m = AllocVec(size, MEMF_ANY | MEMF_CLEAR))) { if (why) *why = "no memory for the endpoint"; return NULL; }
+           ALIGN16((size_t)max_tools * sizeof(mcp_tool *)) + ALIGN16((size_t)nodes * sizeof(mcp_node)) + sesssize + loopsize +
+           ALIGN16(tlssize) + ALIGN16(certlen) + ALIGN16(keylen);
+    if (!(m = AllocVec(size, MEMF_ANY | MEMF_CLEAR))) {
+        if (tlsbase) CloseLibrary(tlsbase);
+        if (why) *why = "no memory for the endpoint";
+        return NULL;
+    }
     e = (mcp_ep *)m;                m += ALIGN16(sizeof *e);
     e->tools = (mcp_tool *)m;       m += ALIGN16((size_t)max_tools * sizeof(mcp_tool));
     e->table = (mcp_tool **)m;      m += ALIGN16((size_t)max_tools * sizeof(mcp_tool *));
@@ -188,7 +222,16 @@ mcp_ep *ep_create(struct McpBase *b, struct TagItem *tags)
     e->ncalls = ncalls;
     e->callbytes = callbytes;
     InitSemaphore(&e->opensem);
-    e->loopmem = m;
+    e->loopmem = m;                 m += loopsize;
+    if (tlsbase) {
+        e->tlsbase = tlsbase;
+        e->tlsmem = m;              m += ALIGN16(tlssize);
+        e->tlssize = tlssize;
+        e->cert = m;                m += ALIGN16(certlen);
+        e->key = m;
+        CopyMem((APTR)cert, e->cert, certlen);
+        CopyMem((APTR)key, e->key, keylen);
+    }
     e->loopsize = loopsize;
     e->blocksize = size;
     e->base = b;
@@ -224,7 +267,8 @@ mcp_ep *ep_create(struct McpBase *b, struct TagItem *tags)
     e->pub.hosts = &e->hosts[e->hosts[2] ? 3 : 2];  /* from the first free slot: the list ends at a NULL */
     e->pub.slots = 5;
     e->pub.plain = (int)GetTagData(MCPA_PublishPlain, FALSE, tags);
-    e->pub.tls = 0;                                 /* the library has no TLS yet (ISSUE-0013) */
+    e->pub.tls = tlsbase != NULL;
+    e->cfg.handshake_ms = (long)GetTagData(MCPA_HandshakeMs, 10000, tags);
     e->state = MCPS_CREATED;
 
     e->creator = GetETaskID(FindTask(NULL));
@@ -338,6 +382,15 @@ static void ep_entry(void)
     } else
         e->why = "no bsdsocket.library, signals or timer in the endpoint's process";
     if (rc == -1 && !e->why) e->why = "cannot listen or start the workers";
+    if (e->tls) {                   /* this run's TLS instance: freed here, not under Forbid() */
+        struct Library *TLSBase = e->tlsbase;
+        e->tlscounts[0] = e->loop->n_handshakes;
+        e->tlscounts[1] = e->loop->n_handshake_failed;
+        e->tlscounts[2] = e->loop->n_handshake_refused;
+        e->tlspeak = TlsQuery(TLSBase, e->tls, MCPTLS_Q_PEAK);
+        TlsFree(TLSBase, e->tls);
+        e->tls = NULL;
+    }
     e->counts[0] = e->loop->n_accepted;
     e->counts[1] = e->loop->n_done;
     e->counts[2] = e->loop->n_cancelled;
@@ -365,13 +418,21 @@ static void wait_change(mcp_ep *e, int s)
     if (sig >= 0) FreeSignal(sig);
 }
 
+/* A run that did not start: its TLS instance goes at once. */
+static void drop_tls(mcp_ep *e)
+{
+    if (e->tls) TlsFree(e->tlsbase, e->tls);
+    e->tls = NULL;
+    e->cfg.tls = NULL;
+}
+
 const char *ep_start(mcp_ep *e)
 {
     const char *why;
     struct TagItem tags[] = {
         { NP_Entry, (IPTR)ep_entry },
         { NP_Name, (IPTR)"mcp endpoint" },
-        { NP_StackSize, 16384 },
+        { NP_StackSize, e->tlsbase ? 65536 : 16384 },  /* mbedTLS's handshake runs on this stack */
         { NP_UserData, (IPTR)e },
         { NP_Input, (IPTR)BNULL }, { NP_Output, (IPTR)BNULL }, { NP_CloseInput, FALSE }, { NP_CloseOutput, FALSE },
         { TAG_DONE, 0 }
@@ -382,7 +443,18 @@ const char *ep_start(mcp_ep *e)
         e->server.dir = NULL;
         e->hosted = 0;
     }
-    if ((why = mcp_loop_init(e->loopmem, e->loopsize, &e->prof, &e->cfg, &e->server, &e->loop)) != NULL) return why;
+    e->cfg.tls = NULL;
+    if (e->tlsbase) {               /* this run's instance, in the caller's task */
+        APTR t = NULL;
+        if ((why = (const char *)TlsInit(e->tlsbase, e->tlsmem, e->tlssize, e->prof.conns, 0, e->cert, e->key, &t)) != NULL)
+            return why;
+        e->tls = t;
+        e->cfg.tls = (const mcp_transport *)TlsTransport(e->tlsbase, t);
+    }
+    if ((why = mcp_loop_init(e->loopmem, e->loopsize, &e->prof, &e->cfg, &e->server, &e->loop)) != NULL) {
+        drop_tls(e);
+        return why;
+    }
     if (e->nsess) {
         mcp_host_init(&e->host, &e->server, e->stable, e->nsess, &e->loop->pool);
         e->host.page = e->prof.out - MCP_LIST_HEAD;
@@ -396,6 +468,7 @@ const char *ep_start(mcp_ep *e)
     if (!CreateNewProc(tags)) {
         e->state = MCPS_STOPPED;
         Permit();
+        drop_tls(e);
         return "cannot create the endpoint's process";
     }
     Permit();
@@ -423,6 +496,7 @@ LONG ep_dispose(mcp_ep *e)
     Remove((struct Node *)&e->node);
     b->b_holds--;
     Permit();
+    if (e->tlsbase) CloseLibrary(e->tlsbase);
     FreeVec(e);
     return 1;
 }
@@ -443,6 +517,18 @@ IPTR ep_query(mcp_ep *e, ULONG what)
     case MCPE_SESSIONS: return (IPTR)e->nsess;
     case MCPE_PUBLISHED: return (IPTR)e->pub.registered;
     case MCPE_PLAIN_REFUSED: return (IPTR)e->pub.plain_refused;
+    case MCPE_TLS: return (IPTR)(e->tlsbase != NULL);
+    case MCPE_TLS_HANDSHAKES: case MCPE_TLS_FAILED: case MCPE_TLS_REFUSED:
+        if (e->state == MCPS_RUNNING && e->tls) {
+            mcp_loop *l = e->loop;
+            unsigned long c[3] = { l->n_handshakes, l->n_handshake_failed, l->n_handshake_refused };
+            return c[what - MCPE_TLS_HANDSHAKES];
+        }
+        return e->tlscounts[what - MCPE_TLS_HANDSHAKES];
+    case MCPE_TLS_PEAK:
+        if (e->state == MCPS_RUNNING && e->tls) return TlsQuery(e->tlsbase, e->tls, MCPTLS_Q_PEAK);
+        return (IPTR)e->tlspeak;
+    case MCPE_TLS_RESERVED: return (IPTR)e->tlssize;
     case MCPE_PUBLISH_LOST: return (IPTR)e->pub.lost;
     case MCPE_REGISTRATIONS: return (IPTR)e->pub.registrations;
     case MCPE_HOST_REFUSED: return (IPTR)e->pub.refused;
@@ -658,4 +744,9 @@ int ep_reclaimable(mcp_ep *e)
     return ok;
 }
 
-void ep_free(mcp_ep *e) { FreeVec(e); }
+/* Under Forbid() (L5): stopped, so its TLS instance was already freed by its process. */
+void ep_free(mcp_ep *e)
+{
+    if (e->tlsbase) CloseLibrary(e->tlsbase);
+    FreeVec(e);
+}

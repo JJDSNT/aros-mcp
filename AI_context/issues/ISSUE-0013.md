@@ -75,5 +75,12 @@ Evaluate the mbedTLS port in the AROS tree for server and client; cost on m68k; 
   lookup of the calling task's own arena: +0.7 % in the same benchmark (T1's pool: +2.3 %); the
   full m68k handshake run not repeated. Follow-ups kept open, not tuned now: **handshake latency
   on m68k** (about 20 s) and **connection blocking** (a handshake blocks the other connections of
-  its endpoint). Next: T3, TLS in mcp.library (a CRT-free `mcptls.library` opened on demand),
-  then client TLS.
+  its endpoint).
+- 2026-12-06: **T3**: TLS through mcp.library ([evidence](../research/2026-12-06-tls-t3.md)): a
+  CRT-free `mcptls.library` (no undefined symbol on x86_64 or m68k) opened by mcp.library only for
+  an endpoint with `MCPA_TlsCert`; the TLS block in the endpoint's block, the instance per run,
+  freed by the endpoint's process. Hosted: refused with a reason without the library; two TLS
+  endpoints at once through one mcptls.library, 10 checks each against OpenSSL, 0 failures;
+  plaintext through the library 7 of 7 with no mcptls.library present. m68k: loaded, refuses for
+  want of entropy. mcp.library +1 080 bytes of text. Next: client TLS. Follow-ups unchanged:
+  handshake latency on m68k, connection blocking.

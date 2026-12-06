@@ -121,6 +121,10 @@ with `-j1`.
   and checks the endpoint against OpenSSL (`tests/host/tls_check.py`), then several TLS endpoints
   and a plain one in one program (`tests/host/tls_multi_check.py`), under ASan and under TSAN with
   an instrumented mbedTLS (`build/mbed-host-tsan`; run under `setarch -R`, as TSAN needs).
+- Through mcp.library (T3): `tools/build-tls.sh` also gives `mcptls.library`; `tlslib.script` +
+  `tlslib_host.sh` (hosted: refusal without the library, two TLS endpoints at once) and
+  `tlslibm68k.script` (m68k: refusal without entropy). The bench directory holds the library as
+  `mcptls.bin` (ramlib also searches `PROGDIR:`, which is `C:` there).
 - AROS: `tools/build-tls.sh OUT CC AR SDK` gives `mcpserver` with TLS and `mcpserver-measure`
   (fixed entropy, **measurement only**, for the m68k image that has no entropy.resource).
 - TLS ports cannot pass the plaintext gate: the TLS checks run with `--no-gate` and fail on

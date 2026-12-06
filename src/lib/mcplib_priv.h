@@ -89,6 +89,12 @@
 #define MCPT_SchemaNodes   (MCPA_Base + 48)  /* of the endpoint's; default 32 */
 #define MCPT_Destructive   (MCPA_Base + 49)  /* with MCPT_ReadOnly FALSE: may destroy (destructiveHint) */
 #define MCPA_PublishPlain  (MCPA_Base + 50)  /* announce although plaintext (trusted bench; ISSUE-0013) */
+/* TLS (ISSUE-0013 T3): with MCPA_TlsCert the endpoint serves only TLS, through mcptls.library,
+ * opened at creation and needed only then; without it nothing of TLS is opened. The PEM texts are
+ * copied into the endpoint's block (at most 16 KB each); the key must not be protected. */
+#define MCPA_TlsCert       (MCPA_Base + 51)  /* CONST_STRPTR: the certificate, PEM */
+#define MCPA_TlsKey        (MCPA_Base + 52)  /* CONST_STRPTR: its private key, PEM */
+#define MCPA_HandshakeMs   (MCPA_Base + 53)  /* a handshake's whole time from accept; default 10000 */
 
 /* EpSessionOpen tags. The tools are the provider's and must stay, unchanged, until the
  * session is no longer pinned (EpSessionQuery MCPX_PINNED). */
@@ -183,6 +189,12 @@ struct McpFound {
 #define MCPE_FOLLOWS 15             /* resolves of its own instance begun */
 #define MCPE_FOLLOWS_OPEN 16        /* of them still open: at most 1, 0 once stopped */
 #define MCPE_PLAIN_REFUSED 17       /* 1: not announced, being plaintext without MCPA_PublishPlain */
+#define MCPE_TLS       18           /* 1: TLS (MCPA_TlsCert) */
+#define MCPE_TLS_HANDSHAKES 19      /* completed, of the running or last run */
+#define MCPE_TLS_FAILED 20          /* failed or timed out */
+#define MCPE_TLS_REFUSED 21         /* closed at the limit of simultaneous handshakes */
+#define MCPE_TLS_PEAK  22           /* the TLS arena's high mark, bytes */
+#define MCPE_TLS_RESERVED 23        /* the TLS part of the endpoint's block, bytes */
 #define MCPE_HOST_REFUSED 14        /* announced names or addresses not let in as Host: not this machine's */
 
 #define MCPS_CREATED  0

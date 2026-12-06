@@ -4,7 +4,8 @@ from the host, by Python's ssl (OpenSSL). Fails on silence by itself: the first 
 answer, so it runs without the plaintext gate."""
 import json, os, socket, ssl, statistics, sys, threading, time
 import jsonschema
-ca = sys.argv[1]; IP, PORT = "192.168.166.2", 8765
+ca = sys.argv[1]; IP = "192.168.166.2"
+PORT = int(sys.argv[sys.argv.index("--port") + 1]) if "--port" in sys.argv else 8765
 name = sys.argv[sys.argv.index("--name") + 1] if "--name" in sys.argv else IP
 rounds = int(sys.argv[sys.argv.index("--rounds") + 1]) if "--rounds" in sys.argv else 10
 schema = json.load(open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "../../build/spec/schema.json")))
