@@ -1,0 +1,27 @@
+; ISSUE-0013 T4: client TLS through mcp.library. 1. Without mcptls.library a TLS call is refused,
+; saying why. 2. tlscall.c against the host's OpenSSL servers (tlscall_host.py): verification,
+; deadline and cancel during the handshake, memory, no instance left, the library expunged.
+Copy C:mcp.library LIBS:
+Execute SYS:System/Network/AROSTCP/S/startnet
+Wait 8
+Echo >SYS:out/go go
+Lab ready
+If EXISTS SYS:out/ready
+  Skip goon
+EndIf
+Wait 1
+Skip ready BACK
+Lab goon
+Set MCP_TLSCA SYS:out/ca.crt
+C:mcpcall >SYS:out/nolib.log 192.168.166.1 9441 /mcp tools/list
+Unset MCP_TLSCA
+Copy C:mcptls.bin LIBS:mcptls.library
+C:tlscall >SYS:out/tlscall.log SYS:out/ca.crt 192.168.166.1 9441
+Echo >SYS:out/calls-done x
+Lab wait
+If EXISTS SYS:out/host-done
+  Skip done
+EndIf
+Wait 1
+Skip wait BACK
+Lab done

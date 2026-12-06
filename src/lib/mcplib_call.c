@@ -12,9 +12,16 @@
  * at once and the socket is closed, which tells the server; before it starts, the run ends
  * without sending anything; after it ended, or for another turn, the cancel does nothing and
  * says so. The outcome is decided once, under the call's semaphore, by whoever comes first:
- * the run's end, or the cancel. */
+ * the run's end, or the cancel.
+ *
+ * TLS (ISSUE-0013 T4): with MCPC_TlsCA, mcptls.library is opened at creation and closed at
+ * dispose; its block and the PEM copy are part of the call's block. Each run makes its client in
+ * the running task and frees it before the run ends, whatever the outcome; the deadline and the
+ * cancel cover the handshake as the rest. A run whose task died with the client alive (L5) leaves
+ * the block to the library that lists its arena: such a call is never freed (ADR 006). */
 #include "mcplib_int.h"
 #include "../net/mcp_call.h"
+#include "../tls/mcptls.h"
 #include <exec/memory.h>
 #include <proto/exec.h>
 #include <proto/utility.h>
@@ -48,6 +55,12 @@ struct mcp_ccall {
     int ncap, lncap;
     mcp_doc doc;
     int node;
+    struct Library *tlsbase;        /* T4: mcptls.library, when TLS */
+    void *tlsmem, *tls;             /* its block; the client of the running run */
+    size_t tlssize;
+    char *ca, *tlsname;             /* both in the block, when TLS */
+    const char *tlswhy;             /* the last run's, static in mcptls.library */
+    ULONG tlsflags;
 };
 
 static void hostport(char *b, size_t cap, uint32_t ip, unsigned port)
@@ -85,6 +98,9 @@ mcp_ccall *call_create(struct McpBase *b, struct TagItem *tags)
     int ncap = (int)GetTagData(MCPC_Nodes, 2048, tags), lncap = (int)GetTagData(MCPC_ListNodes, 2048, tags);
     ULONG port = GetTagData(MCPC_Port, 8765, tags);
     const char *host = (const char *)GetTagData(MCPC_Host, 0, tags);
+    const char *ca = (const char *)GetTagData(MCPC_TlsCA, 0, tags), *tname = (const char *)GetTagData(MCPC_TlsName, 0, tags);
+    size_t calen = 0, tlssize = 0;
+    struct Library *tlsbase = NULL;
     mcp_ccall *c;
     char *m;
     if (why) *why = NULL;
@@ -93,15 +109,36 @@ mcp_ccall *call_create(struct McpBase *b, struct TagItem *tags)
         if (why) *why = "invalid sizes or port";
         return NULL;
     }
+    if (ca) {
+        calen = strlen(ca) + 1;
+        if (calen > 65537 || (tname && (!*tname || strlen(tname) > 255))) {
+            if (why) *why = "TLS: authorities at most 64 KB, a name of 1 to 255 bytes";
+            return NULL;
+        }
+        if (!(tlsbase = OpenLibrary(MCPTLS_NAME, 0))) { if (why) *why = "TLS asked for, and no mcptls.library"; return NULL; }
+        tlssize = TlsSize(tlsbase, 1, 0);
+    }
     size = ALIGN16(sizeof *c) + ALIGN16(reqcap) + ALIGN16(anscap) + ALIGN16(lstcap) +
-           ALIGN16((size_t)ncap * sizeof(mcp_node)) + ALIGN16((size_t)lncap * sizeof(mcp_node));
-    if (!(m = AllocVec(size, MEMF_ANY | MEMF_CLEAR))) { if (why) *why = "no memory for the call"; return NULL; }
+           ALIGN16((size_t)ncap * sizeof(mcp_node)) + ALIGN16((size_t)lncap * sizeof(mcp_node)) + ALIGN16(tlssize) + ALIGN16(calen) + (tlsbase ? 256 : 0);
+    if (!(m = AllocVec(size, MEMF_ANY | MEMF_CLEAR))) {
+        if (tlsbase) CloseLibrary(tlsbase);
+        if (why) *why = "no memory for the call";
+        return NULL;
+    }
     c = (mcp_ccall *)m;                 m += ALIGN16(sizeof *c);
     c->req = m;                         m += ALIGN16(reqcap);
     c->ans = m;                         m += ALIGN16(anscap);
     c->lst = lstcap ? m : NULL;         m += ALIGN16(lstcap);
     c->nodes = (mcp_node *)m;           m += ALIGN16((size_t)ncap * sizeof(mcp_node));
-    c->lnodes = lncap ? (mcp_node *)m : NULL;
+    c->lnodes = lncap ? (mcp_node *)m : NULL; m += ALIGN16((size_t)lncap * sizeof(mcp_node));
+    if (tlsbase) {
+        c->tlsbase = tlsbase;
+        c->tlsmem = m;                  m += ALIGN16(tlssize);
+        c->tlssize = tlssize;
+        c->ca = m;                      m += ALIGN16(calen);
+        CopyMem((APTR)ca, c->ca, calen);
+        c->tlsname = m;
+    }
     c->reqcap = reqcap; c->anscap = anscap; c->lstcap = lstcap; c->ncap = ncap; c->lncap = lncap;
     c->ip = GetTagData(MCPC_Address, 0x7F000001, tags);
     c->port = (uint16_t)port;
@@ -111,6 +148,12 @@ mcp_ccall *call_create(struct McpBase *b, struct TagItem *tags)
         while (host[n] && n + 1 < sizeof c->host) { c->host[n] = host[n]; n++; }
         c->host[n] = 0;
     } else hostport(c->host, sizeof c->host, c->ip, port);
+    if (tlsbase) {                      /* the name verified: given, or the Host header's host */
+        const char *src = tname ? tname : c->host;
+        size_t n = 0;
+        while (src[n] && (tname || src[n] != ':') && n + 1 < 256) { c->tlsname[n] = src[n]; n++; }
+        c->tlsname[n] = 0;
+    }
     c->peer.name = (const char *)GetTagData(MCPC_Name, (IPTR)"mcp.library", tags);
     c->peer.version = (const char *)GetTagData(MCPC_Version, (IPTR)"0", tags);
     c->peer.host = c->host;
@@ -152,6 +195,7 @@ static int code(int rc)
     case MCP_CALL_BREAK: return MCPR_CANCELLED;
     case MCP_CALL_LIMIT: return MCPR_LIMIT;
     case MCP_CALL_SEND: case MCP_CALL_CLOSED: return MCPR_CLOSED;
+    case MCP_CALL_TLS: return MCPR_TLS;
     }
     return MCPR_PROTOCOL;
 }
@@ -164,6 +208,7 @@ LONG call_run(mcp_ccall *c, const char *method, const char *tool, const char *ar
     size_t n;
     mcp_rx rx;
     long left;
+    const mcp_transport *tr;
     if (!(c = valid(c)) || !method) return MCPR_BADARGS;
     ObtainSemaphore(&c->sem);
     if (c->state == CS_ABANDONED) c->state = CS_IDLE;    /* its runner is gone; usable again */
@@ -174,6 +219,8 @@ LONG call_run(mcp_ccall *c, const char *method, const char *tool, const char *ar
     c->kind = MCP_C_INVALID;
     c->status = 0;
     c->elapsed = 0;
+    c->tlswhy = NULL;
+    c->tlsflags = 0;
     if (c->cancel_turn == c->turn) {                /* told before it began: nothing is sent */
         decide(c, MCPR_CANCELLED, MCPF_NONE);
         ReleaseSemaphore(&c->sem);
@@ -206,7 +253,18 @@ LONG call_run(mcp_ccall *c, const char *method, const char *tool, const char *ar
     ReleaseSemaphore(&c->sem);
 
     start = plat_ms(&c->net);
-    if (tool && !strcmp(method, "tools/call") && c->lst) {
+    tr = NULL;
+    if (c->tlsbase) {                               /* this run's client, in this task */
+        APTR t = NULL;
+        const char *w = (const char *)TlsClientInit(c->tlsbase, c->tlsmem, c->tlssize, 0, c->ca, &t);
+        if (w) { c->tlswhy = w; rc = MCP_CALL_TLS; }
+        else {
+            c->tls = t;
+            if (TlsClientName(c->tlsbase, t, c->tlsname)) { c->tlswhy = "TLS: the name to verify was refused"; rc = MCP_CALL_TLS; }
+            tr = (const mcp_transport *)TlsTransport(c->tlsbase, t);
+        }
+    }
+    if (rc == MCP_CALL_OK && tool && !strcmp(method, "tools/call") && c->lst) {
         /* The schema says which parameters must be mirrored into headers; bounded pages. */
         n = mcp_client_list(&c->peer, 1, NULL, -1, c->req, c->reqcap);
         for (page = 0; n && page < 64 && !schema && rc == MCP_CALL_OK; page++) {
@@ -216,7 +274,7 @@ LONG call_run(mcp_ccall *c, const char *method, const char *tool, const char *ar
             left = c->timeout - (long)(plat_ms(&c->net) - start);
             if (left <= 0) { rc = MCP_CALL_TIMEOUT; break; }
             mcp_rx_init(&lrx, 1, c->lst, c->lstcap, c->lnodes, c->lncap);
-            rc = mcp_call(&c->net, c->ip, c->port, c->req, n, &lrx, left);
+            rc = mcp_call_tls(&c->net, c->ip, c->port, c->req, n, &lrx, left, tr);
             if (rc != MCP_CALL_OK) break;
             if (mcp_rx_answer(&lrx, &ld, &node) != MCP_C_RESULT) break;
             c->doc = ld;
@@ -239,19 +297,27 @@ LONG call_run(mcp_ccall *c, const char *method, const char *tool, const char *ar
         else if (left <= 0) rc = MCP_CALL_TIMEOUT;
         else {
             mcp_rx_init(&rx, 2, c->ans, c->anscap, c->nodes, c->ncap);
-            rc = mcp_call(&c->net, c->ip, c->port, c->req, n, &rx, left);
+            rc = mcp_call_tls(&c->net, c->ip, c->port, c->req, n, &rx, left, tr);
             c->status = rx.status;
             if (rc == MCP_CALL_OK) c->kind = mcp_rx_answer(&rx, &c->doc, &c->node);
         }
     }
     c->elapsed = plat_ms(&c->net) - start;
+    if (c->tls) {                                   /* freed by this task, whatever the outcome */
+        if (rc == MCP_CALL_TLS && !c->tlswhy) {
+            c->tlswhy = (const char *)TlsClientWhy(c->tlsbase, c->tls);
+            c->tlsflags = (ULONG)TlsQuery(c->tlsbase, c->tls, MCPTLS_Q_FLAGS);
+        }
+        TlsFree(c->tlsbase, c->tls);
+        c->tls = NULL;
+    }
 
     ObtainSemaphore(&c->sem);
     if (rc == -1) decide(c, MCPR_REJECTED, MCPF_NONE);
     else if (rc == -2) decide(c, MCPR_BADARGS, MCPF_NONE);
     else if (rc == MCP_CALL_OK && c->kind == MCP_C_INVALID) decide(c, MCPR_PROTOCOL, MCPF_UNKNOWN);
     else if (rc == MCP_CALL_OK) decide(c, MCPR_OK, MCPF_DONE);
-    else decide(c, code(rc), rc == MCP_CALL_CONNECT ? MCPF_NONE : MCPF_UNKNOWN);
+    else decide(c, code(rc), rc == MCP_CALL_CONNECT || rc == MCP_CALL_TLS ? MCPF_NONE : MCPF_UNKNOWN);
     if (c->outcome != MCPR_OK) c->kind = MCP_C_INVALID;  /* a cancelled answer is not given */
     c->state = CS_IDLE;                             /* no cancel touches the net after this */
     not_running(c);
@@ -298,6 +364,8 @@ IPTR call_query(mcp_ccall *c, ULONG what)
     case MCPQC_EFFECT: r = (IPTR)c->effect; break;
     case MCPQC_ELAPSED: r = (IPTR)c->elapsed; break;
     case MCPQC_RUNNING: r = (IPTR)(c->state == CS_SETUP || c->state == CS_RUNNING); break;
+    case MCPQC_TLS_FLAGS: r = (IPTR)c->tlsflags; break;
+    case MCPQC_TLS_WHY: r = (IPTR)c->tlswhy; break;
     }
     ReleaseSemaphore(&c->sem);
     return r;
@@ -320,6 +388,15 @@ LONG call_answer(mcp_ccall *c, const char **text, ULONG *len)
     return 1;
 }
 
+/* The block goes back, and mcptls.library is closed; unless a dead runner left its TLS client
+ * alive: mcptls.library still lists the arena inside this block, so the block stays (ADR 006). */
+static void release(mcp_ccall *c)
+{
+    if (c->tls) return;
+    if (c->tlsbase) CloseLibrary(c->tlsbase);
+    FreeVec(c);
+}
+
 LONG call_dispose(mcp_ccall *c)
 {
     if (!c) return 1;
@@ -332,7 +409,7 @@ LONG call_dispose(mcp_ccall *c)
     Remove((struct Node *)&c->link);
     if (c->base->b_ncalls) c->base->b_ncalls--;
     Permit();
-    FreeVec(c);
+    release(c);
     return 1;
 }
 
@@ -349,4 +426,4 @@ void call_task_gone(mcp_ccall *c, ULONG id)
     if (c->base->b_running) c->base->b_running--;
 }
 
-void call_free(mcp_ccall *c) { c->magic = 0; FreeVec(c); }
+void call_free(mcp_ccall *c) { c->magic = 0; release(c); }

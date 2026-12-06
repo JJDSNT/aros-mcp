@@ -126,6 +126,12 @@
 #define MCPC_ListNodes     (MCPA_Base + 90)
 #define MCPC_TimeoutMs     (MCPA_Base + 91)  /* the whole run; default 35000 */
 #define MCPC_Error         (MCPA_Base + 92)  /* CONST_STRPTR * */
+/* TLS (ISSUE-0013 T4): with MCPC_TlsCA the call speaks only TLS, through mcptls.library (opened at
+ * creation), verifying the server's certificate against these authorities and its name against
+ * MCPC_TlsName; there is no unverified mode. The PEM is copied into the call's block. */
+#define MCPC_TlsCA         (MCPA_Base + 93)  /* CONST_STRPTR: trusted authorities (or the server's own certificate), PEM, at most 64 KB */
+#define MCPC_TlsName       (MCPA_Base + 94)  /* the server's name or address to verify; default the host
+                                                part of MCPC_Host, else the address dotted */
 
 /* CallRun outcomes: exactly one per run */
 #define MCPR_NONE      0
@@ -141,6 +147,8 @@
 #define MCPR_NONET     10           /* no bsdsocket.library, signals or timer in this task */
 #define MCPR_REJECTED  11           /* the tool's definition breaks the header rules */
 #define MCPR_NODNSSD   12           /* no dnssd.library, or no session or browse with it */
+#define MCPR_TLS       13           /* TLS refused: the certificate, the name, the handshake, or no
+                                       entropy; nothing of the request sent (MCPQC_TLS_WHY says why) */
 /* What is known of the effect on the server */
 #define MCPF_NONE      0            /* nothing was sent */
 #define MCPF_UNKNOWN   1
@@ -152,6 +160,8 @@
 #define MCPQC_EFFECT   4
 #define MCPQC_ELAPSED  5            /* ms of the last run */
 #define MCPQC_RUNNING  6
+#define MCPQC_TLS_FLAGS 7           /* the last run's verification flags (MBEDTLS_X509_BADCERT_*) */
+#define MCPQC_TLS_WHY  8            /* CONST_STRPTR: why the last run's TLS failed, or NULL; static */
 
 /* FindCreate tags (ISSUE-0014): discovery of endpoints announced by DNS-SD. */
 #define MCPD_Max           (MCPA_Base + 100) /* entries kept; default 16 */

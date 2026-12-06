@@ -25,6 +25,7 @@ Evaluate the mbedTLS port in the AROS tree for server and client; cost on m68k; 
 - [x] handshake hosted
 - [x] certificate policy decided for T1: the operator's certificate and key, checked to match; clients verify the name (ADR 012, proposed); provisioning on AROS open
 - [x] memory and time measured (no low-memory machine)
+- [x] client TLS through mcp.library: certificate and name verified, deadline and cancel during the handshake (T4)
 
 # Success / failure criterion
 
@@ -84,3 +85,15 @@ Evaluate the mbedTLS port in the AROS tree for server and client; cost on m68k; 
   plaintext through the library 7 of 7 with no mcptls.library present. m68k: loaded, refuses for
   want of entropy. mcp.library +1 080 bytes of text. Next: client TLS. Follow-ups unchanged:
   handshake latency on m68k, connection blocking.
+- 2026-12-06: **T4**: client TLS ([evidence](../research/2026-12-06-tls-t4.md)), on the
+  mcptls.library infrastructure (T2 and T3 not reopened). Verification always required: the
+  authorities from the caller, the name (DNS or IP SAN) always checked, no unverified mode;
+  `mcp_call_tls` drives the handshake in the call's select loop under its one deadline and its
+  cancel; a refused handshake sends nothing (`MCPR_TLS` with the reason); the client per run, in
+  the running task, its block in the call's. Host: 18 checks under ASan and TSAN (our server and
+  OpenSSL, TLS 1.3 and 1.2, expired, not yet valid, wrong name, wrong CA, stalled handshake to the
+  deadline, cancel during the handshake, plaintext server), arena back to base each call. Hosted
+  AROS through mcp.library: 15 + 5 checks, 0 failures, mcptls.library expunged after use (T3
+  follow-up done). mcp.library +1 912 bytes of text on m68k. Follow-ups kept: handshake latency on
+  m68k (now each TLS call: no resumption), connection blocking, m68k entropy; a cancel waits for a
+  computing step; the L5 path with a live client has no test.

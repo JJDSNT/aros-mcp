@@ -14,7 +14,7 @@
 #include "../net/mcp_tls.h"
 
 #define LIBVER 0
-#define LIBREV 1
+#define LIBREV 2
 
 struct ExecBase *SysBase;
 struct DosLibrary *DOSBase;
@@ -25,7 +25,7 @@ struct TlsBase {
 };
 
 static const char libname[] = MCPTLS_NAME;
-static const char libid[] = "mcptls.library 0.1 (6.12.2026) internal, unstable\r\n";
+static const char libid[] = "mcptls.library 0.2 (6.12.2026) internal, unstable\r\n";
 
 /* Under Forbid() (exec calls Open, Close and Expunge so). Must not wait. */
 static BPTR unload(struct TlsBase *b)
@@ -122,8 +122,34 @@ AROS_LH2(IPTR, TlsQuery, AROS_LHA(APTR, t, A0), AROS_LHA(ULONG, what, D0), struc
     case MCPTLS_Q_INSTANCES: return (IPTR)mcp_tls_instances();
     case MCPTLS_Q_GLOBAL_PEAK: return (IPTR)mcp_tls_global_peak();
     case MCPTLS_Q_REVISION: return LIBREV;
+    case MCPTLS_Q_FLAGS: return t ? (IPTR)mcp_tls_client_flags((mcp_tls *)t) : 0;
     }
     return (IPTR)-1;
+    AROS_LIBFUNC_EXIT
+}
+
+AROS_LH5(CONST_STRPTR, TlsClientInit, AROS_LHA(APTR, mem, A0), AROS_LHA(ULONG, size, D0), AROS_LHA(ULONG, heap, D1),
+         AROS_LHA(CONST_STRPTR, ca, A1), AROS_LHA(APTR *, out, A2), struct TlsBase *, b, 10, Mcptls)
+{
+    AROS_LIBFUNC_INIT
+    (void)b;
+    return (CONST_STRPTR)mcp_tls_client_init(mem, size, heap, (const char *)ca, (mcp_tls **)out);
+    AROS_LIBFUNC_EXIT
+}
+
+AROS_LH2(LONG, TlsClientName, AROS_LHA(APTR, t, A0), AROS_LHA(CONST_STRPTR, name, A1), struct TlsBase *, b, 11, Mcptls)
+{
+    AROS_LIBFUNC_INIT
+    (void)b;
+    return t ? mcp_tls_client_name((mcp_tls *)t, (const char *)name) : -1;
+    AROS_LIBFUNC_EXIT
+}
+
+AROS_LH1(CONST_STRPTR, TlsClientWhy, AROS_LHA(APTR, t, A0), struct TlsBase *, b, 12, Mcptls)
+{
+    AROS_LIBFUNC_INIT
+    (void)b;
+    return t ? (CONST_STRPTR)mcp_tls_client_why((mcp_tls *)t) : NULL;
     AROS_LIBFUNC_EXIT
 }
 
@@ -137,6 +163,9 @@ static const APTR functable[] = {
     &AROS_SLIB_ENTRY(TlsTransport, Mcptls, 7),
     &AROS_SLIB_ENTRY(TlsFree, Mcptls, 8),
     &AROS_SLIB_ENTRY(TlsQuery, Mcptls, 9),
+    &AROS_SLIB_ENTRY(TlsClientInit, Mcptls, 10),
+    &AROS_SLIB_ENTRY(TlsClientName, Mcptls, 11),
+    &AROS_SLIB_ENTRY(TlsClientWhy, Mcptls, 12),
     (APTR)-1
 };
 

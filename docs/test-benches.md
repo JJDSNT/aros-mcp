@@ -125,6 +125,10 @@ with `-j1`.
   `tlslib_host.sh` (hosted: refusal without the library, two TLS endpoints at once) and
   `tlslibm68k.script` (m68k: refusal without entropy). The bench directory holds the library as
   `mcptls.bin` (ramlib also searches `PROGDIR:`, which is `C:` there).
+- Client (T4): `make test-tls` also runs `tests/host/tls_client_check.py` (certificates made on
+  the spot by `tests/host/tls_stub.py`, which needs Python `cryptography`) under ASan and TSAN;
+  hosted, `tlscall.script` + `tlscall_host.py` (`tlscall`, `mcpcall`, `mcp.library` and
+  `mcptls.bin` in the bench directory; the host serves on 192.168.166.1:9441-9445).
 - AROS: `tools/build-tls.sh OUT CC AR SDK` gives `mcpserver` with TLS and `mcpserver-measure`
   (fixed entropy, **measurement only**, for the m68k image that has no entropy.resource).
 - TLS ports cannot pass the plaintext gate: the TLS checks run with `--no-gate` and fail on

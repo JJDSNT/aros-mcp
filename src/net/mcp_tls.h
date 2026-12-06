@@ -23,6 +23,7 @@
 #ifndef MCP_TLS_H
 #define MCP_TLS_H
 #include "mcp_loop.h"
+#include <stdint.h>
 
 typedef struct mcp_tls mcp_tls;
 
@@ -47,6 +48,21 @@ size_t mcp_tls_peak(mcp_tls *t);
 unsigned long mcp_tls_refused(mcp_tls *t);
 /* Allocations served by the arena and free blocks visited, for measurements. */
 void mcp_tls_counts(mcp_tls *t, unsigned long *allocs, unsigned long *steps);
+/* ---- T4: a client ----
+ * One connection (slot 0). The server's certificate is verified against ca_pem (one or more PEM
+ * certificates: the trusted authorities, or the server's own self-signed certificate), and the
+ * name given by mcp_tls_client_name against its subjectAltName (DNS name or IP address); there is
+ * no mode without verification, and no connection without a name. The task that makes the client
+ * stays attached to it until mcp_tls_free: it alone uses it (the task running the call). Size:
+ * mcp_tls_size(1, heap). */
+const char *mcp_tls_client_init(void *mem, size_t size, size_t heap, const char *ca_pem, mcp_tls **out);
+/* The name for the next connection, at most 255 bytes; -1 if refused. */
+int mcp_tls_client_name(mcp_tls *t, const char *name);
+/* After a failed handshake: mbedTLS's verification flags (MBEDTLS_X509_BADCERT_*), and a static
+ * reason (the name, the authority, the dates), or NULL if nothing failed. */
+uint32_t mcp_tls_client_flags(mcp_tls *t);
+const char *mcp_tls_client_why(mcp_tls *t);
+
 /* Instances alive, and the global arena's high mark, for tests. */
 int mcp_tls_instances(void);
 size_t mcp_tls_global_peak(void);

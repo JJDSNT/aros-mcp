@@ -46,13 +46,22 @@ $(MBEDT)/libmbedtls-mcp.a: src/net/mcp_tls_config.h src/net/threading_alt.h tool
 $(B)/tls_multi_tsan: tests/host/tls_multi.c $(DEPS) $(NET) src/net/mcp_tls.c src/net/mcp_arena.c $(wildcard src/net/*.h) $(MBEDT)/libmbedtls-mcp.a
 	$(CC) -std=c99 -Wall -Wextra -Werror -g -O1 -fsanitize=thread $(subst $(MBED),$(MBEDT),$(TLSFLAGS)) \
 	  -o $@ $< $(CORE) $(NET) src/net/mcp_tls.c src/net/mcp_arena.c $(MBEDT)/libmbedtls-mcp.a -lpthread
+# T4: the TLS client (mcp_call_tls over mcp_tls_client).
+$(B)/tls_client: tests/host/tls_client.c $(DEPS) $(NET) src/net/mcp_call.c src/net/mcp_tls.c src/net/mcp_arena.c $(wildcard src/net/*.h) $(MBED)/libmbedtls-mcp.a
+	$(CC) -std=c99 -Wall -Wextra -Werror -g -O1 -fsanitize=address,undefined -fno-sanitize-recover=all $(TLSFLAGS) \
+	  -o $@ $< $(CORE) $(NET) src/net/mcp_call.c src/net/mcp_tls.c src/net/mcp_arena.c $(MBED)/libmbedtls-mcp.a -lpthread
+$(B)/tls_client_tsan: tests/host/tls_client.c $(DEPS) $(NET) src/net/mcp_call.c src/net/mcp_tls.c src/net/mcp_arena.c $(wildcard src/net/*.h) $(MBEDT)/libmbedtls-mcp.a
+	$(CC) -std=c99 -Wall -Wextra -Werror -g -O1 -fsanitize=thread $(subst $(MBED),$(MBEDT),$(TLSFLAGS)) \
+	  -o $@ $< $(CORE) $(NET) src/net/mcp_call.c src/net/mcp_tls.c src/net/mcp_arena.c $(MBEDT)/libmbedtls-mcp.a -lpthread
 
 # Needs the mbedTLS sources of an AROS build (tools/build-mbedtls.sh); not part of "make test".
-test-tls: $(B)/posix_server_tls $(B)/tls_multi $(B)/tls_multi_tsan
+test-tls: $(B)/posix_server_tls $(B)/tls_multi $(B)/tls_multi_tsan $(B)/tls_client $(B)/tls_client_tsan
 	SAN="DNS:localhost,IP:127.0.0.1" sh tests/tls/mkkeys.sh $(B)/tlskeys-host >/dev/null 2>&1
 	python3 tests/host/tls_check.py $(B)/posix_server_tls $(B)/tlskeys-host
 	python3 tests/host/tls_multi_check.py $(B)/tls_multi $(B)/tlskeys-host
 	TLS_MULTI_MIN=8 TSAN_OPTIONS=halt_on_error=1 setarch $$(uname -m) -R python3 tests/host/tls_multi_check.py $(B)/tls_multi_tsan $(B)/tlskeys-host
+	python3 tests/host/tls_client_check.py $(B)/tls_client $(B)/posix_server_tls $(B)/tlskeys-host
+	TSAN_OPTIONS=halt_on_error=1 setarch $$(uname -m) -R python3 tests/host/tls_client_check.py $(B)/tls_client_tsan $(B)/posix_server_tls $(B)/tlskeys-host
 
 $(B)/posix_server_tsan: tests/host/posix_server.c $(DEPS) $(NET) $(wildcard src/net/*.h)
 	$(CC) $(WARN) -g -O1 -fsanitize=thread -o $@ $< $(CORE) $(NET) -lpthread

@@ -24,14 +24,32 @@ static int parse_ip(const char *s, uint32_t *ip)
 
 #ifdef MCP_VIA_LIB
 /* Through mcp.library (ISSUE-0012 L4): the same arguments, the same output; this program
- * links nothing of the protocol and owns no socket of its own beyond the library's. */
+ * links nothing of the protocol and owns no socket of its own beyond the library's.
+ * TLS (ISSUE-0013 T4): MCP_TLSCA names a PEM file of trusted authorities (or the server's own
+ * certificate), MCP_TLSNAME the name to verify (default: IP). */
 struct Library *McpLibBase;
+
+static char *slurp(const char *path)
+{
+    FILE *f = fopen(path, "rb");
+    char *b = NULL;
+    long n;
+    if (!f) return NULL;
+    if (fseek(f, 0, SEEK_END) == 0 && (n = ftell(f)) > 0 && n <= 65536 && fseek(f, 0, SEEK_SET) == 0 &&
+        (b = malloc((size_t)n + 1)) != NULL) {
+        if (fread(b, 1, (size_t)n, f) == (size_t)n) b[n] = 0;
+        else { free(b); b = NULL; }
+    }
+    fclose(f);
+    return b;
+}
 int main(int argc, char **argv)
 {
     static const char *why[] = { "none", "ok", "cannot connect", "timeout", "cancelled", "connection closed",
                                  "protocol error", "answer too large", "bad arguments", "busy", "no network",
-                                 "tool definition rejected" };
-    const char *err = NULL, *text;
+                                 "tool definition rejected", "no dnssd", "TLS refused" };
+    const char *err = NULL, *text, *tlsname = getenv("MCP_TLSNAME");
+    char *ca = getenv("MCP_TLSCA") ? slurp(getenv("MCP_TLSCA")) : NULL;
     ULONG len;
     uint32_t ip;
     long timeout = 35000;
@@ -43,20 +61,24 @@ int main(int argc, char **argv)
         return 20;
     }
     if (getenv("MCP_TIMEOUT")) timeout = atol(getenv("MCP_TIMEOUT"));
+    if (getenv("MCP_TLSCA") && !ca) { printf("FAILED: MCP_TLSCA unreadable\n"); return 20; }
     if (!(McpLibBase = OpenLibrary("mcp.library", 0))) { printf("no mcp.library\n"); return 20; }
     {
         struct TagItem t[] = { { MCPC_Address, ip }, { MCPC_Port, (IPTR)atoi(argv[2]) }, { MCPC_Path, (IPTR)argv[3] },
                                { MCPC_Name, (IPTR)"mcpcall" }, { MCPC_Version, (IPTR)"0.1" }, { MCPC_TimeoutMs, (IPTR)timeout },
+                               { ca ? MCPC_TlsCA : TAG_IGNORE, (IPTR)ca }, { tlsname ? MCPC_TlsName : TAG_IGNORE, (IPTR)tlsname },
                                { MCPC_Error, (IPTR)&err }, { TAG_DONE, 0 } };
         c = McpCallCreate(t);
     }
+    free(ca);                       /* copied into the call */
     if (!c) { printf("FAILED: %s\n", err ? err : "no call"); CloseLibrary(McpLibBase); return 20; }
     rc = McpCallRun(c, argv[4], argc > 5 ? argv[5] : NULL, argc > 6 ? argv[6] : NULL);
     if (getenv("MCP_ELAPSED")) printf("ELAPSED %lu\n", (unsigned long)McpCallQuery(c, MCPQC_ELAPSED));
     kind = (int)McpCallQuery(c, MCPQC_KIND);
     if (rc == MCPR_BADARGS) printf("bad arguments\n");
     else if (rc == MCPR_REJECTED) printf("tool definition rejected\n");
-    else if (rc != MCPR_OK) printf("FAILED: %s (HTTP %d)\n", rc >= 0 && rc <= 11 ? why[rc] : "?", (int)McpCallQuery(c, MCPQC_STATUS));
+    else if (rc == MCPR_TLS) printf("FAILED: %s\n", McpCallQuery(c, MCPQC_TLS_WHY) ? (const char *)McpCallQuery(c, MCPQC_TLS_WHY) : why[rc]);
+    else if (rc != MCPR_OK) printf("FAILED: %s (HTTP %d)\n", rc >= 0 && rc <= 13 ? why[rc] : "?", (int)McpCallQuery(c, MCPQC_STATUS));
     else if (!kind || !McpCallAnswer(c, &text, &len)) printf("FAILED: invalid answer (HTTP %d)\n", (int)McpCallQuery(c, MCPQC_STATUS));
     else printf("%s: %.*s\n", kind == 1 ? "RESULT" : "ERROR", (int)len, text);
     McpCallDispose(c);
@@ -89,6 +111,7 @@ int main(int argc, char **argv)
         return 20;
     }
     if (getenv("MCP_TIMEOUT")) timeout = atol(getenv("MCP_TIMEOUT"));
+    if (getenv("MCP_TLSCA")) { printf("FAILED: TLS only through mcp.library\n"); return 20; }
     sprintf(host, "%.20s:%.5s", argv[1], argv[2]);
     peer.path = argv[3];
     tool = argc > 5 ? argv[5] : NULL;

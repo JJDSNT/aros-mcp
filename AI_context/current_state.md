@@ -17,7 +17,11 @@ Its m68k cost (a semaphore per allocation, +19 %) was measured and removed (+0.7
 kept open: handshake latency on m68k (about 20 s) and a handshake blocking the other connections
 of its endpoint. T3: TLS through mcp.library ([T3](research/2026-12-06-tls-t3.md)): a CRT-free
 `mcptls.library` opened only for an endpoint with `MCPA_TlsCert`; hosted, two TLS endpoints at once
-through it pass OpenSSL's checks; m68k refuses for want of entropy. Next: client TLS. The ARDA anomalies Claude
+through it pass OpenSSL's checks; m68k refuses for want of entropy. T4: client TLS
+([T4](research/2026-12-06-tls-t4.md)): calls through mcp.library with `MCPC_TlsCA` verify the
+server's certificate and name (no unverified mode), the call's deadline and cancel cover the
+handshake, nothing is sent on a refusal; host (ASan, TSAN) and hosted AROS pass, mcptls.library
+expunges after use. Open: m68k latency and entropy, connection blocking, provisioning. The ARDA anomalies Claude
 Code reported stay recorded as unverified leads ([ARDA](research/2026-12-05-arda.md)), outside
 the MCP scope.
 
@@ -111,7 +115,7 @@ what was learned, apart from MCP: [principles](../docs/operation-lifecycle.md).
 ## Evidence
 
 - [M0a](research/2026-11-30-m0a-evidence.md), [M0b to M3](research/2026-11-30-m1-m3-evidence.md)
-- [TLS evaluation](research/2026-11-30-tls-evaluation.md), [T1](research/2026-12-06-tls.md), [T2](research/2026-12-06-tls-t2.md), [T3](research/2026-12-06-tls-t3.md)
+- [TLS evaluation](research/2026-11-30-tls-evaluation.md), [T1](research/2026-12-06-tls.md), [T2](research/2026-12-06-tls-t2.md), [T3](research/2026-12-06-tls-t3.md), [T4](research/2026-12-06-tls-t4.md)
 - [Upstream desk audit](research/2026-11-30-upstream-desk-audit.md)
 
 ## Next

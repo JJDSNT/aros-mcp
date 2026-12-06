@@ -217,6 +217,10 @@ struct mcp_tls {
     mcp_arena arena;
     int conns, registered;
     slot *s;
+    int client;                     /* T4: a client instance (verifies the server) */
+    char name[256];                 /* the server's name to verify, for the next open */
+    uint32_t vflags;                /* the last handshake's verification flags */
+    int vrc;                        /* and its mbedTLS result */
 };
 
 #define ALIGN(n) (((n) + 15) & ~(size_t)15)
@@ -260,19 +264,34 @@ static int t_open(void *ctx, int i, const mcp_tio *io)
         mbedtls_ssl_free(&s->ssl);
         return -1;
     }
+    /* A client verifies this name against the certificate (DNS or IP subjectAltName), and sends
+     * it as SNI; without one it does not connect (never an unverified connection). */
+    if (t->client && (!t->name[0] || mbedtls_ssl_set_hostname(&s->ssl, t->name) != 0)) {
+        mbedtls_ssl_free(&s->ssl);
+        return -1;
+    }
     s->io = *io;
     s->used = 1;
     s->dir = -1;
+    t->vflags = 0;
+    t->vrc = 0;
     mbedtls_ssl_set_bio(&s->ssl, s, bio_send, bio_recv, NULL);
     return 0;
 }
 
 static int t_handshake(void *ctx, int i)
 {
-    slot *s = &((mcp_tls *)ctx)->s[i];
+    mcp_tls *t = ctx;
+    slot *s = &t->s[i];
     int rc = mbedtls_ssl_handshake(&s->ssl);
     if (rc == 0) { s->dir = -1; return MCP_T_DONE; }
-    return again(s, rc) ? MCP_T_AGAIN : MCP_T_FAIL;
+    if (again(s, rc)) return MCP_T_AGAIN;
+    t->vrc = rc;
+    if (t->client) {
+        t->vflags = mbedtls_ssl_get_verify_result(&s->ssl);
+        if (t->vflags == (uint32_t)-1) t->vflags = 0;       /* failed before any verification */
+    }
+    return MCP_T_FAIL;
 }
 
 static long t_recv(void *ctx, int i, char *b, size_t n)
@@ -345,17 +364,38 @@ static void unregister_arena(mcp_arena *a)
     reg_unlock();
 }
 
-const char *mcp_tls_init(void *mem, size_t size, int conns, size_t heap,
-                         const char *cert_pem, const char *key_pem, mcp_tls **out)
+static void set_vectors(mcp_tls *t)
 {
-    mcp_tls *t = mem;
-    char *m = mem;
+    t->t.ctx = t;
+    t->t.open = t_open;
+    t->t.handshake = t_handshake;
+    t->t.recv = t_recv;
+    t->t.send = t_send;
+    t->t.wants_write = t_wants;
+    t->t.agreed = t_agreed;
+    t->t.pending = t_pending;
+    t->t.shutdown = t_shutdown;
+    t->t.close = t_close;
+    t->t.attach = t_attach;
+    t->t.detach = t_detach;
+}
+
+/* What server and client share: the block laid out, the global state up, the arena registered and
+ * the calling task attached, mbedTLS's contexts initialised, the DRBG seeded from the system. */
+static size_t fits(size_t size, int conns, size_t heap)
+{
     size_t need = mcp_tls_size(conns, heap);
+    return need && size >= need;
+}
+
+/* The block fits (checked by the caller). On a failure after the arena is registered, the
+ * caller frees with mcp_tls_free (t->registered says which). */
+static const char *setup(mcp_tls *t, int conns, size_t heap)
+{
+    char *m = (char *)t;
     const char *why;
-    if (!need) return "TLS: invalid number of connections";
-    if (size < need) return "TLS: block too small";
     if (!heap) heap = MCP_TLS_HEAP;
-    memset(mem, 0, ALIGN(sizeof *t) + ALIGN((size_t)conns * sizeof(slot)));
+    memset(t, 0, ALIGN(sizeof *t) + ALIGN((size_t)conns * sizeof(slot)));
     t->conns = conns;
     m += ALIGN(sizeof *t);
     t->s = (slot *)m;
@@ -375,7 +415,18 @@ const char *mcp_tls_init(void *mem, size_t size, int conns, size_t heap,
     mbedtls_entropy_init(&t->ent);
     mbedtls_ctr_drbg_init(&t->drbg);
     if (mbedtls_ctr_drbg_seed(&t->drbg, mbedtls_entropy_func, &t->ent, (const unsigned char *)"aros-mcp tls", 12))
-        why = "TLS: no entropy source (entropy.resource): refused, not weakened";
+        return "TLS: no entropy source (entropy.resource): refused, not weakened";
+    return NULL;
+}
+
+const char *mcp_tls_init(void *mem, size_t size, int conns, size_t heap,
+                         const char *cert_pem, const char *key_pem, mcp_tls **out)
+{
+    mcp_tls *t = mem;
+    const char *why;
+    if (!fits(size, conns, heap)) return "TLS: invalid number of connections, or block too small";
+    if ((why = setup(t, conns, heap)) != NULL && !t->registered) return why;
+    if (why) ;                              /* registered: freed below */
     else if (mbedtls_x509_crt_parse(&t->cert, (const unsigned char *)cert_pem, strlen(cert_pem) + 1))
         why = "TLS: the certificate is not a PEM certificate";
     else if (mbedtls_pk_parse_key(&t->key, (const unsigned char *)key_pem, strlen(key_pem) + 1, NULL, 0,
@@ -397,19 +448,61 @@ const char *mcp_tls_init(void *mem, size_t size, int conns, size_t heap,
         mcp_tls_free(t);
         return why;
     }
-    t->t.ctx = t;
-    t->t.open = t_open;
-    t->t.handshake = t_handshake;
-    t->t.recv = t_recv;
-    t->t.send = t_send;
-    t->t.wants_write = t_wants;
-    t->t.agreed = t_agreed;
-    t->t.pending = t_pending;
-    t->t.shutdown = t_shutdown;
-    t->t.close = t_close;
-    t->t.attach = t_attach;
-    t->t.detach = t_detach;
+    set_vectors(t);
     *out = t;
+    return NULL;
+}
+
+/* ---- T4: a client ---- */
+const char *mcp_tls_client_init(void *mem, size_t size, size_t heap, const char *ca_pem, mcp_tls **out)
+{
+    mcp_tls *t = mem;
+    const char *why;
+    int bad = 0;
+    if (!fits(size, 1, heap)) return "TLS: block too small";
+    if ((why = setup(t, 1, heap)) != NULL && !t->registered) return why;
+    if (why) ;                              /* registered: freed below */
+    else if (!ca_pem || (bad = mbedtls_x509_crt_parse(&t->cert, (const unsigned char *)ca_pem, strlen(ca_pem) + 1)) != 0)
+        why = bad > 0 ? "TLS: a certificate of the trusted authorities is not valid"
+                      : "TLS: the trusted authorities are not PEM certificates";
+    else if (mbedtls_ssl_config_defaults(&t->conf, MBEDTLS_SSL_IS_CLIENT, MBEDTLS_SSL_TRANSPORT_STREAM,
+                                         MBEDTLS_SSL_PRESET_DEFAULT))
+        why = "TLS: configuration refused";
+    else {
+        mbedtls_ssl_conf_rng(&t->conf, mbedtls_ctr_drbg_random, &t->drbg);
+        mbedtls_ssl_conf_min_tls_version(&t->conf, MBEDTLS_SSL_VERSION_TLS1_2);
+        mbedtls_ssl_conf_authmode(&t->conf, MBEDTLS_SSL_VERIFY_REQUIRED);  /* never optional */
+        mbedtls_ssl_conf_ca_chain(&t->conf, &t->cert, NULL);
+    }
+    if (why) {
+        mcp_tls_free(t);
+        return why;
+    }
+    t->client = 1;                          /* the creating task stays attached until the free */
+    set_vectors(t);
+    *out = t;
+    return NULL;
+}
+
+int mcp_tls_client_name(mcp_tls *t, const char *name)
+{
+    size_t n = name ? strlen(name) : 0;
+    if (!t->client || !n || n >= sizeof t->name) return -1;
+    memcpy(t->name, name, n + 1);
+    return 0;
+}
+
+uint32_t mcp_tls_client_flags(mcp_tls *t) { return t->vflags; }
+
+const char *mcp_tls_client_why(mcp_tls *t)
+{
+    uint32_t f = t->vflags;
+    if (f & MBEDTLS_X509_BADCERT_CN_MISMATCH) return "TLS: the certificate does not name the server";
+    if (f & MBEDTLS_X509_BADCERT_NOT_TRUSTED) return "TLS: the certificate is not from a trusted authority";
+    if (f & MBEDTLS_X509_BADCERT_EXPIRED) return "TLS: the certificate has expired";
+    if (f & MBEDTLS_X509_BADCERT_FUTURE) return "TLS: the certificate is not valid yet (is the clock right?)";
+    if (f) return "TLS: the certificate was refused";
+    if (t->vrc) return "TLS: the handshake failed before the certificate (not a TLS server, or nothing in common)";
     return NULL;
 }
 
