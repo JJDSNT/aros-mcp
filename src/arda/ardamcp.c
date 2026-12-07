@@ -16,7 +16,8 @@
  * command. ARDA's text is data: it goes out in structuredContent, never into a description or an
  * error built here.
  *
- *   ardamcp EXPOSE/M [LISTEN a.b.c.d] [PORT n] [PUBLISH name] [ARDAPORT n] */
+ *   ardamcp EXPOSE/M [LISTEN a.b.c.d] [PORT n] [HOST name] [PUBLISH name] [ARDAPORT n]
+ * HOST: the name or address clients reach it by (Host check), when not published (ISSUE-0027). */
 #define MCP_VIA_LIB
 #include "../app/mcp_build.h"
 #include "../lib/mcplib_priv.h"
@@ -465,8 +466,8 @@ static void provider(void)
 
 /* DIAGNOSTICS: every P1 tool (read-only, no memory reading, no control), named as a class so that
  * a command line stays within AmigaDOS's length; the others are still exposed only by name. */
-#define TEMPLATE "EXPOSE/M,LISTEN/K,PORT/K/N,PUBLISH/K,ARDAPORT/K/N,ALLOW/K,DIAGNOSTICS/S,PLAIN/S"
-enum { O_EXPOSE, O_LISTEN, O_PORT, O_PUBLISH, O_ARDAPORT, O_ALLOW, O_DIAG, O_PLAIN, O_N };
+#define TEMPLATE "EXPOSE/M,LISTEN/K,PORT/K/N,PUBLISH/K,ARDAPORT/K/N,ALLOW/K,DIAGNOSTICS/S,PLAIN/S,HOST/K"
+enum { O_EXPOSE, O_LISTEN, O_PORT, O_PUBLISH, O_ARDAPORT, O_ALLOW, O_DIAG, O_PLAIN, O_HOST, O_N };
 
 int main(void)
 {
@@ -516,6 +517,8 @@ int main(void)
                                { MCPA_Sessions, 1 }, { MCPA_SessionCalls, 3 }, { MCPA_CallBytes, 65536 },
                                { MCPA_RunMs, 15000 },
                                { o[O_PUBLISH] ? MCPA_Publish : TAG_IGNORE, o[O_PUBLISH] },
+                               /* HOST: the name or address clients use, let in by the Host check (as mcpserver) */
+                               { o[O_HOST] ? MCPA_HostName : TAG_IGNORE, o[O_HOST] },
                                { MCPA_PublishPlain, o[O_PLAIN] ? TRUE : FALSE },
                                { MCPA_Error, (IPTR)&why }, { TAG_DONE, 0 } };
         ep = McpEpCreate(t);
