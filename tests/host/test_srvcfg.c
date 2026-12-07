@@ -64,13 +64,32 @@ int main(void)
         const char *t = "# x\r\nmcp-servers 1\r\nok\thttps://h/mcp\t\tmanual\r\nok\thttps://g/mcp\t\tmanual\n"
                         "short\thttps://h/mcp\n" "pf\thttp://h/mcp\t\tfound\n" "wh\thttps://h/mcp\t\telsewhere\n";
         CHECK(mcp_srvcfg_parse(&c2, t, strlen(t)) == 1 && !strcmp(c2.e[0].url, "https://h/mcp") && c2.refused == 4);
-        CHECK(mcp_srvcfg_parse(&c2, "mcp-servers 2\n", 14) == -1 && c2.count == 0);
+        CHECK(mcp_srvcfg_parse(&c2, "mcp-servers 3\n", 14) == -1 && c2.count == 0);
         CHECK(mcp_srvcfg_parse(&c2, "", 0) == -1);
         /* more lines than room: counted */
         const char *m = "mcp-servers 1\na\thttps://a/mcp\t\tmanual\nb\thttps://b/mcp\t\tmanual\nc\thttps://c/mcp\t\tmanual\n"
                         "d\thttps://d/mcp\t\tmanual\ne\thttps://e/mcp\t\tmanual\n";
         unsigned long r0 = c2.refused;
         CHECK(mcp_srvcfg_parse(&c2, m, strlen(m)) == 4 && c2.refused == r0 + 1);
+    }
+
+    /* O8(b): how an entry is reached; version 2 only when something is bridged; both read */
+    {
+        static mcp_sc_entry e3[4];
+        mcp_srvcfg c3;
+        char t3[1024];
+        mcp_srvcfg_init(&c3, e3, 4);
+        CHECK(mcp_srvcfg_set(&c3, "d", "https://d/mcp", "", MCP_SC_MANUAL) == 0 && c3.e[0].access == MCP_SC_DIRECT);
+        CHECK(mcp_srvcfg_format(&c3, t3, sizeof t3) > 0 && strstr(t3, "mcp-servers 1\n") && strstr(t3, "d\thttps://d/mcp\t\tmanual\n"));
+        CHECK(mcp_srvcfg_set_access(&c3, "arda", "http://127.0.0.1:8780/mcp", "", MCP_SC_MANUAL, MCP_SC_BRIDGE) == 0);
+        CHECK(mcp_srvcfg_set_access(&c3, "x", "https://x/mcp", "", MCP_SC_FOUND, 7) == -1);
+        CHECK(mcp_srvcfg_format(&c3, t3, sizeof t3) > 0 && strstr(t3, "mcp-servers 2\n") &&
+              strstr(t3, "d\thttps://d/mcp\t\tmanual\tdirect\n") && strstr(t3, "arda\thttp://127.0.0.1:8780/mcp\t\tmanual\tbridge\n"));
+        CHECK(mcp_srvcfg_parse(&c3, t3, strlen(t3)) == 2 && mcp_srvcfg_find(&c3, "arda")->access == MCP_SC_BRIDGE &&
+              mcp_srvcfg_find(&c3, "d")->access == MCP_SC_DIRECT);
+        CHECK(mcp_srvcfg_parse(&c3, "mcp-servers 2\na\thttps://a/mcp\t\tmanual\n", strlen("mcp-servers 2\na\thttps://a/mcp\t\tmanual\n")) == 0 && c3.refused > 0);   /* v2 needs 5 fields */
+        CHECK(mcp_srvcfg_parse(&c3, "mcp-servers 1\na\thttps://a/mcp\t\tmanual\tbridge\n", strlen("mcp-servers 1\na\thttps://a/mcp\t\tmanual\tbridge\n")) == 0);         /* v1 has 4 */
+        CHECK(mcp_srvcfg_parse(&c3, "mcp-servers 2\na\thttps://a/mcp\t\tfound\tsideways\n", strlen("mcp-servers 2\na\thttps://a/mcp\t\tfound\tsideways\n")) == 0);
     }
 
     /* tokens: trimmed; empty, control bytes, too long refused and cleared; no file */

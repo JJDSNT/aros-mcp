@@ -11,11 +11,18 @@
  *   - tokenfile: the path of a file holding a bearer token, or empty. The token itself is never
  *     stored here, never formatted, never logged: mcp_srvcfg_token reads it when it is needed.
  *
+ * An entry also says how it is reached (O8(b)): direct (the consumer dials it, the default) or bridged
+ * (a bridge on this machine dials it for the consumer).
+ *
  * The text form, one entry per line after a version line:
  *   # comment
  *   mcp-servers 1
  *   name<TAB>url<TAB>tokenfile<TAB>manual|found
- * A line that does not validate is refused and counted, never half kept. */
+ *   mcp-servers 2
+ *   name<TAB>url<TAB>tokenfile<TAB>manual|found<TAB>direct|bridge
+ * Version 2 is written only when some entry is bridged, so that a file of direct entries stays
+ * readable by a front end that knows version 1; both are read. A line that does not validate is
+ * refused and counted, never half kept. */
 #ifndef MCP_SRVCFG_H
 #define MCP_SRVCFG_H
 #include <stddef.h>
@@ -26,12 +33,14 @@
 #define MCP_SC_TOKEN 512                /* the longest token mcp_srvcfg_token reads */
 
 enum { MCP_SC_MANUAL = 0, MCP_SC_FOUND = 1 };
+enum { MCP_SC_DIRECT = 0, MCP_SC_BRIDGE = 1 };
 
 typedef struct {
     char name[MCP_SC_NAME];
     char url[MCP_SC_URL];               /* as given (validated); compare with mcp_url_norm */
     char tokenfile[MCP_SC_PATH];        /* empty: no token */
     int origin;                         /* MCP_SC_MANUAL or MCP_SC_FOUND */
+    int access;                         /* MCP_SC_DIRECT or MCP_SC_BRIDGE */
 } mcp_sc_entry;
 
 typedef struct {
@@ -48,6 +57,8 @@ int mcp_srvcfg_parse(mcp_srvcfg *c, const char *text, size_t len);
 size_t mcp_srvcfg_format(const mcp_srvcfg *c, char *out, size_t n);
 /* Adds or replaces (by name). 0, -1 refused (see above), 1 full. */
 int mcp_srvcfg_set(mcp_srvcfg *c, const char *name, const char *url, const char *tokenfile, int origin);
+/* The same with how it is reached (mcp_srvcfg_set: direct). */
+int mcp_srvcfg_set_access(mcp_srvcfg *c, const char *name, const char *url, const char *tokenfile, int origin, int access);
 int mcp_srvcfg_remove(mcp_srvcfg *c, const char *name);   /* 0, or -1 when not there */
 const mcp_sc_entry *mcp_srvcfg_find(const mcp_srvcfg *c, const char *name);
 int mcp_sc_name_ok(const char *name);

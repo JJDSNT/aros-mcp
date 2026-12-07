@@ -62,8 +62,14 @@ static int url_ok(const char *url, int origin)
 
 int mcp_srvcfg_set(mcp_srvcfg *c, const char *name, const char *url, const char *tokenfile, int origin)
 {
+    return mcp_srvcfg_set_access(c, name, url, tokenfile, origin, MCP_SC_DIRECT);
+}
+
+int mcp_srvcfg_set_access(mcp_srvcfg *c, const char *name, const char *url, const char *tokenfile, int origin, int access)
+{
     mcp_sc_entry *e = (mcp_sc_entry *)mcp_srvcfg_find(c, name);
-    if (!mcp_sc_name_ok(name) || (origin != MCP_SC_MANUAL && origin != MCP_SC_FOUND) || !url_ok(url, origin) || !path_ok(tokenfile)) {
+    if (!mcp_sc_name_ok(name) || (origin != MCP_SC_MANUAL && origin != MCP_SC_FOUND) || !url_ok(url, origin) || !path_ok(tokenfile) ||
+        (access != MCP_SC_DIRECT && access != MCP_SC_BRIDGE)) {
         c->refused++;
         return -1;
     }
@@ -76,6 +82,7 @@ int mcp_srvcfg_set(mcp_srvcfg *c, const char *name, const char *url, const char 
     snprintf(e->url, sizeof e->url, "%s", url);
     snprintf(e->tokenfile, sizeof e->tokenfile, "%s", tokenfile ? tokenfile : "");
     e->origin = origin;
+    e->access = access;
     return 0;
 }
 
@@ -105,7 +112,7 @@ int mcp_srvcfg_parse(mcp_srvcfg *c, const char *text, size_t len)
     int version = 0;
     c->count = 0;
     while (i < len) {
-        char line[MCP_SC_NAME + MCP_SC_URL + MCP_SC_PATH + 16], *f[4], *p;
+        char line[MCP_SC_NAME + MCP_SC_URL + MCP_SC_PATH + 24], *f[5], *p;
         size_t e = i, ll;
         int nf = 0;
         while (e < len && text[e] != '\n') e++;
@@ -117,19 +124,22 @@ int mcp_srvcfg_parse(mcp_srvcfg *c, const char *text, size_t len)
         i = e + 1;
         if (!ll || line[0] == '#') continue;
         if (!version) {
-            if (strcmp(line, "mcp-servers 1")) { c->count = 0; return -1; }
-            version = 1;
+            if (!strcmp(line, "mcp-servers 1")) version = 1;
+            else if (!strcmp(line, "mcp-servers 2")) version = 2;
+            else { c->count = 0; return -1; }
             continue;
         }
-        for (p = line; nf < 4; nf++) {
+        for (p = line; nf < 5; nf++) {
             f[nf] = p;
             p = strchr(p, '\t');
             if (!p) { nf++; break; }
             *p++ = 0;
         }
-        if (nf != 4 || (strcmp(f[3], "manual") && strcmp(f[3], "found"))) { c->refused++; continue; }
+        if (nf != 3 + version || (strcmp(f[3], "manual") && strcmp(f[3], "found")) ||
+            (version == 2 && strcmp(f[4], "direct") && strcmp(f[4], "bridge"))) { c->refused++; continue; }
         if (mcp_srvcfg_find(c, f[0])) { c->refused++; continue; }          /* a name twice: the first kept */
-        if (mcp_srvcfg_set(c, f[0], f[1], f[2], !strcmp(f[3], "found") ? MCP_SC_FOUND : MCP_SC_MANUAL) == 1) {
+        if (mcp_srvcfg_set_access(c, f[0], f[1], f[2], !strcmp(f[3], "found") ? MCP_SC_FOUND : MCP_SC_MANUAL,
+                                  version == 2 && !strcmp(f[4], "bridge") ? MCP_SC_BRIDGE : MCP_SC_DIRECT) == 1) {
             c->refused++;
             continue;
         }
@@ -140,14 +150,16 @@ int mcp_srvcfg_parse(mcp_srvcfg *c, const char *text, size_t len)
 size_t mcp_srvcfg_format(const mcp_srvcfg *c, char *out, size_t n)
 {
     size_t w = 0;
-    int i, k;
+    int i, k, v2 = 0;
     if (!n) return 0;
-    k = snprintf(out, n, "# MCP servers this front end manages; no secrets (token files by path only)\nmcp-servers 1\n");
+    for (i = 0; i < c->count; i++) v2 |= c->e[i].access == MCP_SC_BRIDGE;
+    k = snprintf(out, n, "# MCP servers this front end manages; no secrets (token files by path only)\nmcp-servers %d\n", v2 ? 2 : 1);
     if (k < 0 || (size_t)k >= n) { out[0] = 0; return 0; }
     w = (size_t)k;
     for (i = 0; i < c->count; i++) {
         const mcp_sc_entry *e = &c->e[i];
-        k = snprintf(out + w, n - w, "%s\t%s\t%s\t%s\n", e->name, e->url, e->tokenfile, e->origin == MCP_SC_FOUND ? "found" : "manual");
+        k = snprintf(out + w, n - w, v2 ? "%s\t%s\t%s\t%s\t%s\n" : "%s\t%s\t%s\t%s\n", e->name, e->url, e->tokenfile,
+                     e->origin == MCP_SC_FOUND ? "found" : "manual", e->access == MCP_SC_BRIDGE ? "bridge" : "direct");
         if (k < 0 || (size_t)k >= n - w) { out[0] = 0; return 0; }
         w += (size_t)k;
     }
