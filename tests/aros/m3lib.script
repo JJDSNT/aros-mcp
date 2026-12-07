@@ -2,7 +2,7 @@
 Copy C:mcp.library LIBS:
 Execute SYS:System/Network/AROSTCP/S/startnet
 Wait 12
-Run >SYS:out/server.log C:mcpserver EXPOSE list_volumes LISTEN 0.0.0.0 HOST 192.168.166.2 PUBLISH "AROS Test" PLAIN
+Run >SYS:out/server.log C:mcpserver EXPOSE list_volumes LISTEN 0.0.0.0 LABPLAIN HOST 192.168.166.2 PUBLISH "AROS Test" PLAIN
 Wait 4
 Echo >SYS:out/go go
 C:mcpdiscover >SYS:out/discover.log 35

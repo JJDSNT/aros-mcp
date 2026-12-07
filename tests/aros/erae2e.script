@@ -7,8 +7,8 @@ Copy C:mcp.library LIBS:
 Copy C:mcptls.bin LIBS:mcptls.library
 Execute SYS:System/Network/AROSTCP/S/startnet
 Wait 12
-Run >SYS:out/dual.log C:mcpserver EXPOSE list_volumes LISTEN 0.0.0.0 PORT 8765 HOST 192.168.166.2 RUNMS 600000
-Run >SYS:out/modern.log C:mcpserver EXPOSE list_volumes LISTEN 0.0.0.0 PORT 8766 HOST 192.168.166.2 RUNMS 600000 NOLEGACY
+Run >SYS:out/dual.log C:mcpserver EXPOSE list_volumes LISTEN 0.0.0.0 LABPLAIN PORT 8765 HOST 192.168.166.2 RUNMS 600000
+Run >SYS:out/modern.log C:mcpserver EXPOSE list_volumes LISTEN 0.0.0.0 LABPLAIN PORT 8766 HOST 192.168.166.2 RUNMS 600000 NOLEGACY
 Run >SYS:out/dualtls.log C:mcpserver EXPOSE list_volumes LISTEN 0.0.0.0 PORT 8767 HOST 192.168.166.2 RUNMS 600000 TLSCERT C:ec.crt TLSKEY C:ec.key
 Run >SYS:out/moderntls.log C:mcpserver EXPOSE list_volumes LISTEN 0.0.0.0 PORT 8768 HOST 192.168.166.2 RUNMS 600000 NOLEGACY TLSCERT C:ec.crt TLSKEY C:ec.key
 Wait 8

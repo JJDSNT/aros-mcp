@@ -12,10 +12,10 @@ Copy C:mcpserver RAM:mcplegacy
 Copy C:mcpserver RAM:mcpauto
 Copy C:mcpserver RAM:mcpm2026
 Copy C:mcpserver RAM:mcpmodern
-Run >SYS:out/native.log RAM:mcplegacy EXPOSE list_volumes test_sleep TEST LISTEN 0.0.0.0 PORT 8765 HOST 192.168.166.2 RUNMS 900000
-Run >SYS:out/auto.log RAM:mcpauto EXPOSE list_volumes test_sleep TEST LISTEN 0.0.0.0 PORT 8767 HOST 192.168.166.2 RUNMS 900000
-Run >SYS:out/m2026.log RAM:mcpm2026 EXPOSE list_volumes test_sleep TEST LISTEN 0.0.0.0 PORT 8768 HOST 192.168.166.2 RUNMS 900000
-Run >SYS:out/modern.log RAM:mcpmodern EXPOSE list_volumes NOLEGACY LISTEN 0.0.0.0 PORT 8766 HOST 192.168.166.2 RUNMS 900000
+Run >SYS:out/native.log RAM:mcplegacy EXPOSE list_volumes test_sleep TEST LISTEN 0.0.0.0 LABPLAIN PORT 8765 HOST 192.168.166.2 RUNMS 900000
+Run >SYS:out/auto.log RAM:mcpauto EXPOSE list_volumes test_sleep TEST LISTEN 0.0.0.0 LABPLAIN PORT 8767 HOST 192.168.166.2 RUNMS 900000
+Run >SYS:out/m2026.log RAM:mcpm2026 EXPOSE list_volumes test_sleep TEST LISTEN 0.0.0.0 LABPLAIN PORT 8768 HOST 192.168.166.2 RUNMS 900000
+Run >SYS:out/modern.log RAM:mcpmodern EXPOSE list_volumes NOLEGACY LISTEN 0.0.0.0 LABPLAIN PORT 8766 HOST 192.168.166.2 RUNMS 900000
 Wait 4
 Echo >SYS:out/aros-done x
 Lab wait

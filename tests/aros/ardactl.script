@@ -6,7 +6,7 @@ Wait 8
 Run >SYS:out/arda-agent.log SYS:Developer/Debug/ARDA CONTROL
 Run >NIL: C:Wait 600
 Wait 2
-Run >SYS:out/ardamcp.log C:ardamcp EXPOSE arda_libs arda_tasks arda_peek arda_stack arda_backtrace arda_getenv arda_setenv arda_log_clear arda_break arda_dir arda_get arda_put arda_delete arda_mkdir arda_reboot LISTEN 0.0.0.0 PORT 8765 ALLOW RAM: PUBLISH "AROS ARDA" PLAIN
+Run >SYS:out/ardamcp.log C:ardamcp EXPOSE arda_libs arda_tasks arda_peek arda_stack arda_backtrace arda_getenv arda_setenv arda_log_clear arda_break arda_dir arda_get arda_put arda_delete arda_mkdir arda_reboot LISTEN 0.0.0.0 LABPLAIN PORT 8765 ALLOW RAM: PUBLISH "AROS ARDA" PLAIN
 Wait 4
 Echo >SYS:out/go go
 Lab wait

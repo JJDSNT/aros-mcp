@@ -1,0 +1,77 @@
+; ISSUE-0010 and ISSUE-0027 on hosted AROS, one boot, one app launch (ISSUE-0026).
+; Host side: run_aros_host.sh with CHECK=app_0027_check.py, NODE_EXTRA_CA_CERTS=authn.crt (the
+; engine trusts ardamcp's certificate), AROS_HOST_TAP=1. In C: mcp.library, mcptls.bin, mcpserver,
+; ardamcp, mcpdiscover, OpenCode, authn.crt, authn.key, ntoken, nwrong and i0027-servers.cfg.
+;   1. The start policy (mcp_secopt), each server started and stopped in turn:
+;      plaintext off loopback refused without LABPLAIN (mcpserver, ardamcp); loopback plaintext and
+;      LABPLAIN started; a token over plaintext refused without PLAINAUTH (mcpserver, ardamcp), and
+;      started with it; ardamcp plaintext with PUBLISH and no PLAIN: not announced.
+;   2. ardamcp with TLS, a token and PUBLISH "ARDA" (8443), over ARDA on loopback: found by
+;      mcpdiscover as https; the app adds it from discovery with its token file; the engine calls
+;      arda_sysinfo; "ardawrong" (the same URL, a wrong token) is refused and shown in error.
+Copy C:mcp.library LIBS:
+Copy C:mcptls.bin LIBS:mcptls.library
+Execute SYS:System/Network/AROSTCP/S/startnet
+Wait 12
+Copy C:mcpserver RAM:msp
+Copy C:ardamcp RAM:amp
+FailAt 21
+; refused at start: these return at once
+C:mcpserver EXPOSE list_volumes LISTEN 0.0.0.0 >SYS:out/p1-ms-nolab.log
+Echo >>SYS:out/p1-ms-nolab.log "rc $RC"
+C:ardamcp EXPOSE arda_version LISTEN 0.0.0.0 >SYS:out/p2-am-nolab.log
+Echo >>SYS:out/p2-am-nolab.log "rc $RC"
+C:mcpserver EXPOSE list_volumes TOKENFILE C:ntoken >SYS:out/p3-ms-tokplain.log
+Echo >>SYS:out/p3-ms-tokplain.log "rc $RC"
+C:ardamcp EXPOSE arda_version TOKENFILE C:ntoken >SYS:out/p4-am-tokplain.log
+Echo >>SYS:out/p4-am-tokplain.log "rc $RC"
+; started: each runs, then is stopped
+Run >SYS:out/p5-ms-loop.log RAM:msp EXPOSE list_volumes
+Wait 3
+Status >ENV:pid COMMAND=RAM:msp
+Break $pid C
+Wait 3
+Run >SYS:out/p6-ms-lab.log RAM:msp EXPOSE list_volumes LISTEN 0.0.0.0 LABPLAIN TOKENFILE C:ntoken PLAINAUTH
+Wait 3
+Status >ENV:pid COMMAND=RAM:msp
+Break $pid C
+Wait 3
+Run >SYS:out/p7-am-labpub.log RAM:amp EXPOSE arda_version LISTEN 0.0.0.0 LABPLAIN PORT 8781 PUBLISH "ARDA plain"
+Wait 4
+Status >ENV:pid COMMAND=RAM:amp
+Break $pid C
+Wait 3
+Echo >SYS:out/stage.policy x
+; 2. ARDA over TLS with a token, published
+Run >SYS:out/arda-agent.log SYS:Developer/Debug/ARDA
+Wait 2
+Run >SYS:out/ardamcp.log C:ardamcp EXPOSE arda_version arda_sysinfo LISTEN 0.0.0.0 PORT 8443 HOST 192.168.166.2 PUBLISH "ARDA" TLSCERT C:authn.crt TLSKEY C:authn.key TOKENFILE C:ntoken
+Wait 4
+C:mcpdiscover >SYS:out/disc.log
+Copy C:i0027-servers.cfg SYS:out/mcp-servers
+Echo >SYS:out/stage.arda x
+Echo >SYS:out/aros-done x
+Lab up
+If EXISTS SYS:out/engine-up
+  Skip run
+EndIf
+Wait 1
+Skip up BACK
+Lab run
+Echo >SYS:out/stage.app x
+C:OpenCode >SYS:out/app.out URL http://192.168.166.1:4096 PASSWORD pilot-aros-lab STATUS SERVERSLOG SYS:out/servers.log SERVERSCFG SYS:out/mcp-servers MCPADDFOUND "ARDA" MCPTOKEN C:ntoken SECS 150
+Echo >>SYS:out/app.out "rc $RC"
+Echo >SYS:out/app-exit.txt x
+Status >ENV:pid COMMAND=C:ardamcp
+Break $pid C
+Status >ENV:apid COMMAND=SYS:Developer/Debug/ARDA
+Break $apid C
+Wait 4
+Echo >SYS:out/all-done x
+Lab hold
+If EXISTS SYS:out/host-done
+  Skip end
+EndIf
+Wait 1
+Skip hold BACK
+Lab end

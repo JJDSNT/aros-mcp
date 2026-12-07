@@ -6,7 +6,7 @@ Execute SYS:System/Network/AROSTCP/S/startnet
 Wait 8
 Run >SYS:out/server.log C:mcpserver EXPOSE list_volumes LISTEN 0.0.0.0 PUBLISH "AROS TLS" TLSCERT C:ec.crt TLSKEY C:ec.key
 Wait 4
-Run >SYS:out/plain.log C:mcpserver EXPOSE list_volumes LISTEN 0.0.0.0 PORT 8766 PUBLISH "AROS Plain"
+Run >SYS:out/plain.log C:mcpserver EXPOSE list_volumes LISTEN 0.0.0.0 LABPLAIN PORT 8766 PUBLISH "AROS Plain"
 Wait 4
 Echo >SYS:out/go go
 Lab wait

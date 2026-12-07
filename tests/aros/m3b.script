@@ -2,12 +2,12 @@ Execute SYS:System/Network/AROSTCP/S/startnet
 Wait 12
 Echo >SYS:out/go go
 Wait 2
-Run >SYS:out/server-conflict.log C:mcpserver EXPOSE list_volumes LISTEN 0.0.0.0 HOST 192.168.166.2 PUBLISH "AROS Conflict" PLAIN
+Run >SYS:out/server-conflict.log C:mcpserver EXPOSE list_volumes LISTEN 0.0.0.0 LABPLAIN HOST 192.168.166.2 PUBLISH "AROS Conflict" PLAIN
 Wait 6
 Status >ENV:pid COMMAND=C:mcpserver
 Break $pid C
 Wait 2
-Run >SYS:out/server-restart.log C:mcpserver EXPOSE list_volumes LISTEN 0.0.0.0 HOST 192.168.166.2 PUBLISH "AROS Restart" PLAIN
+Run >SYS:out/server-restart.log C:mcpserver EXPOSE list_volumes LISTEN 0.0.0.0 LABPLAIN HOST 192.168.166.2 PUBLISH "AROS Restart" PLAIN
 Wait 4
 Status >SYS:out/status1.log
 Run >SYS:out/discover-restart.log C:mcpdiscover 12

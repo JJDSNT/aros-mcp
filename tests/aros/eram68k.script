@@ -5,8 +5,8 @@
 Copy C:mcp.library LIBS:
 Execute SYS:System/Network/AROSTCP/S/startnet
 Wait 12
-Run >SYS:out/dual.log C:mcpserver EXPOSE list_volumes LISTEN 0.0.0.0 PORT 8765 HOST 192.168.166.2 RUNMS 900000
-Run >SYS:out/modern.log C:mcpserver EXPOSE list_volumes LISTEN 0.0.0.0 PORT 8766 HOST 192.168.166.2 RUNMS 900000 NOLEGACY
+Run >SYS:out/dual.log C:mcpserver EXPOSE list_volumes LISTEN 0.0.0.0 LABPLAIN PORT 8765 HOST 192.168.166.2 RUNMS 900000
+Run >SYS:out/modern.log C:mcpserver EXPOSE list_volumes LISTEN 0.0.0.0 LABPLAIN PORT 8766 HOST 192.168.166.2 RUNMS 900000 NOLEGACY
 Wait 8
 C:eracall >SYS:out/d-auto.log 127.0.0.1 8765 auto
 C:eracall >SYS:out/d-modern.log 127.0.0.1 8765 modern
