@@ -27,7 +27,25 @@ def read(name):
         return ""
 
 
+def stage(name):
+    t = read("stage." + name).strip()
+    return t or None
+
+
 def main():
+    # 1. the minimal probes, read first: they say which layer failed if the integration did
+    for prog, steps in (("crt", ("main", "mcplib", "end")), ("ssl", ("main", "mcplib", "rand", "end")),
+                        ("curl", ("main", "rand", "curl-init", "curl-version", "end")),
+                        ("curl0", ("main", "curl-init", "curl-version", "end"))):
+        got = {st: stage(f"{prog}-{st}") for st in steps}
+        ac.obs(f"probe st_{prog}", "; ".join(f"{k}: {v}" for k, v in got.items() if v) + (" | HUNG" if stage(prog + "-hung") else ""))
+    ac.check("probe st_crt: loaded, reached main, opened mcp.library, ended", bool(stage("crt-end")) and "open" in (stage("crt-mcplib") or ""))
+    ac.check("probe st_ssl: a ~3 MB binary loads and reaches main", bool(stage("ssl-main")))
+    r = stage("ssl-rand") or ""
+    ac.check("probe st_ssl: RAND_bytes refuses, loudly, without entropy.resource (rc 0 and a reason)",
+             r.split(" ms ")[-1].startswith("rc 0") and len(r.split()) > 4, r)
+    ac.obs("probe st_curl: curl_global_init after a failed RAND", stage("curl-init") or ("never returned" if stage("curl-begin") else "not reached"))
+    ac.obs("probe st_curl0: curl_global_init alone", stage("curl0-curl-init") or ("never returned" if stage("curl0-curl-begin") else "not reached"))
     end = time.monotonic() + 600
     while time.monotonic() < end and not os.path.exists(os.path.join(ac.OUT, "attach-exit.txt")):
         time.sleep(2)
