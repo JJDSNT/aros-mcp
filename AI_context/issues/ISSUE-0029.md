@@ -155,6 +155,26 @@ not repeated.
   had attached and a call had run (whole-system `AvailMem` differences, as in O8(b)). No
   "Insufficient randomness" this run.
 
+## 7. A Brazilian Portuguese catalog (asked for by the maintainer, same day)
+
+- **Patch 0006** adds `portuguese-brazil.ct`: all 170 strings, the port's 140 and the 30 of 0005,
+  in ISO-8859-1.
+- **The name** is AROS's own for the language (`LOCALE:Languages/portuguese-brazil.language`),
+  so it does not share the `deutsch`/`nederlands` naming question below.
+- **Shortcut letters** are unique within each window.
+- **Attach and Detach** are "Anexar" and "Desanexar", apart from Conectar and Desconectar.
+- **Checks:** `catcomp.py check` passes. `make port-catalogs` makes the catalog, the same bytes as
+  `catcomp.py` on its own. The six patches apply in order to a fresh 1.0.0 tree and give the same
+  tree as the rebase.
+- **The app binary does not change** (0006 adds only the `.ct` file).
+- **Hosted:** `ocapp100.script` with `deutsch` replaced by `portuguese-brazil` (and the catalog
+  copied as `OpenCode.pt.catalog`): 18 passed, 0 failed. The summary reads `lang
+  portuguese-brazil: _Nova sessão`.
+- **Capture:**
+  [`img/oc100-status-ptbr.png`](../../examples/opencode4aros/img/oc100-status-ptbr.png): Origem,
+  Nome, Estado, Acesso; Ponte, Conectado, Erro; Arquivo do token, Direto, Adicionar, Remover;
+  Ferramentas do AROS "não anexadas", Anexar, Desanexar. The texts fit in the 800x600 window.
+
 # Observations
 
 - **Two "Verbinden" in German:** the German entries give "Verbinden" both for the port's Connect

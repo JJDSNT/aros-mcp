@@ -1,0 +1,528 @@
+OpenCode4Aros v1.0.0: a Brazilian Portuguese catalog (aros-mcp examples/opencode4aros, ISSUE-0029)
+
+On top of 0001 to 0005. Adds app/aros/catalogs/portuguese-brazil.ct: every string of OpenCode.cd,
+the port's 140 and the 30 of 0005, in Brazilian Portuguese (ISO-8859-1, codeset 0). The name is
+AROS's own for the language (LOCALE:Languages/portuguese-brazil.language), so Locale prefs set to
+Brazilian Portuguese find Catalogs/portuguese-brazil/OpenCode.catalog by themselves. Each button's
+shortcut letter is unique within its window. tools/catcomp.py check passes; the port's Makefile and
+aros-mcp's make port-catalogs build it with the others. Asked for by aros-mcp's maintainer; it can
+be offered to the port upstream.
+
+new file mode 100644
+--- /dev/null
++++ b/app/aros/catalogs/portuguese-brazil.ct
+@@ -0,0 +1,514 @@
++## version $VER: OpenCode.catalog 1.0 (07.12.2026)
++## language portuguese-brazil
++## codeset 0
++;
++MSG_ALL_PROJECTS
++Todos os projetos
++;
++MSG_WHOLE_PROJECT
++Projeto inteiro
++;
++MSG_SEARCH
++Buscar
++;
++MSG_FOLDER
++Pasta
++;
++MSG_NEW_SESSION_BTN
++_Nova sessão
++;
++MSG_CHANGES_BTN
++_Mudanças
++;
++MSG_FILES_BTN
++_Arquivos
++;
++MSG_STATUS_BTN
++Es_tado
++;
++MSG_ONCE
++_Uma vez
++;
++MSG_ALWAYS
++_Sempre
++;
++MSG_REJECT
++_Recusar
++;
++MSG_ASK_TITLE
++Perguntar ao OpenCode
++;
++MSG_PROMPT
++\33bPedido
++;
++MSG_SEND
++_Enviar
++;
++MSG_ABORT
++Interrom_per
++;
++MSG_AGENT
++Agente
++;
++MSG_MODEL
++Modelo
++;
++MSG_DEFAULT_AGENT
++agente padrão
++;
++MSG_DEFAULT_MODEL
++modelo padrão
++;
++MSG_DEFAULT_FMT
++padrão: %s
++;
++MSG_HISTORY
++Histórico
++;
++MSG_FULL_OUTPUT
++Saída completa
++;
++MSG_CLOSE_TAB_BTN
++Fechar aba
++;
++MSG_WELCOME
++# OpenCode\n\nEscolha uma sessão à esquerda ou digite um pedido abaixo para começar uma.\n
++;
++MSG_LOADING
++Carregando...
++;
++MSG_ALLOW_FMT
++Permitir %s ?
++;
++MSG_ALLOW_MORE_FMT
++Permitir %s  (+%u outros)
++;
++MSG_FOLDER_HINT
++Pasta: informe um caminho dentro do projeto ou um caminho completo
++;
++MSG_NO_FILES
++(nenhum arquivo)
++;
++MSG_MENU_PROJECT
++Projeto
++;
++MSG_MENU_NEW
++Nova sessão
++;
++MSG_MENU_CHANGES
++Mudanças...
++;
++MSG_MENU_FILES
++Arquivos...
++;
++MSG_MENU_STATUS
++Estado...
++;
++MSG_MENU_QUIT
++Sair
++;
++MSG_MENU_EDIT
++Editar
++;
++MSG_MENU_COPYT
++Copiar transcrição
++;
++MSG_MENU_COPYR
++Copiar última resposta
++;
++MSG_MENU_SESSION
++Sessão
++;
++MSG_MENU_ABORT
++Interromper execução
++;
++MSG_MENU_FIND
++Procurar arquivo (@)...
++;
++MSG_MENU_NEXTTAB
++Próxima aba
++;
++MSG_MENU_PREVTAB
++Aba anterior
++;
++MSG_MENU_CLOSETAB
++Fechar aba
++;
++MSG_COPY_FAILED
++A cópia falhou.
++;
++MSG_REPLY_COPIED
++Última resposta copiada.
++;
++MSG_TRANSCRIPT_COPIED
++Transcrição copiada.
++;
++MSG_DIFF_TITLE
++OpenCode - mudanças
++;
++MSG_LAST_TURN
++Último turno
++;
++MSG_WORKING_COPY
++Cópia de trabalho (git)
++;
++MSG_SIDE_BY_SIDE
++Lado a lado
++;
++MSG_REVERT_TURN
++_Reverter turno
++;
++MSG_UNDO_REVERT
++_Desfazer reversão
++;
++MSG_KEEP_REVERT
++_Manter reversão
++;
++MSG_CLOSE
++_Fechar
++;
++MSG_REVERTED_FMT
++Revertido para antes de %s: Desfazer, ou Manter para torná-lo definitivo
++;
++MSG_FILES_FMT
++%d arquivo(s)
++;
++MSG_FILES_TITLE
++OpenCode - arquivos
++;
++MSG_UP
++_Subir
++;
++MSG_FIND
++Procurar
++;
++MSG_TOP
++(topo)
++;
++MSG_SEARCH_RESULTS
++Resultados da busca
++;
++MSG_BINARY_FMT
++(arquivo binário, %lu bytes)
++;
++MSG_STATUS_TITLE
++OpenCode - estado
++;
++MSG_PAGE_OVERVIEW
++Visão geral
++;
++MSG_PAGE_PROVIDERS
++Provedores
++;
++MSG_PAGE_PLUGINS
++Plugins
++;
++MSG_PAGE_WORKTREES
++Worktrees
++;
++MSG_MCP_SERVERS
++Servidores MCP
++;
++MSG_CONNECT_BTN
++_Conectar
++;
++MSG_DISCONNECT
++_Desconectar
++;
++MSG_CHANGED_FILES
++Arquivos alterados (clique duplo: diferenças)
++;
++MSG_PROVIDERS
++Provedores em uso
++;
++MSG_PLUGINS
++Plugins
++;
++MSG_REFRESH
++_Atualizar
++;
++MSG_NO_MCP
++Nenhum servidor MCP
++;
++MSG_NO_CHANGES
++Nenhuma mudança
++;
++MSG_NO_PROVIDERS
++Nenhum provedor
++;
++MSG_NO_PLUGINS
++Nenhum plugin
++;
++MSG_ERROR_FMT
++Erro: %s
++;
++MSG_USAGE_WAIT
++Uso: ...
++;
++MSG_KEYS
++Chaves dos provedores
++;
++MSG_SET_KEY
++Definir c_have...
++;
++MSG_REMOVE_KEY
++Remo_ver chave
++;
++MSG_CHECK_UPDATES
++Verificar a_tualizações
++;
++MSG_UPDATE_PLUGIN
++Atualizar _selecionado
++;
++MSG_WORKTREES
++Worktrees deste projeto
++;
++MSG_WT_NAME
++Nome
++;
++MSG_WT_CREATE
++Cr_iar
++;
++MSG_WT_REMOVE
++R_emover
++;
++MSG_WT_OPEN
++Abrir como _pasta
++;
++MSG_NO_WORKTREES
++Nenhuma worktree
++;
++MSG_NO_KEY_METHOD
++%s não usa chave; conecte-o no servidor.
++;
++MSG_NO_KEY_STORED
++Nenhuma chave guardada para %s.
++;
++MSG_KEY_TITLE
++OpenCode - chave do provedor
++;
++MSG_KEY_FOR_FMT
++Chave para %s
++;
++MSG_KEY
++Chave
++;
++MSG_KEY_LABEL
++Rótulo
++;
++MSG_SAVE
++_Salvar
++;
++MSG_CANCEL
++Ca_ncelar
++;
++MSG_KEY_NOTE
++A chave fica guardada no servidor, não nesta máquina.
++;
++MSG_CONNECT_TITLE
++OpenCode - conectar
++;
++MSG_SAVED
++Salvos
++;
++MSG_SERVER
++Servidor
++;
++MSG_PASSWORD
++Senha
++;
++MSG_PAIR_CODE
++Código de pareamento
++;
++MSG_REMEMBER
++Lembrar
++;
++MSG_CONNECT
++_Conectar
++;
++MSG_NONE
++(nenhum)
++;
++MSG_CANT_START
++Não foi possível iniciar a conexão.
++;
++MSG_PAIR_FAILED
++O pareamento falhou.
++;
++MSG_QUESTION
++Pergunta
++;
++MSG_SUBMIT
++_Enviar
++;
++MSG_OPEN_BROWSER_FMT
++%s (abra em um navegador)
++;
++MSG_DROPPED_FMT
++%s anexado.
++;
++MSG_DROP_TOO_BIG_FMT
++%s é grande demais para anexar (no máximo 4 MB).
++;
++MSG_DROP_FOLDER_FMT
++%s é uma pasta; solte arquivos.
++;
++MSG_DROP_UNREADABLE_FMT
++Não foi possível ler %s.
++;
++MSG_ALERT_FINISHED
++Terminou a execução.
++;
++MSG_ALERT_PERMISSION
++Pede uma permissão.
++;
++MSG_ALERT_QUESTION
++Tem uma pergunta para você.
++;
++MSG_ALERT_FMT
++%s: %s
++;
++MSG_UNTITLED
++Nova sessão
++;
++MSG_CONN_CONNECTED
++conectado
++;
++MSG_CONN_CONNECTING
++conectando
++;
++MSG_CONN_RECONNECTING
++reconectando
++;
++MSG_CONN_PASSWORD
++senha incorreta
++;
++MSG_SENDING
++, enviando
++;
++MSG_MENU_UPDATE
++Verificar atualizações...
++;
++MSG_UPDATE_TITLE
++Atualização do OpenCode
++;
++MSG_UPDATE_AVAILABLE
++O OpenCode %s está disponível (instalado: %s).\n\n%s\n\nBaixar agora?
++;
++MSG_UPDATE_GET
++_Baixar|_Depois
++;
++MSG_UPDATE_READY
++O OpenCode %s foi baixado e verificado.\nReiniciar o OpenCode agora para instalá-lo?\nCaso contrário, ele será instalado na próxima inicialização.
++;
++MSG_UPDATE_RESTART
++_Reiniciar|_Depois
++;
++MSG_UPDATE_NONE
++O OpenCode %s está atualizado (canal %s).
++;
++MSG_UPDATE_FAILED
++Nenhuma atualização foi instalada:\n%s
++;
++MSG_UPDATE_OK
++_OK
++;
++MSG_HOST_OLD
++O servidor OpenCode roda a versão %s.\nEste programa precisa da %s ou mais nova.\n\nAtualize o OpenCode no host.
++;
++MSG_HOST_NEW
++O servidor OpenCode roda a versão %s.\nEste programa foi feito para versões anteriores à %s,\nentão algumas partes podem não funcionar.\n\nProcure uma atualização em "Verificar atualizações..." no menu Projeto.
++;
++MSG_UPDATE_HOST
++O OpenCode %s está disponível, mas precisa do\nOpenCode %s ou mais novo no host, que roda a %s.\n\nAtualize primeiro o OpenCode no host.
++;
++MSG_AROS_TOOLS
++Ferramentas do AROS
++;
++MSG_AROS_NOT_ATTACHED
++não anexadas
++;
++MSG_AROS_ATTACH
++Anexar
++;
++MSG_AROS_DETACH
++Desanexar
++;
++MSG_AROS_STARTING
++iniciando
++;
++MSG_AROS_DETACHING
++desanexando
++;
++MSG_AROS_NO_ENGINE
++conecte-se primeiro a um servidor
++;
++MSG_AROS_NO_DIR
++a pasta do servidor ainda não é conhecida
++;
++MSG_NO_MCP_LIBRARY
++sem mcp.library
++;
++MSG_AROS_TOOLS_LISTED
++ferramentas: %s
++;
++MSG_SRV_SOURCE
++Origem
++;
++MSG_SRV_STATE
++Estado
++;
++MSG_SRV_ACCESS
++Acesso
++;
++MSG_SRV_URL
++URL
++;
++MSG_SRV_ENGINE
++Servidor
++;
++MSG_SRV_BRIDGE
++Ponte
++;
++MSG_SRV_DIRECT
++Direto
++;
++MSG_SRV_CONNECTED
++Conectado
++;
++MSG_SRV_DISCONNECTED
++Desconectado
++;
++MSG_SRV_ERROR
++Erro
++;
++MSG_SRV_AVAILABLE
++Disponível
++;
++MSG_SRV_NO_URL
++(o servidor não informa a URL)
++;
++MSG_SRV_CLASH
++[nome em conflito]
++;
++MSG_SRV_TOKEN_FILE
++Arquivo do token
++;
++MSG_SRV_PICK_TOKEN
++Escolha o arquivo do token
++;
++MSG_SRV_ADD
++Adicionar
++;
++MSG_SRV_REMOVE
++Remover
++;
++MSG_SRV_NOT_CHANGED
++Servidor MCP não alterado: já há uma ponte com esse nome; remova-a primeiro
++;
++MSG_SRV_NOT_ADDED
++Servidor MCP não adicionado: informe um nome com A-Z 0-9 _ -, uma URL http(s) sem dados de usuário (http só digitado à mão) e o caminho de um arquivo de token
++;
++MSG_SRV_REMOVE_ONLY
++Remover: só um servidor que este programa adicionou
++;

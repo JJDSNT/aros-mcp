@@ -500,4 +500,6 @@ with `-j1`.
   deutsch`. Besides the O8(b) files, the bench directory holds `OpenCode.de.catalog` (from
   `make port-catalogs`, `Catalogs/deutsch`). `SERVERSLOG` stays English, so
   `app_bridge_check.py` reads it unchanged; the screenshots show the German window.
+  - For Brazilian Portuguese (patch 0006), run the same script with `deutsch` replaced by
+    `portuguese-brazil` and `OpenCode.de.catalog` by `OpenCode.pt.catalog`.
 - Results: [ISSUE-0029](../AI_context/issues/ISSUE-0029.md).
