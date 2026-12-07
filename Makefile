@@ -7,7 +7,7 @@ CORE = $(wildcard src/core/*.c)
 DEPS = $(CORE) $(wildcard src/core/*.h) tests/host/fixture.h
 B = build
 
-.PHONY: test-opencode test-opencode-bridge test-auth test-auth-opencode test-era test-era-tls check-noalloc check-plain all test test-tls fuzz size-m68k clean
+.PHONY: test-hub test-opencodetest-opencode-bridge test-auth test-auth-opencode test-era test-era-tls check-noalloc check-plain all test test-tls fuzz size-m68k clean
 NET = src/net/mcp_loop.c src/net/plat_posix.c
 all: $(B)/mcpcall $(B)/test_client $(B)/test_core $(B)/test_pool $(B)/test_prov $(B)/test_ledger $(B)/test_park $(B)/test_parity $(B)/test_start $(B)/test_clock $(B)/two_loops $(B)/two_loops_tsan $(B)/fuzz $(B)/json_cli $(B)/posix_server $(B)/posix_server_tsan
 
@@ -130,6 +130,16 @@ $(B)/two_loops: tests/host/two_loops.c $(DEPS) $(NET) src/net/mcp_call.c $(wildc
 
 $(B)/two_loops_tsan: tests/host/two_loops.c $(DEPS) $(NET) src/net/mcp_call.c $(wildcard src/net/*.h)
 	$(CC) $(WARN) -g -O1 -fsanitize=thread -o $@ $< $(CORE) $(NET) src/net/mcp_call.c -lpthread
+
+# ISSUE-0024 O9: several remote servers at once (mcp_hub), against posix_server processes.
+HUB = src/net/mcp_hub.c src/net/mcp_hub_host.c src/net/mcp_call.c
+$(B)/test_hub: tests/host/test_hub.c $(DEPS) $(NET) $(HUB) $(wildcard src/net/*.h)
+	$(CC) $(WARN) $(SAN) -o $@ $< $(CORE) $(NET) $(HUB) -lpthread
+$(B)/test_hub_tsan: tests/host/test_hub.c $(DEPS) $(NET) $(HUB) $(wildcard src/net/*.h)
+	$(CC) $(WARN) -g -O1 -fsanitize=thread -o $@ $< $(CORE) $(NET) $(HUB) -lpthread
+test-hub: $(B)/test_hub $(B)/test_hub_tsan $(B)/posix_server
+	$(B)/test_hub $(B)/posix_server
+	TSAN_OPTIONS=halt_on_error=1 setarch $$(uname -m) -R $(B)/test_hub_tsan $(B)/posix_server
 
 # The models find by invariant: optimised, no sanitizers.
 $(B)/test_prov $(B)/test_ledger $(B)/test_park: $(B)/%: tests/host/%.c $(DEPS)
