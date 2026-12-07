@@ -12,6 +12,7 @@ receives and every tools/call it carries out, and writes the counts to STATS (JS
   --slow-probe MS   wait before answering a request before initialize
   --slow-init MS    wait before answering initialize
   --sse             answer requests as text/event-stream
+  --host ADDR       the address to listen on (default 127.0.0.1)
 """
 import argparse, json, threading, time, uuid
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -26,6 +27,7 @@ ap.add_argument("--version", default="2025-11-25")
 ap.add_argument("--slow-probe", type=int, default=0)
 ap.add_argument("--slow-init", type=int, default=0)
 ap.add_argument("--sse", action="store_true")
+ap.add_argument("--host", default="127.0.0.1")   # the address to listen on (O10: the hosted bench's tap)
 o = ap.parse_args()
 
 lock = threading.Lock()
@@ -131,4 +133,4 @@ class H(BaseHTTPRequestHandler):
 
 
 save()
-ThreadingHTTPServer(("127.0.0.1", o.port), H).serve_forever()
+ThreadingHTTPServer((o.host, o.port), H).serve_forever()

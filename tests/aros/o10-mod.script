@@ -1,0 +1,28 @@
+; ocapp10.script's mod server: stopped when the host asks (SYS:out/kill-mod), during a call, then
+; started again as another command (RAM:msmod2) when the host asks (SYS:out/start-mod)
+Lab wait
+If EXISTS SYS:out/kill-mod
+  Skip kill
+EndIf
+If EXISTS SYS:out/app-exit.txt
+  Skip end
+EndIf
+Wait 1
+Skip wait BACK
+Lab kill
+Status >ENV:mpid COMMAND=RAM:msmod
+Break $mpid C
+Echo >SYS:out/stage.killed x
+Lab again
+If EXISTS SYS:out/start-mod
+  Skip go
+EndIf
+If EXISTS SYS:out/app-exit.txt
+  Skip end
+EndIf
+Wait 1
+Skip again BACK
+Lab go
+Echo >SYS:out/stage.mod2 x
+RAM:msmod2 >SYS:out/nmod2.log EXPOSE list_volumes test_sleep TEST NOLEGACY LISTEN 127.0.0.1 PORT 8790 RUNMS 900000
+Lab end

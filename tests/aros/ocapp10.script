@@ -1,0 +1,48 @@
+; ISSUE-0024 O10, the integrated bench that closes phase 2 (AI_context/research/2026-12-07-o10-plan.md):
+; the OpenCode4Aros 1.0.0 app (patches 0001 to 0006) bridges three servers at once.
+;   - mod     8790 mcpserver NOLEGACY TEST (modern only, test_sleep), plaintext lab, on AROS's loopback;
+;             stopped during a call and started again by C:o10-mod.script when the host asks;
+;   - leg     the host's era_stub.py (legacy only) on 192.168.166.1:18790, plaintext lab;
+;   - badname 8445 mcpserver TLS with front.crt, a certificate for 192.168.166.1, dialed at 127.0.0.1:
+;             BRIDGECA trusts it (authn.crt and front.crt), only the name fails.
+; Host side: run_aros_host.sh with CHECK=app_o10_check.py, CERTS, AROS_HOST_TAP=1. In C: mcp.library,
+; mcptls.bin, mcpserver, OpenCode, front.crt, front.key, bridgeca.pem, mcp-servers.cfg
+; (o10-mcp-servers.cfg) and o10-mod.script. One app launch per boot (ISSUE-0026).
+Copy C:mcp.library LIBS:
+Copy C:mcptls.bin LIBS:mcptls.library
+Execute SYS:System/Network/AROSTCP/S/startnet
+Wait 12
+Copy C:mcpserver RAM:msmod
+Copy C:mcpserver RAM:msmod2
+Copy C:mcpserver RAM:msbad
+Run >SYS:out/nmod1.log RAM:msmod EXPOSE list_volumes test_sleep TEST NOLEGACY LISTEN 127.0.0.1 PORT 8790 RUNMS 900000
+Run >SYS:out/nbad.log RAM:msbad EXPOSE list_volumes LISTEN 127.0.0.1 PORT 8445 TLSCERT C:front.crt TLSKEY C:front.key RUNMS 900000
+Copy C:mcp-servers.cfg SYS:out/mcp-servers
+Wait 4
+Echo >SYS:out/stage.servers x
+Echo >SYS:out/aros-done x
+Lab up
+If EXISTS SYS:out/engine-up
+  Skip run
+EndIf
+Wait 1
+Skip up BACK
+Lab run
+Echo >SYS:out/stage.app x
+Run >NIL: Execute C:o10-mod.script
+C:OpenCode >SYS:out/app.out URL http://192.168.166.1:4096 PASSWORD pilot-aros-lab STATUS SERVERSLOG SYS:out/servers.log SERVERSCFG SYS:out/mcp-servers BRIDGECA C:bridgeca.pem PROMPT "Use the AROS tools." SECS 300
+Echo >>SYS:out/app.out "rc $RC"
+Echo >SYS:out/app-exit.txt x
+Status >ENV:pid COMMAND=RAM:msmod2
+Break $pid C
+Status >ENV:pid COMMAND=RAM:msbad
+Break $pid C
+Wait 4
+Echo >SYS:out/all-done x
+Lab hold
+If EXISTS SYS:out/host-done
+  Skip end
+EndIf
+Wait 1
+Skip hold BACK
+Lab end
