@@ -44,6 +44,7 @@ oca_caller *oca_caller_new(const oca_cfg *cfg, int index, const char **why)
     c->peer.version = "0.1";
     c->peer.host = c->host;
     c->peer.path = c->path;
+    if (cfg->native_token) c->peer.bearer = cfg->native_token;   /* the bridge's copy, alive while it runs */
     c->era.mode = cfg->era == 0 ? MCP_ERA_UNKNOWN : cfg->era == 1 ? MCP_ERA_MODERN : MCP_ERA_LEGACY;
     c->timeout = cfg->call_timeout_ms;
     c->ip = cfg->native_ip;
@@ -90,6 +91,7 @@ static int outcome(int rc)
     case MCP_CALL_BADARGS: return OCA_R_BADARGS;
     case MCP_CALL_STALE: return OCA_R_STALE;
     case MCP_CALL_ERA: return OCA_R_ERA;
+    case MCP_CALL_AUTH: return OCA_R_AUTH;
     }
     return OCA_R_PROTOCOL;
 }
@@ -118,7 +120,7 @@ void oca_caller_run(oca_caller *c, const char *method, const char *tool, const c
     rc = mcp_run_call(&r, method, tool, args);
     res->len = 0;
     res->kind = OCA_K_NONE;
-    if (rc == MCP_CALL_REJECTED || rc == MCP_CALL_BADARGS || rc == MCP_CALL_STALE || rc == MCP_CALL_ERA) {
+    if (rc == MCP_CALL_REJECTED || rc == MCP_CALL_BADARGS || rc == MCP_CALL_STALE || rc == MCP_CALL_ERA || rc == MCP_CALL_AUTH) {
         res->outcome = outcome(rc); res->effect = OCA_F_NONE;
     } else if (rc == MCP_CALL_OK && r.kind == MCP_C_INVALID) {
         res->outcome = OCA_R_PROTOCOL; res->effect = OCA_F_UNKNOWN;

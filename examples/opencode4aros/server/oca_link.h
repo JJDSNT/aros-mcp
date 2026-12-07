@@ -39,4 +39,19 @@ int oca_link_send(oca_link *l, const char *text, size_t n);    /* 0 queued, -1 e
 /* 1 a message (*msg, *n), 0 nothing now, -1 the link ended (why, status). Also sets open. */
 int oca_link_next(oca_link *l, const char **msg, size_t *n);
 void oca_link_close(oca_link *l);   /* in the net task, never from wake; joins oc_ws's task */
+
+/* ADR 015 / pairing: redeems a pairing code that someone with the engine's password made on the
+ * engine side (POST /api/pair, single use, 300 s), as GET {base}/auth/connect/CODE with
+ * Accept: application/json, and gives the engine's session token, which then serves as the Basic
+ * password: the server password never reaches AROS. The code travels in the path because that is
+ * the engine's route; it is consumed by this request. Nothing here logs the URL, the code or the
+ * token; why never contains them. Blocking, at most 15 s; no redirect is followed.
+ * 0 and token (NUL-terminated, at most cap - 1), or -1 and why. */
+#define OCA_PAIR_TOKEN_MAX 512
+/* A credential file: its first line, trimmed, into buf (0), or -1 and why (unreadable, empty, too
+ * long, a control character). Written with owner-only protection: POSIX mode 0600; on AROS no group
+ * or other bits (AROS is single-user: the bits are advisory there). Neither puts the value in why. */
+int oca_cred_read(const char *path, char *buf, size_t cap, char *why, size_t whycap);
+int oca_cred_write(const char *path, const char *value, char *why, size_t whycap);
+int oca_link_pair(const char *base, const char *code, const char *cafile, char *token, size_t cap, char *why, size_t whycap);
 #endif

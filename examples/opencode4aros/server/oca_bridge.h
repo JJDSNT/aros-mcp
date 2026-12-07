@@ -48,6 +48,10 @@ typedef struct {
      * TLS, its certificate and native_name (default: its address) verified; NULL: plain. */
     const char *engine_ca;
     const char *native_ca, *native_name;
+    /* ADR 015. native_token: the native endpoint's Bearer token, sent on every native request, or
+     * NULL. The engine's credential stays `password` (Basic), which may be a pairing session token
+     * (oca_link_pair) instead of the server password. Neither is ever put in an event or a log. */
+    const char *native_token;
     /* Benches only, NULL in production: called by a worker with no lock held, for a tools/call, at
      * the two points where a cancel can meet a call not yet running natively (OCA_GATE_*), so that a
      * bench can hold it there and cancel deterministically. */

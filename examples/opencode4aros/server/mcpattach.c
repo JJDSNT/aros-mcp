@@ -13,7 +13,7 @@
  * its iterations, reported in the log: evidence that the window was never blocked.
  *
  * ENGINE/A,PORT/N,TOOLS/K/A,NAME/K,DIR/K,PASSWORD/K,NATIVE/K,NPORT/N,ERA/K,TIMEOUT/N,LOG/K,CMD/K,
- * SECONDS/N,NOGUI/S,ENGINECA/K,NATIVECA/K,NATIVENAME/K,GATE/S
+ * SECONDS/N,NOGUI/S,ENGINECA/K,NATIVECA/K,NATIVENAME/K,GATE/S,PAIR/K,TOKENFILE/K,NATIVETOKEN/K
  *   ENGINE: the engine's base URL (http://host:port), or an address with PORT.
  *   PASSWORD: else ENV:OPENCODE_PASSWORD. NATIVE: default 127.0.0.1, NPORT 8765. ERA: legacy
  *   (default, the engine's era), auto or modern. LOG: the event log (default T:mcpattach.log).
@@ -81,10 +81,10 @@ enum { ID_CANCEL = 1, ID_DROP, ID_QUIT };
 
 int main(void)
 {
-    enum { A_ENGINE, A_PORT, A_TOOLS, A_NAME, A_DIR, A_PASSWORD, A_NATIVE, A_NPORT, A_ERA, A_TIMEOUT, A_LOG, A_CMD, A_SECONDS, A_NOGUI, A_ENGINECA, A_NATIVECA, A_NATIVENAME, A_GATE, A_N };
+    enum { A_ENGINE, A_PORT, A_TOOLS, A_NAME, A_DIR, A_PASSWORD, A_NATIVE, A_NPORT, A_ERA, A_TIMEOUT, A_LOG, A_CMD, A_SECONDS, A_NOGUI, A_ENGINECA, A_NATIVECA, A_NATIVENAME, A_GATE, A_PAIR, A_TOKENFILE, A_NATIVETOKEN, A_N };
     IPTR a[A_N] = { 0 };
     struct RDArgs *rd;
-    char pw[128], line[LINE], *native_ca = NULL;
+    char pw[OCA_PAIR_TOKEN_MAX], ntoken[260], cwhy[200], line[LINE], *native_ca = NULL;
     Object *app = NULL, *win = NULL, *state = NULL, *tools = NULL, *list = NULL, *bcancel = NULL, *bdrop = NULL, *bquit = NULL;
     struct MsgPort *tport = NULL;
     struct timerequest *treq = NULL;
@@ -97,7 +97,7 @@ int main(void)
     oca_front *f = NULL;
     const char *why = NULL;
 
-    if (!(rd = ReadArgs("ENGINE/A,PORT/N,TOOLS/K/A,NAME/K,DIR/K,PASSWORD/K,NATIVE/K,NPORT/N,ERA/K,TIMEOUT/N,LOG/K,CMD/K,SECONDS/N,NOGUI/S,ENGINECA/K,NATIVECA/K,NATIVENAME/K,GATE/S",
+    if (!(rd = ReadArgs("ENGINE/A,PORT/N,TOOLS/K/A,NAME/K,DIR/K,PASSWORD/K,NATIVE/K,NPORT/N,ERA/K,TIMEOUT/N,LOG/K,CMD/K,SECONDS/N,NOGUI/S,ENGINECA/K,NATIVECA/K,NATIVENAME/K,GATE/S,PAIR/K,TOKENFILE/K,NATIVETOKEN/K",
                         a, NULL))) {
         PrintFault(IoErr(), "mcpattach");
         return 20;
@@ -109,8 +109,14 @@ int main(void)
     cfg.tools = (char *)a[A_TOOLS];
     cfg.name = a[A_NAME] ? (char *)a[A_NAME] : "aros";
     cfg.dir = (char *)a[A_DIR];
+    pw[0] = ntoken[0] = 0;
+    if (a[A_PASSWORD] && (a[A_PAIR] || a[A_TOKENFILE])) { Printf("mcpattach: PASSWORD, or PAIR/TOKENFILE, not both\n"); rc = 20; goto out; }
     if (a[A_PASSWORD]) cfg.password = (char *)a[A_PASSWORD];
-    else if (GetVar("OPENCODE_PASSWORD", pw, sizeof pw, 0) > 0) cfg.password = pw;
+    else if (!a[A_PAIR] && !a[A_TOKENFILE] && GetVar("OPENCODE_PASSWORD", pw, sizeof pw, 0) > 0) cfg.password = pw;
+    if (a[A_NATIVETOKEN]) {
+        if (oca_cred_read((char *)a[A_NATIVETOKEN], ntoken, sizeof ntoken, cwhy, sizeof cwhy)) { Printf("mcpattach: NATIVETOKEN: %s\n", cwhy); rc = 20; goto out; }
+        cfg.native_token = ntoken;
+    }
     cfg.native_ip = a[A_NATIVE] ? addr((char *)a[A_NATIVE]) : 0x7F000001UL;
     cfg.native_port = a[A_NPORT] ? (uint16_t)*(LONG *)a[A_NPORT] : 8765;
     cfg.native_path = "/mcp";
@@ -125,6 +131,15 @@ int main(void)
     for (i = 0; i < OCA_SLOTS; i++) pos_of[i] = -1;
     if (!(McpLibBase = OpenLibrary("mcp.library", 0))) { Printf("mcpattach: no mcp.library\n"); rc = 20; goto out; }
     if (oca_link_global(&why)) { Printf("mcpattach: %s\n", why); rc = 20; goto out; }
+    if (a[A_PAIR]) {                            /* before the window: it blocks at most 15 s */
+        if (oca_link_pair(engine, (char *)a[A_PAIR], cfg.engine_ca, pw, sizeof pw, cwhy, sizeof cwhy)) { Printf("mcpattach: %s\n", cwhy); rc = 20; goto out; }
+        if (a[A_TOKENFILE] && oca_cred_write((char *)a[A_TOKENFILE], pw, cwhy, sizeof cwhy)) { Printf("mcpattach: TOKENFILE: %s\n", cwhy); rc = 20; goto out; }
+        Printf(a[A_TOKENFILE] ? "mcpattach: paired; the session token is kept in TOKENFILE\n" : "mcpattach: paired; the session token lasts until this program ends (no TOKENFILE)\n");
+        cfg.password = pw;
+    } else if (a[A_TOKENFILE]) {
+        if (oca_cred_read((char *)a[A_TOKENFILE], pw, sizeof pw, cwhy, sizeof cwhy)) { Printf("mcpattach: TOKENFILE: %s (pair again)\n", cwhy); rc = 20; goto out; }
+        cfg.password = pw;
+    }
     tport = CreateMsgPort();
     treq = tport ? (struct timerequest *)CreateIORequest(tport, sizeof *treq) : NULL;
     if (!treq || OpenDevice((CONST_STRPTR)"timer.device", UNIT_MICROHZ, (struct IORequest *)treq, 0)) { treq = NULL; rc = 20; goto out; }
@@ -275,6 +290,8 @@ out:
     if (MUIMasterBase) CloseLibrary(MUIMasterBase);
     if (McpLibBase) CloseLibrary(McpLibBase);
     free(native_ca);
+    { volatile char *p = pw; size_t k; for (k = 0; k < sizeof pw; k++) p[k] = 0; }
+    { volatile char *p = ntoken; size_t k; for (k = 0; k < sizeof ntoken; k++) p[k] = 0; }
     FreeArgs(rd);
     return rc;
 }

@@ -16,6 +16,7 @@
 PASS/FAIL lines for what is asserted, OBS lines for what is only recorded.
 """
 import asyncio
+import re
 import base64
 import http.client
 import http.server
@@ -203,6 +204,54 @@ async def direct(llm):
         obs(f"[direct {label}] OAuth discovery requests", ", ".join(e["path"] for e in log if e["path"].startswith("/.well-known")) or "none")
 
 
+async def native(llm):
+    """The engine against our own endpoint: posix_server_tls with TOKEN_FILE (ADR 015 implemented),
+    https, its certificate trusted through NODE_EXTRA_CA_CERTS given to the engine at start
+    (AUTH_CERTS: a directory from tls_stub.make_set, made before the engine)."""
+    import subprocess
+    d = os.environ.get("AUTH_CERTS")
+    srv_bin = os.environ.get("POSIX_SERVER_TLS")
+    if not d or not srv_bin:
+        check("[native] AUTH_CERTS and POSIX_SERVER_TLS given", False)
+        return
+    tf = os.path.join(d, "token")
+    with open(tf, "w") as f:
+        f.write(TOKEN + "\n")
+    port = 18795
+    env = dict(os.environ, TOKEN_FILE=tf, TLS_CERT=os.path.join(d, "good.crt"), TLS_KEY=os.path.join(d, "good.key"))
+    srv = subprocess.Popen([srv_bin, str(port), "60000"], env=env, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, text=True)
+    await asyncio.sleep(0.5)
+    url = f"https://localhost:{port}/mcp"
+    for proto in ("auto", "legacy", "2026-07-28"):
+        name = "native" + proto.replace("-", "")[:6]
+        tag = f"[native {proto}, Bearer over TLS]"
+        await add(name, {"type": "remote", "url": url, "oauth": False, "protocol": proto,
+                         "headers": {"Authorization": "Bearer " + TOKEN}, "timeout": {"startup": 15000}})
+        s = await wait_status(name, ("connected", "failed", "needs_auth", "needs_client_registration"), 25)
+        check(f"{tag} connected to our endpoint", st(s) == "connected", json.dumps(s)[:300])
+        if st(s) == "connected":
+            sid, items, reqs = await bc.run_call(llm, f"return await tools.{name}.list_volumes({{}})")
+            ft = bc.final_text(items or [])
+            check(f"{tag} list_volumes answered", "Work" in ft, ft[:160])
+        await remove(name)
+        await asyncio.sleep(0.5)
+    for label, hdr in (("wrong token", "Bearer wrong-" + "0" * 20), ("no token", None)):
+        cfg = {"type": "remote", "url": url, "oauth": False, "protocol": "auto", "timeout": {"startup": 10000}}
+        if hdr:
+            cfg["headers"] = {"Authorization": hdr}
+        await add("nativebad", cfg)
+        s = await wait_status("nativebad", ("connected", "failed", "needs_auth", "needs_client_registration"), 25)
+        check(f"[native {label}] refused by our endpoint: needs_auth, HTTP 401", st(s) == "needs_auth" and "401" in json.dumps(s), json.dumps(s)[:300])
+        await remove("nativebad")
+        await asyncio.sleep(0.5)
+    srv.terminate()
+    _, err = srv.communicate(timeout=10)
+    m = re.search(r"done=(\d+).*auth_refused=(\d+)", err)
+    obs("[native] endpoint counters", m.group(0) if m else err[-200:])
+    check("[native] the endpoint counted the refusals (auth_refused > 0) and answered the rest", bool(m) and int(m.group(2)) > 0 and int(m.group(1)) > 0)
+    check("[native] the token is not in the endpoint's output", TOKEN not in err)
+
+
 def raw(method, path, headers=None, body=None):
     req = urllib.request.Request(BASE + path, method=method, headers=headers or {},
                                  data=None if body is None else json.dumps(body).encode())
@@ -295,7 +344,7 @@ async def engine_auth(llm):
 
 async def main():
     llm = FakeLLM(bc.LLM_PORT).start()
-    parts = sys.argv[7].split(",") if len(sys.argv) > 7 else ["direct", "engine_auth"]
+    parts = sys.argv[7].split(",") if len(sys.argv) > 7 else ["direct", "engine_auth"]   # native: PARTS=native with AUTH_CERTS, POSIX_SERVER_TLS and NODE_EXTRA_CA_CERTS
     for p in parts:
         await globals()[p](llm)
     llm.stop()

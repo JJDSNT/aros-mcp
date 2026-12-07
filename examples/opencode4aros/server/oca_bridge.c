@@ -213,7 +213,7 @@ static int catalog(oca_bridge *b)
                 char t[120];
                 snprintf(t, sizeof t, "the native endpoint did not list its tools (%s)", oca_outcome_name(r.outcome));
                 note(b, OCA_EV_NOTE, t);
-                return -1;
+                return r.outcome == OCA_R_AUTH ? -2 : -1;   /* ADR 015: its token refused: not retried */
             }
             k = oca_set_catalog(&b->core, b->wk[i].answer, r.len, b->cfg.tools);
             if (k <= 0) { note(b, OCA_EV_NOTE, k < 0 ? "the native tools/list was not a list" : "none of the selected tools is offered"); return -1; }
@@ -239,7 +239,7 @@ int oca_bridge_run(oca_bridge *b, const oca_cfg *cfg)
 {
     oca_ops ops = { op_send, op_submit, op_cancel, op_event, op_ms, NULL };
     long delay = 500;
-    int i;
+    int i, k0;
     char t[300];
     b->cfg = *cfg;
     if (!plat_init(&b->net)) return -1;
@@ -257,8 +257,9 @@ int oca_bridge_run(oca_bridge *b, const oca_cfg *cfg)
     while (!QUIT(b)) {
         if (cfg->max_connects && b->connects >= (unsigned long)cfg->max_connects) break;
         note(b, OCA_EV_STATE, "listing the native tools");
-        if (catalog(b)) {
+        if ((k0 = catalog(b)) != 0) {
             if (QUIT(b)) break;
+            if (k0 == -2) { note(b, OCA_EV_STATE, "stopped: the native endpoint refused its token (HTTP 401); not retried"); break; }
             snprintf(t, sizeof t, "retrying in %ld ms", delay);
             note(b, OCA_EV_STATE, t);
             if (idle(b, delay)) break;
@@ -293,6 +294,10 @@ int oca_bridge_run(oca_bridge *b, const oca_cfg *cfg)
         if (b->core.open) {
             oca_closed(&b->core);               /* running calls: cancelled, answers dropped */
             snprintf(t, sizeof t, "disconnected: %s", b->link.ws && !b->dropped && !QUIT(b) && b->link.why[0] ? b->link.why : "closed here");
+        } else if (b->link.status == 401) {        /* ADR 015: credentials refused; a retry cannot help */
+            oca_link_close(&b->link);
+            note(b, OCA_EV_STATE, "not attached: HTTP 401, the engine refused the credentials (pair again, or check the password); not retried");
+            break;
         } else if (b->link.status)
             snprintf(t, sizeof t, "not attached: HTTP %ld; retrying in %ld ms", b->link.status, delay);
         else

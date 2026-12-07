@@ -37,6 +37,7 @@ oca_caller *oca_caller_new(const oca_cfg *cfg, int index, const char **why)
             /* O5.1: TLS to the native endpoint, verified (mcptls.library, opened by the call) */
             { cfg->native_ca ? MCPC_TlsCA : TAG_IGNORE, (IPTR)cfg->native_ca },
             { cfg->native_ca && cfg->native_name ? MCPC_TlsName : TAG_IGNORE, (IPTR)cfg->native_name },
+            { cfg->native_token ? MCPC_AuthToken : TAG_IGNORE, (IPTR)cfg->native_token },
             { TAG_DONE, 0 } };
         c->call = McpCallCreate(t);
     }

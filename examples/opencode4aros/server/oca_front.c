@@ -13,7 +13,8 @@
 struct oca_front {
     oca_bridge b;                   /* first: the bridge's own memory, fixed */
     oca_cfg cfg;
-    char engine[200], name[64], dir[400], password[128], tools[400], path[64], engine_ca[256], native_name[256];
+    char engine[200], name[64], dir[400], password[OCA_PAIR_TOKEN_MAX], tools[400], path[64], engine_ca[256], native_name[256];
+    char native_token[260];         /* ADR 015: copies, wiped at stop */
     char *native_ca;                /* AllocVec'd copy, or NULL */
     int released;                   /* atomic: oca_front_release() for a held worker */
     struct SignalSemaphore sem;     /* the ring and the log */
@@ -131,6 +132,7 @@ oca_front *oca_front_start(const oca_cfg *cfg, const char *log, const char **why
     f->cfg.name = copy(f->name, sizeof f->name, cfg->name);
     f->cfg.dir = copy(f->dir, sizeof f->dir, cfg->dir);
     f->cfg.password = copy(f->password, sizeof f->password, cfg->password);
+    f->cfg.native_token = copy(f->native_token, sizeof f->native_token, cfg->native_token);
     f->cfg.tools = copy(f->tools, sizeof f->tools, cfg->tools);
     f->cfg.native_path = copy(f->path, sizeof f->path, cfg->native_path ? cfg->native_path : "/mcp");
     f->cfg.engine_ca = copy(f->engine_ca, sizeof f->engine_ca, cfg->engine_ca);
@@ -197,5 +199,7 @@ void oca_front_stop(oca_front *f)
     if (f->sig >= 0) FreeSignal(f->sig);
     if (f->done_sig >= 0) FreeSignal(f->done_sig);
     if (f->native_ca) FreeVec(f->native_ca);
+    { volatile char *p = f->password; size_t i; for (i = 0; i < sizeof f->password; i++) p[i] = 0; }
+    { volatile char *p = f->native_token; size_t i; for (i = 0; i < sizeof f->native_token; i++) p[i] = 0; }
     FreeVec(f);
 }

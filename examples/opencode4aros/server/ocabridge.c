@@ -10,6 +10,10 @@
  *        endpoint over TLS, verified; a build with MCP_TLS), OCA_NATIVE_NAME (the name verified;
  *        default its address), OCA_TEST_GATE=1 (benches: each worker waits at both gates, printed
  *        as {"ev":"gate","where":...,"slot":N}, until "release")
+ *   ADR 015: OCA_PAIR (a pairing code made on the engine side: redeemed once, its session token
+ *        then the Basic password), OCA_TOKEN_FILE (where that token is kept, mode 0600; alone: the
+ *        token is read from it), both instead of OPENCODE_PASSWORD, which is then ignored;
+ *        OCA_NATIVE_TOKEN_FILE (the native endpoint's Bearer token). No credential is printed.
  */
 #ifndef _DEFAULT_SOURCE
 #define _DEFAULT_SOURCE
@@ -130,6 +134,7 @@ int main(int argc, char **argv)
     pthread_t th;
     const char *era = getenv("OCA_ERA");
     char *native_ca = NULL;
+    static char session[OCA_PAIR_TOKEN_MAX], ntoken[260], why[200];
     int rc;
     memset(&cfg, 0, sizeof cfg);
     if (argc < 5 || addr(argv[3], &cfg.native_ip, &cfg.native_port)) {
@@ -154,8 +159,25 @@ int main(int argc, char **argv)
     if (getenv("OCA_TEST_GATE")) cfg.test_gate = gate;
     {
         const char *lw = NULL;
-        if (!(B = calloc(1, sizeof *B))) return 1;
-        if (oca_link_global(&lw)) { fprintf(stderr, "ocabridge: %s\n", lw); return 1; }
+        if (!(B = calloc(1, sizeof *B))) { rc = 1; goto end; }
+        if (oca_link_global(&lw)) { fprintf(stderr, "ocabridge: %s\n", lw); rc = 1; goto end; }
+    }
+    if (getenv("OCA_NATIVE_TOKEN_FILE")) {
+        if (oca_cred_read(getenv("OCA_NATIVE_TOKEN_FILE"), ntoken, sizeof ntoken, why, sizeof why)) { fprintf(stderr, "ocabridge: native token: %s\n", why); rc = 2; goto end; }
+        cfg.native_token = ntoken;
+    }
+    if (getenv("OCA_PAIR")) {
+        if (oca_link_pair(engine, getenv("OCA_PAIR"), cfg.engine_ca, session, sizeof session, why, sizeof why)) {
+            printf("{\"ev\":\"pair\",\"ok\":false,\"why\":"); jstr(why); printf("}\n");
+            rc = 3; goto end;
+        }
+        if (getenv("OCA_TOKEN_FILE") && oca_cred_write(getenv("OCA_TOKEN_FILE"), session, why, sizeof why)) { fprintf(stderr, "ocabridge: %s\n", why); rc = 2; goto end; }
+        printf("{\"ev\":\"pair\",\"ok\":true,\"stored\":%s}\n", getenv("OCA_TOKEN_FILE") ? "true" : "false");
+        fflush(stdout);
+        cfg.password = session;
+    } else if (getenv("OCA_TOKEN_FILE")) {
+        if (oca_cred_read(getenv("OCA_TOKEN_FILE"), session, sizeof session, why, sizeof why)) { fprintf(stderr, "ocabridge: session token: %s (pair again)\n", why); rc = 2; goto end; }
+        cfg.password = session;
     }
     signal(SIGINT, on_int);
     signal(SIGPIPE, SIG_IGN);
@@ -165,7 +187,11 @@ int main(int argc, char **argv)
     pthread_join(th, NULL);
     printf("{\"ev\":\"exit\",\"rc\":%d,\"calls\":%lu,\"answered\":%lu,\"cancelled\":%lu,\"undeliverable\":%lu,\"busy\":%lu,\"malformed\":%lu,\"connects\":%lu}\n",
            rc, B->core.calls, B->core.answered, B->core.cancelled, B->core.undeliverable, B->core.busy, B->core.malformed, B->connects);
+    rc = rc ? 1 : 0;
+end:
     free(B);
     free(native_ca);
-    return rc ? 1 : 0;
+    memset(session, 0, sizeof session);
+    memset(ntoken, 0, sizeof ntoken);
+    return rc;
 }

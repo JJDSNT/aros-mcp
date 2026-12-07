@@ -5,7 +5,7 @@
 
 static const char *const outcome_names[] = {
     "none", "ok", "connect", "timeout", "cancelled", "closed", "protocol", "limit", "badargs", "busy",
-    "nonet", "rejected", "nodnssd", "tls", "stale", "era"
+    "nonet", "rejected", "nodnssd", "tls", "stale", "era", "auth"
 };
 
 const char *oca_outcome_name(int o)
