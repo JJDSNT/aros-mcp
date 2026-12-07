@@ -31,6 +31,10 @@ cat > "$W/work/opencode.json" <<'J'
   "model": "fake/m"
 }
 J
+# OC_MCP_JSON: an "mcp" object added to the engine's config (auth_check.py)
+if [ -n "${OC_MCP_JSON:-}" ]; then
+  "${5:-build/oc-venv/bin/python}" -c 'import json,sys; p=sys.argv[1]; c=json.load(open(p)); c["mcp"]=json.loads(sys.argv[2]); json.dump(c,open(p,"w"),indent=1)' "$W/work/opencode.json" "$OC_MCP_JSON"
+fi
 PW=pilot-$$
 (cd "$W/work" && HOME=$W/home XDG_CONFIG_HOME=$W/home/config XDG_DATA_HOME=$W/home/data \
   XDG_CACHE_HOME=$W/home/cache XDG_STATE_HOME=$W/home/state OPENCODE_SERVER_PASSWORD=$PW \
