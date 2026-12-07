@@ -29,11 +29,18 @@ approval of this closure.
 | Several clients in one location | Two names: each its own call; a taken name also attaches, a call reaches one |
 | WSS on the engine leg | Right CA attaches and calls; wrong CA refused (curl, OpenSSL) |
 | TLS on the native leg | Host mbedTLS client, AROS `mcptls.library`: right attaches, wrong refused |
-| m68k | Builds; refuses at start for want of entropy, 3/3; native endpoint unaffected |
-| Token authentication | Meaning being asked; direct mode: [ADR 015](../../docs/adr-015.md), proposed, not implemented |
+| m68k | Builds; staged run 6/6 in 116 s: probes, then refuses at start for want of entropy; native endpoint unaffected |
+| Token authentication, direct mode | Engine verified to send `Authorization: Bearer` on every request (`auth_check.py`); design in [ADR 015](../../docs/adr-015.md), proposed; **not implemented** |
+| Alternative to Basic on the bridge's link | Verified on the engine: pairing session token (as Basic password), single-use ticket; **not implemented** ([note](../research/2026-12-06-opencode-auth.md)) |
+| m68k bench method | Staged runs, progress markers, boot apart, early stop; probes `st_*` |
+| Crypto duplication in the bridge | Evaluated, alternatives only ([note](../research/2026-12-06-bridge-crypto-duplication.md)) |
 
-Totals: host 27/27 under ASan/UBSan and TSAN; hosted AROS 24/24; regressions bridge 24/24 ×2,
-O3 13/13, app 6/6, O4 37/37, `make test` and `test_oca` 47 passed.
+Final regressions (2026-12-06, after the last code change):
+
+- **Host:** `make test` rc 0, after the `test_clock` fix; `test-era` 0 failures; bridge 24/24;
+  O5.1 27/27 under ASan/UBSan and under TSAN; auth 26/26.
+- **Hosted AROS:** `oc51` 24/24; O3 13/13; app 6/6; app headless 7/7; O4 37/37.
+- **m68k:** 6/6.
 
 # Limitations remaining
 
@@ -44,7 +51,10 @@ O3 13/13, app 6/6, O4 37/37, `make test` and `test_oca` 47 passed.
 - The engine's routes are experimental upstream; pinned to v2.4.5.
 - The patched app builds for x86_64 only.
 - Hosted AROS keeps local time: certificates must be backdated on benches.
-- No client authentication on endpoints (ADR 015).
+- No client authentication on endpoints (ADR 015 proposed); the bridge still uses Basic with
+  the server password (pairing proposed).
+- Two TLS stacks in the bridge (evaluated, unchanged).
+- curl's init never returns on m68k without entropy (the bridge checks first).
 
 # Closure
 

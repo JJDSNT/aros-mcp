@@ -25,7 +25,7 @@ Evaluate existing shared TLS solutions before choosing a backend. Prefer converg
 | TLS-R5 | Compare native shared API alternatives and appropriate AROS/Ports placement; measure hosted/m68k cost, security and lifecycle |
 | TLS-R6 | Plan staged migration with existing T1–T5 regressions, independent peers, multi-consumer tests and no downgrade; retire private variant only after parity |
 
-All gates remain research work, not completed audits. Preserve current working MCP TLS and ISSUE-0020 scope. Do not interrupt dual-era work or block OpenCode pilot. Future upstream contributions require technical evidence; no maintainer approval prerequisite for local research. Consumers: [aros-websockets](https://github.com/JJDSNT/aros-websockets), [aros-agents](https://github.com/JJDSNT/aros-agents). No duplicate research records.
+All gates remain research work, not completed audits. Preserve current working MCP TLS and ISSUE-0020 scope. Do not interrupt dual-era work or block OpenCode pilot. Future upstream contributions require technical evidence; no maintainer approval prerequisite for local research. The OpenCode bridge's two stacks (curl/OpenSSL and mcptls), measured on m68k, with alternatives: [bridge-crypto-duplication](2026-12-06-bridge-crypto-duplication.md). Consumers: [aros-websockets](https://github.com/JJDSNT/aros-websockets), [aros-agents](https://github.com/JJDSNT/aros-agents). No duplicate research records.
 
 ## Codex review and execution boundaries (2026-12-06)
 

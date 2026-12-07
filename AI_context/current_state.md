@@ -76,8 +76,28 @@ superseded in part):
     entropy, 3 checks; without the check libcurl's init never returned there;
   - observation: an mcp.library endpoint runs one plain tool at a time by default
     (`max_sync = workers - 1`);
-  - direct-mode authentication: [ADR 015](../docs/adr-015.md), proposed for analysis, nothing
-    implemented; what the downstream user means by "token auth" is being asked.
+  - **direct-mode authentication** ([ADR 015](../docs/adr-015.md), proposed; [evidence](research/2026-12-06-opencode-auth.md)):
+    - the engine v2.4.5 sends a configured `Authorization: Bearer` (`headers`, `oauth: false`) on
+      every request, in all three protocol settings;
+    - `{env:}` is substituted only in `opencode.json`;
+    - a 401 stops it with `needs_auth` and no OAuth discovery;
+    - recommendation: a static Bearer token, TLS-only through `mcptls.library`. Not implemented;
+  - **the bridge's alternative to Basic** (verified, not implemented): a pairing session token used
+    as the Basic password (the server password never reaches AROS), optionally a 60 s single-use
+    ticket per connection. `auth_token` repeats the password in a URL; Bearer is refused;
+  - **two TLS stacks in the bridge**, curl/OpenSSL and `mcptls.library`:
+    [evaluation](research/2026-12-06-bridge-crypto-duplication.md), alternatives only (curl over
+    mbedTLS first to measure; a curl backend over mcptls or a shared WebSocket service after the
+    shared-TLS R4/R5);
+  - **m68k benches are staged** (`run_amiga.py` progress markers, boot apart, `--stall`,
+    `tests/aros/stages`): 116 s instead of 1 200 s. Finding: `curl_global_init` never returns
+    without entropy, with or without `RAND_bytes` first;
+  - `test_clock` read only the first segment of an answer (intermittent "left after the queue:
+    -1"): fixed in the test; `era_client_check.py` now reaps its servers at exit (an orphan stub
+    was found);
+  - **independent front:** how AROSTCP and other ports deal with m68k entropy is being
+    investigated separately in aros-websockets (Codex). It is not merged here; ISSUE-0020 keeps
+    the m68k entropy scope.
 
 **Builds per SDK** ([note](research/2026-12-06-sdk-builds.md), from a downstream user's report):
 `tools/build-aros.sh` takes `AROS_NODNSSD=1` (no `dnssd.h`: nothing announced, finds give

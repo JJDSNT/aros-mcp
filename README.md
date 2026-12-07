@@ -12,10 +12,10 @@ An application should not need its own MCP stack to take part. It describes what
 do; the protocol, the limits, the network and the life of each request are the
 infrastructure's business.
 
-> Experimental. There is working code, and no stable API or ABI. Endpoints have no client
-> authentication yet ([ADR 015](docs/adr-015.md), under analysis); TLS is optional and needs an
-> entropy source (not on m68k today). Use it on a trusted test bench only. No claim of protocol
-> conformance is made.
+> Experimental. There is working code, and no stable API or ABI. Endpoints do not authenticate
+> clients yet: a static Bearer token, which the OpenCode engine was verified to send, is proposed in
+> [ADR 015](docs/adr-015.md). TLS is optional and needs an entropy source (not on m68k today). Use
+> it on a trusted test bench only. No claim of protocol conformance is made.
 
 ## What it is for
 
@@ -97,6 +97,23 @@ never a reason to trust it.
 | Applications | [OpenCode4Aros](examples/opencode4aros/README.md): AROS tools for the OpenCode engine through a bridge (the port's own WebSocket), in the port's Zune app; and the engine dialling AROS directly | phase 2: discovery and remote tools from the app |
 
 Evidence, limits and open work are in [AI_context](AI_context/current_state.md).
+
+## Known limitations
+
+- **No client authentication on endpoints.** Protection is placement (loopback unless `LISTEN`),
+  the `Host` allowlist and exposure by name. Bearer over `mcptls.library` is proposed
+  ([ADR 015](docs/adr-015.md)), not implemented.
+- **m68k has no entropy source** on the tested image: TLS refuses there, and so does the OpenCode
+  bridge (libcurl's init never returns without one; the bridge checks first and says so).
+- **One plain tool at a time** per `mcp.library` endpoint by default (`max_sync = workers - 1`).
+- **Legacy-era cancellation** (`notifications/cancelled`) is not acted on (ISSUE-0022).
+- **Native SMP** and an SDK with `tc_SpinLock` are not tested. Binaries are built per SDK and
+  stamped; one built for another SDK is not expected to run.
+- **The OpenCode example** pins engine v2.4.5 and uses its experimental routes:
+  - its bridge carries two TLS stacks, curl/OpenSSL for the engine and `mcptls.library` for the
+    native side ([evaluation](AI_context/research/2026-12-06-bridge-crypto-duplication.md));
+  - it authenticates to the engine with Basic and the server password; pairing tokens are the
+    verified alternative, not yet used.
 
 ## Documentation
 

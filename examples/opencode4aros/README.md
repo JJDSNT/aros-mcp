@@ -109,17 +109,29 @@ Limitations:
   belongs to [aros-websockets](https://github.com/JJDSNT/aros-websockets).
 - **The route is experimental upstream** (`/api/experimental/client-mcp`). It speaks the legacy
   MCP era (2025-11-25). The bridge pins it and checks it against engine v2.4.5 only.
-- **Authentication to the engine:** Basic only, no tickets. `mcpattach` reads the password from
-  `PASSWORD` or `ENV:OPENCODE_PASSWORD`; the patched app uses the password it connected with.
-  Authentication of clients on the AROS endpoint (direct mode) is [ADR 015](../../docs/adr-015.md),
-  under analysis.
+- **Authentication to the engine:** Basic with the server password. `mcpattach` reads it from
+  `PASSWORD` or `ENV:OPENCODE_PASSWORD`; the patched app uses the password it connected with. The
+  engine also accepts, as verified on v2.4.5 ([note](../../AI_context/research/2026-12-06-opencode-auth.md)):
+  - a **pairing** session token used as the Basic password: a code made on the engine side,
+    redeemed once without the password, valid about 30 days;
+  - a single-use **ticket** (60 s, bound to the name) for the WebSocket alone. Minting it needs a
+    credential.
+
+  Neither is implemented in the bridge yet; pairing is the proposed next step. Authentication of
+  clients on the AROS endpoint (direct mode) is [ADR 015](../../docs/adr-015.md).
+- **Two TLS stacks.** curl/OpenSSL for the engine, `mcptls.library` for a TLS native endpoint. On
+  m68k curl and OpenSSL are 3.9 MB of the 3.94 MB loaded. Alternatives, from curl over mbedTLS to
+  a shared WebSocket service, are evaluated in
+  [bridge-crypto-duplication](../../AI_context/research/2026-12-06-bridge-crypto-duplication.md);
+  nothing is changed yet.
 - **Size.** libcurl, OpenSSL and the port's oc_ws are linked statically: `mcpattach` is 4.9 MB
   stripped, the patched app 6.0 MB stripped (x86_64). The app links them already, so the bridge
   adds little to it. A shared WebSocket service would remove the copy from `mcpattach`.
 - **m68k: builds, refuses.** `deps.sh aros` with `AROS_ARCH=m68k` and `make aros AROS_ARCH=m68k`
   build contrib's OpenSSL and curl and `mcpattach` (6.5 MB) for m68k. The emulated 68030 has no
   `entropy.resource`, so OpenSSL has no random bytes, and `mcpattach` refuses at start with that
-  reason. The patched app was not built for m68k.
+  reason. The staged probes showed `curl_global_init` never returning there, with or without a
+  `RAND_bytes` first. The patched app was not built for m68k.
 - **Names.** Attachments are keyed by name and location: give each bridge its own `NAME`. Two
   attachments under one name were both accepted by the engine; which one a call reaches is the
   engine's choice, so avoid it.
@@ -247,7 +259,8 @@ All of them need the engine binary: `OPENCODE=path/to/opencode` (v2.4.5).
 | Hosted AROS: the patched app unattended | `tests/aros/ocapphl.script` + `CHECK=app_headless_check.py` | 7 passed |
 | Hosted AROS O5.1: the same as on the host, through mcp.library, 12 bridges | `tests/aros/oc51.script` + `CHECK=aros51_check.py CERTS=...` | 24 passed |
 | Hosted AROS O4: the engine's own client, no bridge | `tests/aros/ocdirect.script` + `tests/opencode/run_direct_host.sh` | 37 passed |
-| Emulated m68k (68030) | `tests/aros/ocm68k.script` + `CHECK=m68k_check.py`, `run_amiga.py` | 3 passed: refused at start for want of entropy |
+| Emulated m68k (68030), staged | `tests/aros/ocm68k.script` + `CHECK=m68k_check.py`, `run_amiga.py` | 6 passed in 116 s (boot 27 s): probes, then refused at start for want of entropy |
+| Authentication (host) | `CHECK=auth_check.py ... run_bridge.sh` | direct mode with Bearer in three settings; Basic alternatives |
 | Era observability (host) | `make test-era` | 166 PASS, ASan and TSAN |
 
 How to run the hosted ones is in [docs/test-benches.md](../../docs/test-benches.md). O4 shows the

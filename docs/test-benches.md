@@ -82,6 +82,52 @@ both ways:
 - Toolchain for m68k: `~/aros-toolchain-b35` (the older linker of `~/aros-build-emu68-m68k`
   does not link everything; aros-matter B88).
 
+### m68k: staged runs (permanent procedure, 2026-12-06)
+
+A run that waits on one long timeout without evidence of progress is not acceptable. On
+2026-12-06 one waited 1 200 s, and another 500 s, before showing that a program never got past
+libcurl's init. Every m68k bench follows these rules:
+
+1. **Progress is observed, live.**
+   - `run_amiga.py` marks `boot` when User-Startup starts the script. It prints Amiberry's boot
+     time apart from the script's time (`boot took 27.3 s; the script ran 87.0 s`).
+   - Every file created or changed in `SYS:out`, and the host command's log growing, is printed
+     at once with its time since start and since boot. All of it is kept in
+     `WORKDIR/stages.txt`.
+   - Run it with `python3 -u` in the background, and follow its output with a monitor filtered on
+     `^\[|boot took|STALLED|CRASHED|INVALID|AROS script`.
+2. **Timeouts by stage, not one for the run.**
+   - `--boot-timeout` (150 s; boot was 27 s here with 64 MB Z3 RAM).
+   - `--stall` (45 to 60 s without progress after boot).
+   - `--stage NAME=S` for a wait the script knows about, such as the host phase after
+     `aros-done`. Give such a value only from a run that showed progress up to it.
+   - A stall stops Amiberry at once, prints `STALLED: no progress for S s after NAME`, keeps the
+     system copy, and exits 5. `--timeout` is only the hard cap.
+3. **Scripts mark their steps.**
+   - `Echo >SYS:out/stage.NAME x` before and after each long step: network up, server started,
+     program begun.
+   - A program that may hang runs detached (`Run`). The script waits for its end marker with a
+     bounded counter (`If VAL $n GT 20`: `VAL`, or the comparison is textual) and records
+     `stage.NAME-hung` before going on.
+4. **Minimal programs before the integration** (`tests/aros/stages/`, built by
+   `stages/build.sh OUT` for the SDK and `AROS_ARCH`). Each step writes `SYS:out/stage.PROG-STEP`
+   with milliseconds since `main`; a step that never returns leaves its `-begin` marker last.
+   - `st_crt`: loading a small binary, the C runtime, mcp.library.
+   - `st_ssl`: a ~2.6 MB binary with OpenSSL, `RAND_bytes`.
+   - `st_curl`: `RAND_bytes`, then `curl_global_init`.
+   - `st_curl0`: `curl_global_init` alone.
+
+   The checker reads them first, so a failed integration names its layer.
+
+First results with it (`ocm68k.script`, 68030, max speed, 64 MB Z3):
+
+- Boot took 27.3 s and the script 87 s: 116 s in all, against 1 200 s for the unstaged run.
+- `st_crt` reached `main` 0.6 s after it was started; `st_ssl` 1.8 s after.
+- `RAND_bytes` refused in 2 to 3 s ("entropy source strength too weak").
+- `curl_global_init` never returned, with or without `RAND_bytes` before it (more than 60 s
+  observed here, more than 450 s earlier).
+- `mcpattach` refused at start with its reason.
+
 ### What goes wrong without it, and the reflector
 
 If Amiberry does not find the tap in `/sys`, it falls back to **pcap** (its log: `BPF filter:
@@ -285,9 +331,21 @@ with `-j1`.
   `CHECK=app_headless_check.py`: `OpenCode ... AROSTOOLS list_volumes PROMPT ... SECS 75`; the
   prompt waits for the attachment, and the summary line must say `aros tools attached, 1 answered`.
   **2026-12-06:** 7 passed, 0 failed.
-- **m68k:** `tests/aros/ocm68k.script` with `run_amiga.py` (`AMIGA_FAST_MB=64`, `AROS_HOST_TAP=1`)
-  and `CHECK=m68k_check.py`. DIR holds the m68k `mcp.library`, `mcpserver` and `mcpattach`
-  (`AROS_ARCH=m68k`). `tests/aros/ocinit.c` prints each start-up step when diagnosing. **2026-12-06:**
-  3 passed: `mcpattach` refuses at start, "no entropy source"; the native endpoint unaffected.
+- **m68k:** `tests/aros/ocm68k.script` with `run_amiga.py` and `CHECK=m68k_check.py`, staged as
+  above. Run it as `python3 -u run_amiga.py ... --boot-timeout 150 --stall 45 --stage aros-done=90`
+  with `AMIGA_FAST_MB=64` and `AROS_HOST_TAP=1`. DIR holds the m68k `mcp.library`, `mcpserver`,
+  `mcpattach` (`AROS_ARCH=m68k`) and the `st_*` probes. **2026-12-06:** 6 passed in 116 s:
+  - the probes as described;
+  - `mcpattach` refused at start ("no entropy source");
+  - the native endpoint unaffected.
+- **Authentication evidence (host):** `CHECK=auth_check.py AUTH_PROBE_TOKEN=x OC_MCP_JSON='{...}'
+  sh tests/opencode/run_bridge.sh ...`. `OC_MCP_JSON` is an `mcp` object that `run_bridge.sh`
+  adds to the engine's `opencode.json`: one server `envstatic` at 127.0.0.1:18799 with
+  `Authorization: Bearer {env:AUTH_PROBE_TOKEN}`.
+  - **Direct mode:** a recording front (401 without the right Bearer) before `posix_server`, in
+    the three protocol settings.
+  - **Engine:** Basic, `auth_token`, Bearer, the client-MCP ticket, pairing.
+  - Notes: [opencode-auth](../AI_context/research/2026-12-06-opencode-auth.md),
+    [ADR 015](adr-015.md).
 - `run_hosted.py` now waits up to 30 s for the host command after the AROS script ends: its rc was
   read as None when the host side finished a moment later.
