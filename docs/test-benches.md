@@ -481,3 +481,23 @@ with `-j1`.
   - `--timeout 520` covers a run of about 345 s with `UI_WAIT=90`.
 - Results: [the O8(b) and O9 note](../AI_context/research/2026-12-07-opencode-o8b-o9.md).
 
+
+### ISSUE-0029: the corrective step on Ash's validation of 410340a
+
+- **Host:** `CHECK=fault_check.py POSIX_SERVER=build/posix_server POSIX_SERVER_TLS=build/posix_server_tls
+  sh tests/opencode/run_bridge.sh OPENCODE build/oc4a/out/ocabridge build/posix_server build/oc-fault`.
+  - It covers the bridge's terminal failures and `ocabridge`'s exit status: a token the library
+    refuses, a well-formed wrong token, a wrong authority, TLS against a plaintext endpoint
+    (transient, retried), the engine's 401 and an ordinary end.
+- **Hosted AROS:** `tests/aros/ocfault.script` with `CHECK=aros_fault_check.py` and `CERTS`.
+  - `CERTS` comes from `aros51_certs.py DIR`, plus `nshort`, a file holding `wrong`.
+  - The bench directory holds `mcp.library`, `mcptls.bin`, `mcpserver`, `mcpattach` and the
+    files of `CERTS`.
+  - Each `mcpattach` runs in the foreground of its step, which records `$RC`. The step starts
+    with `FailAt 21`: with the default of 10, a return code of 10 ends the step script before
+    its `Echo`, which cost a run.
+- **The patched 1.0.0 app:** `tests/aros/ocapp100.script` is `ocapp8b.script` with `LANG
+  deutsch`. Besides the O8(b) files, the bench directory holds `OpenCode.de.catalog` (from
+  `make port-catalogs`, `Catalogs/deutsch`). `SERVERSLOG` stays English, so
+  `app_bridge_check.py` reads it unchanged; the screenshots show the German window.
+- Results: [ISSUE-0029](../AI_context/issues/ISSUE-0029.md).

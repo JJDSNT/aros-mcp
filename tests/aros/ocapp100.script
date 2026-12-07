@@ -1,0 +1,53 @@
+; ISSUE-0029: the patched OpenCode4Aros 1.0.0 app (patches 0001 to 0005) on hosted AROS, the
+; tests/aros/ocapp8b.script run unchanged except that the app runs with LANG deutsch: the window in
+; German from C:OpenCode.de.catalog (made by make port-catalogs), while SERVERSLOG stays English,
+; so app_bridge_check.py reads it as for O8(b). Same servers, same host side (run_aros_host.sh,
+; CHECK=app_bridge_check.py, CERTS, AROS_HOST_TAP=1); in C: also OpenCode.de.catalog.
+; One app launch per boot (ISSUE-0026).
+Copy C:mcp.library LIBS:
+Copy C:mcptls.bin LIBS:mcptls.library
+Execute SYS:System/Network/AROSTCP/S/startnet
+Wait 12
+Run >SYS:out/arda-agent.log SYS:Developer/Debug/ARDA
+Wait 2
+Run >SYS:out/ardamcp.log C:ardamcp EXPOSE arda_version arda_sysinfo arda_memory arda_tasks LISTEN 127.0.0.1 PORT 8780
+Copy C:mcpserver RAM:ms8443
+Copy C:mcpserver RAM:ms8792
+Run >SYS:out/n8443.log RAM:ms8443 EXPOSE list_volumes LISTEN 127.0.0.1 PORT 8443 TLSCERT C:authn.crt TLSKEY C:authn.key TOKENFILE C:ntoken RUNMS 900000
+Copy C:mcp-servers.cfg SYS:out/mcp-servers
+Wait 4
+Echo >SYS:out/stage.servers x
+Echo >SYS:out/aros-done x
+Lab up
+If EXISTS SYS:out/engine-up
+  Skip run
+EndIf
+Wait 1
+Skip up BACK
+Lab run
+If NOT EXISTS LOCALE:Catalogs/deutsch
+  MakeDir LOCALE:Catalogs/deutsch
+EndIf
+Copy C:OpenCode.de.catalog LOCALE:Catalogs/deutsch/OpenCode.catalog
+Echo >SYS:out/stage.app x
+Run >NIL: Execute C:late.script
+C:OpenCode >SYS:out/app.out LANG deutsch URL http://192.168.166.1:4096 PASSWORD pilot-aros-lab STATUS SERVERSLOG SYS:out/servers.log SERVERSCFG SYS:out/mcp-servers BRIDGECA C:authn.crt MCPREMOVE late PROMPT "Use the AROS tools." SECS 300
+Echo >>SYS:out/app.out "rc $RC"
+Echo >SYS:out/app-exit.txt x
+Status >ENV:pid COMMAND=RAM:ms8443
+Break $pid C
+Status >ENV:pid COMMAND=RAM:ms8792
+Break $pid C
+Status >ENV:pid COMMAND=C:ardamcp
+Break $pid C
+Status >ENV:apid COMMAND=SYS:Developer/Debug/ARDA
+Break $apid C
+Wait 4
+Echo >SYS:out/all-done x
+Lab hold
+If EXISTS SYS:out/host-done
+  Skip end
+EndIf
+Wait 1
+Skip hold BACK
+Lab end

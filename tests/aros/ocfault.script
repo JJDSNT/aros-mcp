@@ -1,0 +1,41 @@
+; ISSUE-0029, the corrective step after Ash's independent validation of 410340a: mcpattach's
+; terminal failures on hosted AROS, through mcp.library and mcptls.library. Host side:
+; run_aros_host.sh with CHECK=aros_fault_check.py and CERTS (aros51_certs.py DIR: authn.crt/.key,
+; wrong.crt, ntoken, nwrong; plus nshort, a token mcp.library refuses). In C: mcp.library,
+; mcptls.bin, mcpserver, mcpattach and those files.
+; The host drives each bridge by writing SYS:out/next.script, run here in a process of its own,
+; as in ocauth.script. Each step runs mcpattach in the foreground and records its return code.
+Copy C:mcp.library LIBS:
+Copy C:mcptls.bin LIBS:mcptls.library
+Execute SYS:System/Network/AROSTCP/S/startnet
+Wait 12
+Copy C:mcpserver RAM:ms8443
+Run >SYS:out/n8443.log RAM:ms8443 EXPOSE list_volumes LISTEN 127.0.0.1 PORT 8443 TLSCERT C:authn.crt TLSKEY C:authn.key TOKENFILE C:ntoken RUNMS 900000
+Wait 4
+Echo >SYS:out/aros-done x
+Lab step
+If EXISTS SYS:out/next.script
+  Delete SYS:out/cur.script QUIET
+  Rename SYS:out/next.script SYS:out/cur.script
+  Run >NIL: Execute SYS:out/cur.script
+  Wait 2
+  Echo >SYS:out/step-done x
+EndIf
+If EXISTS SYS:out/bridges-done
+  Skip done
+EndIf
+Wait 1
+Skip step BACK
+Lab done
+Wait 2
+Status >ENV:pid COMMAND=RAM:ms8443
+Break $pid C
+Wait 6
+Echo >SYS:out/all-done x
+Lab hold
+If EXISTS SYS:out/host-done
+  Skip end
+EndIf
+Wait 1
+Skip hold BACK
+Lab end
