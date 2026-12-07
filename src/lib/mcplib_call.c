@@ -66,6 +66,7 @@ struct mcp_ccall {
     const char *tlswhy;             /* the last run's, static in mcptls.library */
     ULONG tlsflags;
     mcp_era era;                    /* ISSUE-0021: the server's era and legacy session, across runs */
+    char token[MCP_TOKEN_MAX + 1];  /* ADR 015: "" none; wiped when freed */
 };
 
 static void hostport(char *b, size_t cap, uint32_t ip, unsigned port)
@@ -104,6 +105,7 @@ mcp_ccall *call_create(struct McpBase *b, struct TagItem *tags)
     ULONG port = GetTagData(MCPC_Port, 8765, tags), mode = GetTagData(MCPC_Era, MCPC_ERA_AUTO, tags);
     const char *host = (const char *)GetTagData(MCPC_Host, 0, tags);
     const char *ca = (const char *)GetTagData(MCPC_TlsCA, 0, tags), *tname = (const char *)GetTagData(MCPC_TlsName, 0, tags);
+    const char *token = (const char *)GetTagData(MCPC_AuthToken, 0, tags);
     size_t calen = 0, tlssize = 0;
     struct Library *tlsbase = NULL;
     mcp_ccall *c;
@@ -113,6 +115,10 @@ mcp_ccall *call_create(struct McpBase *b, struct TagItem *tags)
         ncap < 16 || ncap > 0xFFFF || lncap < 0 || lncap > 0xFFFF || port < 1 || port > 65535 || (lstcap && lncap < 16) ||
         mode > MCPC_ERA_LEGACY) {
         if (why) *why = "invalid sizes, port or era";
+        return NULL;
+    }
+    if (token && !mcp_http_token_ok(token)) {
+        if (why) *why = "invalid token: 16 to 256 characters of letters, digits, -._~+/ (and = at the end)";
         return NULL;
     }
     if (ca) {
@@ -165,6 +171,12 @@ mcp_ccall *call_create(struct McpBase *b, struct TagItem *tags)
     c->peer.host = c->host;
     c->peer.path = (const char *)GetTagData(MCPC_Path, (IPTR)"/mcp", tags);
     c->era.mode = (int)mode;
+    if (token) {
+        size_t n = 0;
+        while (token[n]) { c->token[n] = token[n]; n++; }
+        c->token[n] = 0;
+        c->peer.bearer = c->token;
+    }
     InitSemaphore(&c->sem);
     c->magic = CALL_MAGIC;
     c->outcome = MCPR_NONE;
@@ -299,6 +311,7 @@ LONG call_run(mcp_ccall *c, const char *method, const char *tool, const char *ar
     else if (rc == MCP_CALL_BADARGS) decide(c, MCPR_BADARGS, MCPF_NONE);
     else if (rc == MCP_CALL_STALE) decide(c, MCPR_STALE, MCPF_NONE);    /* refused before carried out */
     else if (rc == MCP_CALL_ERA) decide(c, MCPR_ERA, MCPF_NONE);
+    else if (rc == MCP_CALL_AUTH) decide(c, MCPR_AUTH, MCPF_NONE);  /* refused before carried out */
     else if (rc == MCP_CALL_OK && c->kind == MCP_C_INVALID) decide(c, MCPR_PROTOCOL, MCPF_UNKNOWN);
     else if (rc == MCP_CALL_OK) decide(c, MCPR_OK, MCPF_DONE);
     else decide(c, code(rc), !r.sent || rc == MCP_CALL_CONNECT || rc == MCP_CALL_TLS ? MCPF_NONE : MCPF_UNKNOWN);
@@ -389,6 +402,11 @@ static void release(mcp_ccall *c)
 {
     if (c->tls) return;
     if (c->tlsbase) CloseLibrary(c->tlsbase);
+    {
+        volatile char *v = c->token;
+        size_t n = sizeof c->token;
+        while (n--) *v++ = 0;
+    }
     FreeVec(c);
 }
 

@@ -96,6 +96,13 @@
 #define MCPA_TlsKey        (MCPA_Base + 52)  /* CONST_STRPTR: its private key, PEM */
 #define MCPA_HandshakeMs   (MCPA_Base + 53)  /* a handshake's whole time from accept; default 10000 */
 #define MCPA_Legacy        (MCPA_Base + 54)  /* serve 2025-11-25 beside 2026-07-28 (ISSUE-0021); default TRUE */
+/* ADR 015: every request must carry "Authorization: Bearer <token>", or it is answered 401 before
+ * anything of it is looked at (no tool, no worker, no era counted; MCPE_AUTH_REFUSED). The token is
+ * copied into the endpoint's block and wiped when it is freed; it is never logged. 16 to 256
+ * characters of letters, digits and -._~+/ (= only at the end). With a token the endpoint needs
+ * TLS (MCPA_TlsCert), unless MCPA_AuthPlain says this is a lab. */
+#define MCPA_AuthToken     (MCPA_Base + 55)  /* CONST_STRPTR */
+#define MCPA_AuthPlain     (MCPA_Base + 56)  /* BOOL: allow a token over plaintext (lab only) */
 
 /* EpSessionOpen tags. The tools are the provider's and must stay, unchanged, until the
  * session is no longer pinned (EpSessionQuery MCPX_PINNED). */
@@ -132,6 +139,9 @@
  * MCPC_TlsName; there is no unverified mode. The PEM is copied into the call's block. */
 #define MCPC_TlsCA         (MCPA_Base + 93)  /* CONST_STRPTR: trusted authorities (or the server's own certificate), PEM, at most 64 KB */
 #define MCPC_Era           (MCPA_Base + 95)  /* ISSUE-0021: MCPC_ERA_AUTO (default), _MODERN, _LEGACY */
+/* ADR 015: sent as "Authorization: Bearer <token>" on every request of the call (copied into its
+ * block, wiped when it is freed). A 401 ends a run with MCPR_AUTH. */
+#define MCPC_AuthToken     (MCPA_Base + 96)  /* CONST_STRPTR, as MCPA_AuthToken */
 #define MCPC_TlsName       (MCPA_Base + 94)  /* the server's name or address to verify; default the host
                                                 part of MCPC_Host, else the address dotted */
 
@@ -154,6 +164,8 @@
 #define MCPR_STALE     14           /* the era or legacy session the call held is gone: the request was
                                        refused before it was carried out; run again (ISSUE-0021) */
 #define MCPR_ERA       15           /* the server's era could not be found or used (MCPQC_STATUS) */
+#define MCPR_AUTH      16           /* ADR 015: refused for its credentials (HTTP 401) at some step; not
+                                       retried; the request was not carried out (effect none) */
 /* MCPC_Era, and MCPQC_ERA's answer (0 there: not known yet) */
 #define MCPC_ERA_AUTO   0           /* a modern probe (server/discover) once, then legacy if it says so */
 #define MCPC_ERA_MODERN 1
@@ -244,6 +256,7 @@ struct McpFound {
 #define MCPE_MODERN    24           /* answered in the modern era (2026-07-28) */
 #define MCPE_LEGACY    25           /* answered in the legacy era (2025-11-25) */
 #define MCPE_VERSION_REFUSED 26     /* refused for their version: unsupported, or legacy without it */
+#define MCPE_AUTH_REFUSED 27        /* ADR 015: requests answered 401, of the running or last run */
 #define MCPE_HOST_REFUSED 14        /* announced names or addresses not let in as Host: not this machine's */
 
 #define MCPS_CREATED  0

@@ -150,8 +150,8 @@ int main(int argc, char **argv)
     int port = argc > 1 ? atoi(argv[1]) : 8765, rc;
     mcp_profile prof = mcp_profile_default;
     void *mem;
-    mcp_loop_config cfg = { 0x7F000001u, (uint16_t)port, { "/mcp", NULL, hosts, 0 }, 3000,
-                            argc > 2 ? atoi(argv[2]) : 30000, 3000, 2000, 2000, NULL, 0, 0 };
+    mcp_loop_config cfg = { 0x7F000001u, (uint16_t)port, { "/mcp", NULL, hosts, 0, NULL }, 3000,
+                            argc > 2 ? atoi(argv[2]) : 30000, 3000, 2000, 2000, NULL, 0, 0, 0 };
     const char *err;
     pthread_t pt;
     int i;
@@ -168,6 +168,16 @@ int main(int argc, char **argv)
     if (getenv("SMALL")) prof = mcp_profile_small;
     else prof.workers = 3;
     if (getenv("NOLEGACY")) fx.no_legacy = 1;     /* modern only (ISSUE-0021) */
+    /* ADR 015: TOKEN_FILE, the Bearer token (first line); PLAIN_AUTH=1 allows it without TLS */
+    static char token[300];
+    if (getenv("TOKEN_FILE")) {
+        FILE *tf = fopen(getenv("TOKEN_FILE"), "r");
+        if (!tf || !fgets(token, sizeof token, tf)) err = "TOKEN_FILE unreadable";
+        if (tf) fclose(tf);
+        token[strcspn(token, "\r\n")] = 0;
+        cfg.http.bearer = token;
+    }
+    cfg.auth_plain = getenv("PLAIN_AUTH") != NULL;
 #ifdef MCP_TLS
     /* TLS_CERT, TLS_KEY: PEM files; TLS_HEAP: pool bytes per connection (to test its bound). */
     mcp_tls *tls = NULL;
@@ -199,9 +209,9 @@ int main(int argc, char **argv)
     pthread_join(pt, NULL);
     i = mcp_prov_close(&sess, sess.gen);
     fprintf(stderr, "session closed %d idle %d changes %d\n", i, mcp_prov_idle(&sess), changes);
-    fprintf(stderr, "loop rc=%d done=%lu cancelled=%lu timeout=%lu refused=%lu gone=%lu modern=%lu legacy=%lu version=%lu\n", rc,
+    fprintf(stderr, "loop rc=%d done=%lu cancelled=%lu timeout=%lu refused=%lu gone=%lu modern=%lu legacy=%lu version=%lu auth_refused=%lu\n", rc,
             loop->n_done, loop->n_cancelled, loop->n_timeout, loop->n_refused, loop->n_gone, loop->n_modern, loop->n_legacy,
-            loop->n_version);
+            loop->n_version, loop->n_auth_refused);
 #ifdef MCP_TLS
     if (tls) {
         fprintf(stderr, "tls handshakes=%lu failed=%lu refused=%lu tls13=%lu tls12=%lu last=%s/%s peak=%lu in_use=%lu\n",

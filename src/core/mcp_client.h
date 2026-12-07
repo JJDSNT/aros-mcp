@@ -13,6 +13,9 @@ typedef struct {
     int legacy;
     const char *lversion;           /* the version initialize agreed */
     const char *session;            /* NULL: none */
+    /* ADR 015: NULL, or a token (mcp_http_token_ok) sent on every request as
+     * "Authorization: Bearer <token>", the probe and initialize included. */
+    const char *bearer;
 } mcp_peer;
 
 /* initialize (2025-11-25, capabilities {}, clientInfo) and notifications/initialized. */

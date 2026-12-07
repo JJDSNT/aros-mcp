@@ -185,6 +185,7 @@ static void reading(mcp_loop *l, mcp_conn *c)
         }
         j->head_len = (size_t)e;
         j->status = mcp_http_parse(&l->cfg.http, j->in, j->head_len, &j->q);
+        if (j->status == 401) l->n_auth_refused++;
         if (j->status) { respond(l, c, j->status, 0); return; }
         if (j->q.expect_continue &&
             c_send(l, c, "HTTP/1.1 100 Continue\r\n\r\n", 25) != 25) { drop(l, c); return; }
@@ -326,6 +327,10 @@ const char *mcp_loop_init(void *mem, size_t size, const mcp_profile *prof, const
     if (!mcp_loop_size(prof)) return "invalid profile";
     if (size < mcp_loop_size(prof)) return "block too small for the profile";
     if (cfg->http.max_body > prof->body) return "max_body exceeds the profile";
+    if (cfg->http.bearer && !mcp_http_token_ok(cfg->http.bearer))
+        return "invalid token: 16 to 256 characters of letters, digits, -._~+/ (and = at the end)";
+    if (cfg->http.bearer && !cfg->tls && !cfg->auth_plain)
+        return "a token is refused over plaintext: give the endpoint TLS (or the lab switch)";
     memset(mem, 0, size);
     l->prof = *prof;
     l->cfg = *cfg;

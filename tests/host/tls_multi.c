@@ -53,7 +53,7 @@ static const char *start(int i)
     static char *const who[4] = { "tls0", "tls1", "tls2-small", "plain" };
     ep *e = &E[i];
     mcp_profile prof = mcp_profile_default;
-    mcp_loop_config cfg = { 0x7F000001u, 0, { "/mcp", NULL, NULL, 0 }, 3000, 3000, 3000, 0, 0, NULL, 0, 0 };
+    mcp_loop_config cfg = { 0x7F000001u, 0, { "/mcp", NULL, NULL, 0, NULL }, 3000, 3000, 3000, 0, 0, NULL, 0, 0, 0 };
     mcp_tool t = { who[i], NULL, "x", "{\"type\":\"object\"}", e->sn, 8, 1, 1, hello, who[i], { 0, 0, 0 }, 0 };
     const char *why = NULL;
     size_t heap = i == 2 ? 1 : 0;

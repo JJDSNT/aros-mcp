@@ -4,7 +4,8 @@
  *   list | call:TOOL:ARGS | method:NAME | sleep:MS
  * One line a run:
  *   step=K rc=N kind=K status=S era=E probes=P inits=I sent=0|1 elapsed=MS answer=...
- * With MCP_TLS: ERA_TLSCA (a PEM file) and ERA_TLSNAME make every run TLS (a new client a run). */
+ * With MCP_TLS: ERA_TLSCA (a PEM file) and ERA_TLSNAME make every run TLS (a new client a run).
+ * ERA_TOKEN_FILE: a Bearer token (ADR 015) sent on every request; a 401 is rc AUTH. */
 #ifndef _DEFAULT_SOURCE
 #define _DEFAULT_SOURCE
 #endif
@@ -54,7 +55,7 @@ int main(int argc, char **argv)
     static mcp_node nodes[2048], lnodes[2048];
     static mcp_era era;
     char host[64];
-    mcp_peer peer = { "era_client", "0", host, "/mcp", 0, NULL, NULL };
+    mcp_peer peer = { "era_client", "0", host, "/mcp", 0, NULL, NULL, NULL };
     mcp_run r;
     int k, port;
 #ifdef MCP_TLS
@@ -75,6 +76,12 @@ int main(int argc, char **argv)
     r.peer = &peer;
     r.era = &era;
     r.timeout = atol(argv[3]);
+    {   /* ADR 015: ERA_TOKEN_FILE, a Bearer token sent on every request */
+        static char token[300];
+        FILE *tf = getenv("ERA_TOKEN_FILE") ? fopen(getenv("ERA_TOKEN_FILE"), "r") : NULL;
+        if (tf && fgets(token, sizeof token, tf)) { token[strcspn(token, "\r\n")] = 0; peer.bearer = token; }
+        if (tf) fclose(tf);
+    }
     r.req = req; r.reqcap = sizeof req;
     r.ans = ans; r.anscap = sizeof ans; r.nodes = nodes; r.ncap = 2048;
     r.lst = lst; r.lstcap = sizeof lst; r.lnodes = lnodes; r.lncap = 2048;

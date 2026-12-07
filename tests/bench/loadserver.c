@@ -66,7 +66,7 @@ int main(int argc, char **argv)
     const char *hosts[] = { h, NULL }, *err;
     int port = atoi(argv[1]), i, k;
     mcp_profile prof = mcp_profile_default;
-    mcp_loop_config cfg = { 0x7F000001u, (uint16_t)port, { "/mcp", NULL, hosts, 0 }, 3000, 5000, 3000, 0, 0 };
+    mcp_loop_config cfg = { 0x7F000001u, (uint16_t)port, { "/mcp", NULL, hosts, 0, NULL }, 3000, 5000, 3000, 0, 0 };
     void *mem;
     (void)argc;
     sprintf(h, "127.0.0.1:%d", port);

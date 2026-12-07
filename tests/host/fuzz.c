@@ -36,7 +36,7 @@ static size_t mutate(char *b, size_t n, size_t cap)
 int main(int argc, char **argv)
 {
     static const char *hosts[] = { "localhost:8080", NULL }, *origins[] = { "http://localhost:6274", NULL };
-    static const mcp_http_config cfg = { "/mcp", origins, hosts, 4096 };
+    static const mcp_http_config cfg = { "/mcp", origins, hosts, 4096, NULL };
     long i, iters = argc > 1 ? atol(argv[1]) : 200000, ok = 0, head_ok = 0;
     static mcp_node N[4096];
     rs = argc > 2 ? (uint32_t)strtoul(argv[2], NULL, 0) | 1u : 0x9e3779b9u;

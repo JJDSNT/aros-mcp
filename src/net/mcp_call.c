@@ -120,7 +120,12 @@ static int exchange(mcp_run *r, uint32_t start, size_t n, mcp_rx *rx, int id, ch
     mcp_rx_init(rx, id, buf, cap, nodes, ncap);
     if (!n) return MCP_CALL_BADARGS;
     if (left <= 0) return MCP_CALL_TIMEOUT;
-    return mcp_call_tls(r->p, r->ip, r->port, r->req, n, rx, left, r->tls);
+    {
+        int rc = mcp_call_tls(r->p, r->ip, r->port, r->req, n, rx, left, r->tls);
+        /* ADR 015: refused for its credentials, never read as an era's answer */
+        if ((rc == MCP_CALL_OK || rc == MCP_CALL_PROTOCOL) && rx->status == 401) return MCP_CALL_AUTH;
+        return rc;
+    }
 }
 
 static void set_peer(mcp_run *r)

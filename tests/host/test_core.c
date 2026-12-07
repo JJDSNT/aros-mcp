@@ -293,7 +293,7 @@ static void t_headers(void)
 
 static const char *hosts[] = { "127.0.0.1:8080", "localhost:8080", NULL };
 static const char *origins[] = { "http://localhost:6274", NULL };
-static const mcp_http_config cfg = { "/mcp", origins, hosts, 1000 };
+static const mcp_http_config cfg = { "/mcp", origins, hosts, 1000, NULL };
 
 static int http(const char *s)
 {
@@ -379,6 +379,74 @@ static void t_http(void)
         size_t n = mcp_http_head(h, s, (size_t)-1);
         CHECK(n < MCP_HTTP_HEAD_MAX && !memcmp(h + n - 4, "\r\n\r\n", 4));
     }
+}
+
+/* ADR 015: the Bearer check of the endpoint's HTTP policy. */
+static const char *const tok = "s3cret-Token_0123456789.~+/==";
+static int http_auth(const char *s)
+{
+    mcp_http_config c = cfg;
+    size_t n = strlen(s);
+    char *h = malloc(n);
+    mcp_http_req q;
+    long e;
+    int r;
+    c.bearer = tok;
+    memcpy(h, s, n);
+    e = mcp_http_head_end(h, n);
+    r = e <= 0 ? (int)e - 1000 : mcp_http_parse(&c, h, (size_t)e, &q);
+    free(h);
+    return r;
+}
+
+static void t_auth(void)
+{
+    char h[MCP_HTTP_HEAD_MAX];
+    size_t n;
+    mcp_span a;
+    CHECK(mcp_http_token_ok(tok));
+    CHECK(!mcp_http_token_ok(NULL));
+    CHECK(!mcp_http_token_ok("short-token-15c"));                   /* 15 */
+    CHECK(mcp_http_token_ok("exactly-16-chars"));
+    CHECK(!mcp_http_token_ok("has space inside the token"));
+    CHECK(!mcp_http_token_ok("abcdefghijklmnop=q"));                /* = only at the end */
+    CHECK(!mcp_http_token_ok("================"));
+    CHECK(!mcp_http_token_ok("abcdefghijklmnop\r\nX-Injected: 1")); /* no header injection */
+    {
+        char big[MCP_TOKEN_MAX + 2];
+        memset(big, 'a', sizeof big - 1);
+        big[sizeof big - 1] = 0;
+        CHECK(!mcp_http_token_ok(big));
+        big[MCP_TOKEN_MAX] = 0;
+        CHECK(mcp_http_token_ok(big));
+    }
+    a.p = "Bearer s3cret-Token_0123456789.~+/=="; a.n = strlen(a.p);
+    CHECK(mcp_http_bearer_ok(tok, a));
+    a.p = "bEaReR s3cret-Token_0123456789.~+/=="; a.n = strlen(a.p);
+    CHECK(mcp_http_bearer_ok(tok, a));                              /* the scheme is case-insensitive */
+    a.p = "Bearer s3cret-Token_0123456789.~+/="; a.n = strlen(a.p);
+    CHECK(!mcp_http_bearer_ok(tok, a));                             /* a prefix */
+    a.p = "Bearer s3cret-Token_0123456789.~+/===="; a.n = strlen(a.p);
+    CHECK(!mcp_http_bearer_ok(tok, a));                             /* longer */
+    a.p = "Bearer S3cret-Token_0123456789.~+/=="; a.n = strlen(a.p);
+    CHECK(!mcp_http_bearer_ok(tok, a));                             /* the token is case-sensitive */
+    a.p = "Basic s3cret-Token_0123456789.~+/=="; a.n = strlen(a.p);
+    CHECK(!mcp_http_bearer_ok(tok, a));
+    a.p = NULL; a.n = 0;
+    CHECK(!mcp_http_bearer_ok(tok, a));
+    /* in the policy: after Host and Origin, before path and method */
+    CHECK(http_auth(OK_ "Authorization: Bearer s3cret-Token_0123456789.~+/==\r\n" E_) == 0);
+    CHECK(http_auth(OK_ E_) == 401);
+    CHECK(http_auth(OK_ "Authorization: Bearer wrong-token-0123456789\r\n" E_) == 401);
+    CHECK(http_auth(OK_ "Authorization: Bearer x\r\nAuthorization: Bearer y\r\n" E_) == 400);   /* duplicate */
+    CHECK(http_auth("GET /other HTTP/1.1\r\n" HH E_) == 401);    /* no path or method learnt */
+    CHECK(http_auth("DELETE /mcp HTTP/1.1\r\n" HH E_) == 401);
+    CHECK(http_auth("GET /mcp HTTP/1.1\r\n" HH "Authorization: Bearer s3cret-Token_0123456789.~+/==\r\n" E_) == 405);
+    CHECK(http_auth(H0 "Host: evil:8080\r\n" HC HL E_) == 403);   /* Host first: rebinding is not auth */
+    n = mcp_http_head(h, 401, 0);
+    h[n] = 0;
+    CHECK(strstr(h, "HTTP/1.1 401 Unauthorized\r\n") && strstr(h, "WWW-Authenticate: Bearer realm=\"mcp\"\r\n") &&
+          !strstr(h, tok));
 }
 
 /* Every output and node budget must give either a whole answer or none. */
@@ -516,7 +584,7 @@ int main(void)
     t_envelope(); t_methods(); t_headers();
     fx.no_legacy = 0;                           /* dual-era, the default */
     t_envelope(); t_methods(); t_headers(); t_legacy(); t_parity_modern();
-    t_http(); t_budgets();
+    t_http(); t_auth(); t_budgets();
     printf("%d checks, %d failures\n", checks, failures);
     return failures != 0;
 }

@@ -9,7 +9,7 @@ int main(int argc, char **argv)
     static mcp_node nodes[256];
     static plat net;
     char h[64];
-    mcp_peer p = { "bench", "0", h, "/mcp" , 0, NULL, NULL };
+    mcp_peer p = { "bench", "0", h, "/mcp" , 0, NULL, NULL, NULL };
     unsigned a, b, c, d;
     int n = argc > 4 ? atoi(argv[4]) : 50, i, bad = 0;
     size_t len;

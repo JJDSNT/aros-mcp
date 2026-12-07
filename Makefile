@@ -7,7 +7,7 @@ CORE = $(wildcard src/core/*.c)
 DEPS = $(CORE) $(wildcard src/core/*.h) tests/host/fixture.h
 B = build
 
-.PHONY: test-opencode test-opencode-bridge test-era test-era-tls check-noalloc check-plain all test test-tls fuzz size-m68k clean
+.PHONY: test-opencode test-opencode-bridge test-auth test-auth-opencode test-era test-era-tls check-noalloc check-plain all test test-tls fuzz size-m68k clean
 NET = src/net/mcp_loop.c src/net/plat_posix.c
 all: $(B)/mcpcall $(B)/test_client $(B)/test_core $(B)/test_pool $(B)/test_prov $(B)/test_ledger $(B)/test_park $(B)/test_parity $(B)/test_start $(B)/test_clock $(B)/two_loops $(B)/two_loops_tsan $(B)/fuzz $(B)/json_cli $(B)/posix_server $(B)/posix_server_tsan
 
@@ -103,6 +103,13 @@ test-era: $(B)/posix_server $(B)/era_client $(B)/era_client_tsan $(ERAPY) $(B)/e
 	TSAN_OPTIONS=halt_on_error=1 setarch $$(uname -m) -R $(ERAPY) tests/host/era_client_check.py $(B)/era_client_tsan $(B)/posix_server
 test-era-tls: $(B)/era_client_tls $(B)/posix_server_tls
 	python3 tests/host/era_tls_check.py $(B)/era_client_tls $(B)/posix_server_tls
+# ADR 015: Bearer over TLS on the endpoint (ASan/UBSan builds); with OPENCODE, the engine against it
+# and the bridge's pairing (tests/opencode/pair_check.py).
+test-auth: $(B)/era_client_tls $(B)/posix_server_tls $(B)/posix_server
+	python3 tests/host/auth_endpoint_check.py $(B)/era_client_tls $(B)/posix_server_tls $(B)/posix_server
+test-auth-opencode: $(OCPY) $(B)/posix_server_tls
+	$(MAKE) -C examples/opencode4aros host
+	$(OCPY) tests/opencode/pair_check.py "$(OPENCODE)" build/oc4a/out/ocabridge $(B)/posix_server_tls
 
 $(B)/posix_server_tsan: tests/host/posix_server.c $(DEPS) $(NET) $(wildcard src/net/*.h)
 	$(CC) $(WARN) -g -O1 -fsanitize=thread -o $@ $< $(CORE) $(NET) -lpthread

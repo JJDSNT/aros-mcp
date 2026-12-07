@@ -192,6 +192,11 @@ body_done:
     sstr(&b, peer->host);
     sstr(&b, "\r\nConnection: close\r\nContent-Type: application/json\r\n"
              "Accept: application/json, text/event-stream\r\n");
+    if (peer->bearer) {
+        sstr(&b, "Authorization: Bearer ");
+        sstr(&b, peer->bearer);
+        sstr(&b, "\r\n");
+    }
     if (kind == K_INIT) ;                   /* the version is in the body; no session yet */
     else if (peer->legacy) {
         sstr(&b, "MCP-Protocol-Version: ");

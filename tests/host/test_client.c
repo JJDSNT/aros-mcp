@@ -122,8 +122,8 @@ static int has(const char *s)
 static void t_request(void)
 {
     static const char *hosts[] = { "h:1", NULL };
-    static const mcp_http_config cfg = { "/mcp", NULL, hosts, 4096 };
-    const mcp_peer p = { "c", "1", "h:1", "/mcp" , 0, NULL, NULL };
+    static const mcp_http_config cfg = { "/mcp", NULL, hosts, 4096, NULL };
+    const mcp_peer p = { "c", "1", "h:1", "/mcp" , 0, NULL, NULL, NULL };
     static const char *schema = "{\"type\":\"object\",\"properties\":{\"a\":{\"type\":\"string\",\"x-mcp-header\":\"A\"},"
         "\"b\":{\"type\":\"object\",\"properties\":{\"n\":{\"type\":\"integer\",\"x-mcp-header\":\"N\"},\"t\":{\"type\":\"boolean\",\"x-mcp-header\":\"T\"}}}}}";
     mcp_node sn[64];
@@ -200,7 +200,7 @@ static int contains(const char *b, size_t bn, const char *x) { size_t k = strlen
 static void t_era(void)
 {
     static char ob[4096];
-    mcp_peer p = { "c", "1", "h:1", "/mcp", 0, NULL, NULL };
+    mcp_peer p = { "c", "1", "h:1", "/mcp", 0, NULL, NULL, NULL };
     size_t len;
     mcp_node en[64];
     mcp_doc ed;

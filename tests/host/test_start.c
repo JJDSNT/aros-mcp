@@ -38,7 +38,7 @@ static int fds(void) { DIR *d = opendir("/proc/self/fd"); int n = 0; while (read
 static int once(int workers, int port)
 {
     static const char *hosts[] = { "127.0.0.1", NULL };
-    mcp_loop_config cfg = { 0x7F000001u, 0, { "/mcp", NULL, hosts, 0 }, 1000, 1000, 1000, 0, 0, NULL, 0, 0 };
+    mcp_loop_config cfg = { 0x7F000001u, 0, { "/mcp", NULL, hosts, 0, NULL }, 1000, 1000, 1000, 0, 0, NULL, 0, 0, 0 };
     mcp_profile p = mcp_profile_default;
     mcp_loop *l;
     void *m;

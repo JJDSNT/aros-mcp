@@ -111,7 +111,7 @@ int main(int argc, char **argv)
 {
     char h[32];
     const char *hosts[] = { h, NULL };
-    mcp_loop_config cfg = { 0x7F000001u, 8768, { "/mcp", NULL, hosts, 0 }, 5000, 4000, 5000, 0, 0, NULL, 0, 0 };
+    mcp_loop_config cfg = { 0x7F000001u, 8768, { "/mcp", NULL, hosts, 0, NULL }, 5000, 4000, 5000, 0, 0, NULL, 0, 0, 0 };
     const char *which = argc > 2 ? argv[2] : "both";
     void *mem;
     int i, k, rc, waited;

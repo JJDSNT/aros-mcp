@@ -61,6 +61,8 @@ typedef struct {
     int max_handshakes;             /* with tls: connections in their handshake at once; beyond,
                                        a new one is closed (n_handshake_refused); 0: conns / 2, at
                                        least 1. Bounds the CPU and memory handshakes take */
+    int auth_plain;                 /* ADR 015: allow http.bearer without tls (a lab switch); without
+                                       it a token over plaintext refuses to start */
 } mcp_loop_config;
 
 typedef struct {
@@ -101,6 +103,7 @@ typedef struct {
      * (the modern era is stateless). n_done = n_modern + n_legacy + n_version + the rest, which
      * failed before their era was known. Net task only, like the counters above. */
     unsigned long n_modern, n_legacy, n_version;
+    unsigned long n_auth_refused;                   /* ADR 015: 401s, before any dispatch */
     const char *tls_version, *tls_suite;            /* of the last one (static strings) */
 } mcp_loop;
 

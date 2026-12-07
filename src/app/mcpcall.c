@@ -1,5 +1,7 @@
 /* mcpcall IP PORT PATH METHOD [TOOL [ARGS-JSON]] - one MCP request; prints the
- * result. Exit 0 result, 5 error answer, 10 transport or protocol failure. */
+ * result. Exit 0 result, 5 error answer, 10 transport or protocol failure.
+ * MCP_TOKENFILE (ADR 015): a file whose first line is the endpoint's Bearer token, sent on every
+ * request; never printed. A refusal is "FAILED: the server refused the token (HTTP 401)". */
 #include "mcp_build.h"
 #ifdef MCP_VIA_LIB
 #include "../lib/mcplib_priv.h"
@@ -29,6 +31,22 @@ static const char *why_name(int w)
 {
     static const char *const n[] = { "none", "configured", "discovered", "fallback-version", "fallback-error", "fallback-http" };
     return w >= 0 && w < 6 ? n[w] : "?";
+}
+
+/* MCP_TOKENFILE's first line into buf; 0 none asked, 1 read, -1 unreadable or empty */
+static int token_file(char *buf, size_t cap)
+{
+    const char *p = getenv("MCP_TOKENFILE");
+    FILE *f;
+    size_t n;
+    if (!p) return 0;
+    if (!(f = fopen(p, "r"))) return -1;
+    if (!fgets(buf, (int)cap, f)) buf[0] = 0;
+    fclose(f);
+    n = strcspn(buf, "\r\n");
+    buf[n] = 0;
+    while (n && (buf[n - 1] == ' ' || buf[n - 1] == '\t')) buf[--n] = 0;
+    return n ? 1 : -1;
 }
 
 static int parse_ip(const char *s, uint32_t *ip)
@@ -65,7 +83,9 @@ int main(int argc, char **argv)
     static const char *why[] = { "none", "ok", "cannot connect", "timeout", "cancelled", "connection closed",
                                  "protocol error", "answer too large", "bad arguments", "busy", "no network",
                                  "tool definition rejected", "no dnssd", "TLS refused", "stale era: run again",
-                                 "the server's era not found" };
+                                 "the server's era not found", "the server refused the token" };
+    static char token[300];
+    int tk = token_file(token, sizeof token);
     const char *err = NULL, *text, *tlsname = getenv("MCP_TLSNAME");
     char *ca = getenv("MCP_TLSCA") ? slurp(getenv("MCP_TLSCA")) : NULL;
     ULONG len;
@@ -80,16 +100,19 @@ int main(int argc, char **argv)
     }
     if (getenv("MCP_TIMEOUT")) timeout = atol(getenv("MCP_TIMEOUT"));
     if (getenv("MCP_TLSCA") && !ca) { printf("FAILED: MCP_TLSCA unreadable\n"); return 20; }
+    if (tk < 0) { printf("FAILED: MCP_TOKENFILE unreadable or empty\n"); free(ca); return 20; }
     if (!(McpLibBase = OpenLibrary("mcp.library", 0))) { printf("no mcp.library\n"); return 20; }
     {
         struct TagItem t[] = { { MCPC_Address, ip }, { MCPC_Port, (IPTR)atoi(argv[2]) }, { MCPC_Path, (IPTR)argv[3] },
                                { MCPC_Name, (IPTR)"mcpcall" }, { MCPC_Version, (IPTR)"0.1" }, { MCPC_TimeoutMs, (IPTR)timeout },
                                { MCPC_Era, (IPTR)era_mode(getenv("MCP_ERA")) },
                                { ca ? MCPC_TlsCA : TAG_IGNORE, (IPTR)ca }, { tlsname ? MCPC_TlsName : TAG_IGNORE, (IPTR)tlsname },
+                               { tk ? MCPC_AuthToken : TAG_IGNORE, (IPTR)token },
                                { MCPC_Error, (IPTR)&err }, { TAG_DONE, 0 } };
         c = McpCallCreate(t);
     }
-    free(ca);                       /* copied into the call */
+    free(ca);                       /* copied into the call, the token too */
+    memset(token, 0, sizeof token);
     if (!c) { printf("FAILED: %s\n", err ? err : "no call"); CloseLibrary(McpLibBase); return 20; }
     rc = McpCallRun(c, argv[4], argc > 5 ? argv[5] : NULL, argc > 6 ? argv[6] : NULL);
     if (getenv("MCP_ELAPSED")) printf("ELAPSED %lu\n", (unsigned long)McpCallQuery(c, MCPQC_ELAPSED));
@@ -108,7 +131,7 @@ int main(int argc, char **argv)
     if (rc == MCPR_BADARGS) printf("bad arguments\n");
     else if (rc == MCPR_REJECTED) printf("tool definition rejected\n");
     else if (rc == MCPR_TLS) printf("FAILED: %s\n", McpCallQuery(c, MCPQC_TLS_WHY) ? (const char *)McpCallQuery(c, MCPQC_TLS_WHY) : why[rc]);
-    else if (rc != MCPR_OK) printf("FAILED: %s (HTTP %d)\n", rc >= 0 && rc <= 15 ? why[rc] : "?", (int)McpCallQuery(c, MCPQC_STATUS));
+    else if (rc != MCPR_OK) printf("FAILED: %s (HTTP %d)\n", rc >= 0 && rc <= 16 ? why[rc] : "?", (int)McpCallQuery(c, MCPQC_STATUS));
     else if (!kind || !McpCallAnswer(c, &text, &len)) printf("FAILED: invalid answer (HTTP %d)\n", (int)McpCallQuery(c, MCPQC_STATUS));
     else printf("%s: %.*s\n", kind == 1 ? "RESULT" : "ERROR", (int)len, text);
     McpCallDispose(c);
@@ -121,13 +144,16 @@ int main(int argc, char **argv)
 {
     static const char *why[] = { "ok", "cannot connect", "send failed", "timeout", "break", "connection closed",
                                  "protocol error", "answer too large", "TLS", "tool definition rejected",
-                                 "bad arguments", "stale era: run again", "the server's era not found" };
+                                 "bad arguments", "stale era: run again", "the server's era not found",
+                                 "the server refused the token" };
+    static char token[300];
+    int tk = token_file(token, sizeof token);
     static char req[8192], buf[65536], lst[65536];
     static mcp_node nodes[2048], lnodes[2048];
     static plat net;
     static mcp_era era;
     char host[64];
-    mcp_peer peer = { "mcpcall", "0.1", host, NULL, 0, NULL, NULL };
+    mcp_peer peer = { "mcpcall", "0.1", host, NULL, 0, NULL, NULL, NULL };
     mcp_run r;
     int rc;
 
@@ -136,6 +162,8 @@ int main(int argc, char **argv)
         return 20;
     }
     if (getenv("MCP_TLSCA")) { printf("FAILED: TLS only through mcp.library\n"); return 20; }
+    if (tk < 0) { printf("FAILED: MCP_TOKENFILE unreadable or empty\n"); return 20; }
+    if (tk) peer.bearer = token;
     if (!(era.mode = era_mode(getenv("MCP_ERA")) ) && getenv("MCP_ERA") && strcmp(getenv("MCP_ERA"), "auto")) {
         printf("FAILED: MCP_ERA is auto, modern or legacy\n");
         return 20;

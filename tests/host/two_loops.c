@@ -25,7 +25,7 @@ static int start(int i)
     static char *const who[2] = { "first", "second" };
     ep *e = &E[i];
     const mcp_profile *prof = i ? &mcp_profile_small : &mcp_profile_default;
-    mcp_loop_config cfg = { 0x7F000001u, (uint16_t)(18801 + i), { "/mcp", NULL, NULL, 0 }, 2000, 2000, 2000, 0, 0, NULL, 0, 0 };
+    mcp_loop_config cfg = { 0x7F000001u, (uint16_t)(18801 + i), { "/mcp", NULL, NULL, 0, NULL }, 2000, 2000, 2000, 0, 0, NULL, 0, 0, 0 };
     mcp_tool t = { who[i], NULL, "x", "{\"type\":\"object\"}", e->sn, 8, 1, 1, hello, who[i], { 0, 0, 0 }, 0 };
     const char *why;
     memset(e, 0, sizeof *e);
@@ -55,7 +55,7 @@ static int call(int i, const char *tool, int big)
     static mcp_node nodes[256];
     plat p;
     char h[32];
-    mcp_peer peer = { "t", "0", h, "/mcp" , 0, NULL, NULL };
+    mcp_peer peer = { "t", "0", h, "/mcp" , 0, NULL, NULL, NULL };
     mcp_rx rx;
     mcp_doc d;
     int node, rc;

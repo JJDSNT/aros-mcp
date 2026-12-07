@@ -93,7 +93,7 @@ static void ready2(void *v) { (void)v; second_up = 1; }
 static void second(void)
 {
     static const char *hosts[] = { "127.0.0.1:8769", 0 };
-    mcp_loop_config cfg = { 0x7F000001u, 8769, { "/mcp", 0, hosts, 0 }, 5000, 3000, 5000, 0, 0, NULL, 0, 0 };
+    mcp_loop_config cfg = { 0x7F000001u, 8769, { "/mcp", 0, hosts, 0, NULL }, 5000, 3000, 5000, 0, 0, NULL, 0, 0, 0 };
     const char *e;
     if (plat_init(&p2)) {
         e = mcp_loop_init(m2, mcp_loop_size(&mcp_profile_small), &mcp_profile_small, &cfg, &s2, &l2);
@@ -107,7 +107,7 @@ static void second(void)
 int main(void)
 {
     static const char *hosts[] = { "127.0.0.1:8768", 0 };
-    mcp_loop_config cfg = { 0x7F000001u, 8768, { "/mcp", 0, hosts, 0 }, 5000, 3000, 5000, 0, 0, NULL, 0, 0 };
+    mcp_loop_config cfg = { 0x7F000001u, 8768, { "/mcp", 0, hosts, 0, NULL }, 5000, 3000, 5000, 0, 0, NULL, 0, 0, 0 };
     struct TagItem t[] = { { NP_Entry, (IPTR)second }, { NP_Name, (IPTR)"endpoint two" }, { NP_StackSize, 32768 }, { TAG_DONE, 0 } };
     int i, rc;
     setvbuf(stdout, NULL, _IONBF, 0);

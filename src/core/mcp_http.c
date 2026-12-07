@@ -83,6 +83,39 @@ static int own_origin(mcp_span o, const char *const *hosts)
     return in_list(o, hosts);
 }
 
+int mcp_http_token_ok(const char *t)
+{
+    size_t n = 0, eqs = 0;
+    if (!t) return 0;
+    for (; t[n]; n++) {
+        unsigned char c = (unsigned char)t[n];
+        if (n >= MCP_TOKEN_MAX) return 0;
+        if (c == '=') { eqs++; continue; }
+        if (eqs) return 0;                              /* "=" only at the end */
+        if (!((c >= '0' && c <= '9') || (lower(c) >= 'a' && lower(c) <= 'z') || (c && strchr("-._~+/", c))))
+            return 0;
+    }
+    return n >= MCP_TOKEN_MIN && eqs < n;
+}
+
+int mcp_http_bearer_ok(const char *token, mcp_span auth)
+{
+    size_t n = strlen(token), i;
+    unsigned diff;
+    mcp_span scheme;
+    if (auth.n < 7) return 0;
+    scheme.p = auth.p;
+    scheme.n = 7;
+    if (!ieq(scheme, "bearer ")) return 0;
+    auth.p += 7;
+    auth.n -= 7;
+    while (auth.n && auth.p[0] == ' ') { auth.p++; auth.n--; }
+    diff = auth.n != n;
+    for (i = 0; i < n; i++)                             /* all of the token, whatever came */
+        diff |= (unsigned)(unsigned char)token[i] ^ (unsigned)(unsigned char)(i < auth.n ? auth.p[i] : 0);
+    return diff == 0;
+}
+
 int mcp_http_parse(const mcp_http_config *cfg, const char *buf, size_t head_len, mcp_http_req *q)
 {
     const char *p = buf, *e = buf + head_len - 2;       /* before the blank line */
@@ -135,6 +168,7 @@ int mcp_http_parse(const mcp_http_config *cfg, const char *buf, size_t head_len,
         else if (ieq(name, "origin")) slot = &q->origin;
         else if (ieq(name, "content-type")) slot = &q->ctype;
         else if (ieq(name, "accept")) slot = &q->accept;
+        else if (ieq(name, "authorization")) slot = &q->auth;
         else if (ieq(name, "mcp-protocol-version")) slot = &q->meta.version;
         else if (ieq(name, "mcp-method")) slot = &q->meta.method;
         else if (ieq(name, "mcp-name")) slot = &q->meta.name;
@@ -148,6 +182,7 @@ int mcp_http_parse(const mcp_http_config *cfg, const char *buf, size_t head_len,
     if (!in_list(q->host, cfg->hosts)) return 403;
     if (q->origin.p && !own_origin(q->origin, cfg->hosts) && !in_list(q->origin, cfg->origins))
         return 403;
+    if (cfg->bearer && !mcp_http_bearer_ok(cfg->bearer, q->auth)) return 401;
     {                                   /* origin-form: the path, and a query this endpoint ignores */
         mcp_span path = q->target;
         for (i = 0; i < path.n && path.p[i] != '?'; i++) ;
@@ -182,6 +217,7 @@ static const char *reason(int s)
     case 200: return "OK";
     case 202: return "Accepted";
     case 400: return "Bad Request";
+    case 401: return "Unauthorized";
     case 403: return "Forbidden";
     case 404: return "Not Found";
     case 405: return "Method Not Allowed";
@@ -220,6 +256,7 @@ size_t mcp_http_head(char buf[MCP_HTTP_HEAD_MAX], int status, size_t body_len)
     p = add(p, reason(status));
     p = add(p, "\r\nConnection: close\r\nCache-Control: no-store\r\n");
     if (status == 405) p = add(p, "Allow: POST\r\n");
+    if (status == 401) p = add(p, "WWW-Authenticate: Bearer realm=\"mcp\"\r\n");
     if (body_len) p = add(p, "Content-Type: application/json\r\n");
     p = add(p, "Content-Length: ");
     num[i] = 0;

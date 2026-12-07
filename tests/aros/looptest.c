@@ -27,7 +27,7 @@ static void ready(void *v) { (void)v; Signal(me, SIGBREAKF_CTRL_C); }
 int main(void)
 {
     static const char *hosts[] = { "127.0.0.1:8766", NULL };
-    mcp_loop_config cfg = { 0x7F000001u, 8766, { "/mcp", NULL, hosts, 0 }, 1000, 1000, 1000, 0, 0, NULL, 0, 0 };
+    mcp_loop_config cfg = { 0x7F000001u, 8766, { "/mcp", NULL, hosts, 0, NULL }, 1000, 1000, 1000, 0, 0, NULL, 0, 0, 0 };
     int round, i, bad = 0;
     me = FindTask(NULL);
     if (mcp_server_add_tool(&srv, &tool) || !plat_init(&net)) return 20;

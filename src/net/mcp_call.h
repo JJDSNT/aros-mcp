@@ -8,7 +8,7 @@
 
 enum { MCP_CALL_OK, MCP_CALL_CONNECT, MCP_CALL_SEND, MCP_CALL_TIMEOUT, MCP_CALL_BREAK,
        MCP_CALL_CLOSED, MCP_CALL_PROTOCOL, MCP_CALL_LIMIT, MCP_CALL_TLS,
-       MCP_CALL_REJECTED, MCP_CALL_BADARGS, MCP_CALL_STALE, MCP_CALL_ERA };
+       MCP_CALL_REJECTED, MCP_CALL_BADARGS, MCP_CALL_STALE, MCP_CALL_ERA, MCP_CALL_AUTH };
 
 /* Sends req, reads into rx (already initialised). Closing the socket is the
  * cancellation signal, so every early return also cancels on the server. */
@@ -87,6 +87,8 @@ typedef struct {
 } mcp_run;
 
 /* MCP_CALL_*: OK with kind and node; REJECTED (the tool's definition breaks the header rules),
- * BADARGS, STALE, ERA (the server's era could not be found or used: status says what it answered). */
+ * BADARGS, STALE, ERA (the server's era could not be found or used: status says what it answered),
+ * AUTH (ADR 015: an HTTP 401 at any step, the probe included; the era held is kept, nothing is
+ * retried, and an endpoint that answers 401 carried nothing out). */
 int mcp_run_call(mcp_run *r, const char *method, const char *tool, const char *args);
 #endif

@@ -22,6 +22,7 @@
 #include "../core/mcp_host.h"
 #include "../app/mcp_publish.h"
 #include "../tls/mcptls.h"
+#include "../core/mcp_http.h"
 #include <stddef.h>
 #include <exec/memory.h>
 #include <dos/dostags.h>
@@ -72,6 +73,8 @@ struct mcp_ep {
     const char *why;
     unsigned long counts[6];        /* of the last run */
     unsigned long eras[3];          /* modern, legacy, version refused, of the last run */
+    unsigned long auth_refused;     /* ADR 015, of the last run */
+    char token[MCP_TOKEN_MAX + 1];  /* ADR 015: "" none; wiped when freed */
     /* Provider sessions (L3); all in this block, none unless asked for. */
     int nsess, ncalls;
     size_t callbytes;
@@ -92,6 +95,12 @@ struct mcp_ep {
 };
 
 /* Text without the C library: s, then a decimal port. */
+static void wipe(char *p, size_t n)     /* ADR 015: a token does not outlive its block */
+{
+    volatile char *v = p;
+    while (n--) *v++ = 0;
+}
+
 static void hostport(char *b, size_t cap, const char *s, unsigned port)
 {
     size_t n = 0;
@@ -119,7 +128,7 @@ mcp_ep *ep_create(struct McpBase *b, struct TagItem *tags)
     int max_tools, nodes, nsess, ncalls, naccounts;
     size_t loopsize, size, sesssize, callbytes;
     char *m;
-    const char *host, *cert, *key;
+    const char *host, *cert, *key, *token;
     size_t certlen, keylen, tlssize;
     struct Library *tlsbase;
     ULONG port;
@@ -150,6 +159,15 @@ mcp_ep *ep_create(struct McpBase *b, struct TagItem *tags)
         return NULL;
     }
     if (!nsess) ncalls = naccounts = 0, callbytes = 0;
+    token = (const char *)GetTagData(MCPA_AuthToken, 0, tags);
+    if (token && !mcp_http_token_ok(token)) {
+        if (why) *why = "invalid token: 16 to 256 characters of letters, digits, -._~+/ (and = at the end)";
+        return NULL;
+    }
+    if (token && !GetTagData(MCPA_TlsCert, 0, tags) && !GetTagData(MCPA_AuthPlain, FALSE, tags)) {
+        if (why) *why = "a token is refused over plaintext: give the endpoint TLS (MCPA_TlsCert)";
+        return NULL;
+    }
     cert = (const char *)GetTagData(MCPA_TlsCert, 0, tags);
     key = (const char *)GetTagData(MCPA_TlsKey, 0, tags);
     certlen = keylen = tlssize = 0;
@@ -247,6 +265,13 @@ mcp_ep *ep_create(struct McpBase *b, struct TagItem *tags)
     e->server.tools = e->table;
     e->server.tool_cap = max_tools;
 
+    if (token) {
+        size_t n = 0;
+        while (token[n]) { e->token[n] = token[n]; n++; }
+        e->token[n] = 0;
+        e->cfg.http.bearer = e->token;
+        e->cfg.auth_plain = GetTagData(MCPA_AuthPlain, FALSE, tags) != 0;
+    }
     e->cfg.ip = GetTagData(MCPA_Address, 0x7F000001, tags);
     e->cfg.port = (uint16_t)port;
     e->cfg.http.path = "/mcp";
@@ -402,6 +427,7 @@ static void ep_entry(void)
     e->eras[0] = e->loop->n_modern;
     e->eras[1] = e->loop->n_legacy;
     e->eras[2] = e->loop->n_version;
+    e->auth_refused = e->loop->n_auth_refused;
     Forbid();                       /* until the process is gone: then nobody is in this code */
     e->result = rc;
     e->state = MCPS_STOPPED;
@@ -502,6 +528,7 @@ LONG ep_dispose(mcp_ep *e)
     b->b_holds--;
     Permit();
     if (e->tlsbase) CloseLibrary(e->tlsbase);
+    wipe(e->token, sizeof e->token);
     FreeVec(e);
     return 1;
 }
@@ -524,6 +551,8 @@ IPTR ep_query(mcp_ep *e, ULONG what)
             return c[what - MCPE_MODERN];
         }
         return e->eras[what - MCPE_MODERN];
+    case MCPE_AUTH_REFUSED:
+        return e->state == MCPS_RUNNING ? (IPTR)((mcp_loop *)e->loop)->n_auth_refused : (IPTR)e->auth_refused;
     case MCPE_BLOCK: return e->blocksize;
     case MCPE_RESULT: return (IPTR)(LONG)e->result;
     case MCPE_SESSIONS: return (IPTR)e->nsess;
@@ -760,5 +789,6 @@ int ep_reclaimable(mcp_ep *e)
 void ep_free(mcp_ep *e)
 {
     if (e->tlsbase) CloseLibrary(e->tlsbase);
+    wipe(e->token, sizeof e->token);
     FreeVec(e);
 }
