@@ -1,4 +1,7 @@
 /* mcp_watch - see mcp_watch.h. */
+#ifndef MCP_VIA_LIB
+#define MCP_VIA_LIB                 /* McpFind* through mcp.library's vectors, whoever builds this */
+#endif
 #include "mcp_watch.h"
 #include "../lib/mcplib_priv.h"
 #include <dos/dostags.h>
