@@ -26,12 +26,7 @@ The remaining backlog. These issues stay open with their limitations; none is in
   - [ISSUE-0008](issues/ISSUE-0008.md): m68k run-time cost;
   - [ISSUE-0007](issues/ISSUE-0007.md): comparison with cMCP;
   - [ISSUE-0016](issues/ISSUE-0016.md): application.library;
-  - [ISSUE-0004](issues/ISSUE-0004.md): the official conformance tool. **In review 2026-12-07**
-    ([note](research/2026-12-07-i0004-conformance.md)):
-    - both revisions' requirement sets were run, and every failure classed;
-    - one client defect fixed (the era probe);
-    - the Inspector 2.18.0 was run;
-    - no conformance is claimed;
+  - [ISSUE-0031](issues/ISSUE-0031.md): OAuth, an evaluation only, with no commitment;
   - [ISSUE-0020](issues/ISSUE-0020.md) also holds, since ISSUE-0027, `ardamcp` on m68k and
     certificate provisioning;
   - [ISSUE-0030](issues/ISSUE-0030.md) also holds, since ISSUE-0010, whether the library should
@@ -43,6 +38,13 @@ The remaining backlog. These issues stay open with their limitations; none is in
   (plaintext off loopback needs TLS or `LABPLAIN`) and ISSUE-0027 (`ardamcp` with TLS, Bearer and
   https publication, through `src/app/mcp_secopt` shared with `mcpserver`). Hosted 16 passed, 1
   failed: the checker's pattern, not the product ([note](research/2026-12-07-i0010-i0027.md)).
+  Then ISSUE-0004, the official conformance tool. **No full conformance is claimed**
+  ([note](research/2026-12-07-i0004-conformance.md), raw results archived):
+  - both revisions' requirement sets were run, the server and the client, and every failure
+    classed and linked to its front (0005, 0011, 0022, 0031);
+  - the Inspector 2.18.0 was run;
+  - one client defect was fixed, the era probe: run on the host, built for AROS, not yet run on
+    AROS.
 
 ## Before (2026-12-06)
 
@@ -227,9 +229,9 @@ provider in another process.
 
 | Gate | Working | Still open |
 |---|---|---|
-| M0 | core, ownership, host tests | cMCP comparison (0007), expunge (0012) |
-| M1 | hosted server, 37 wire checks | Inspector (0004), ADR 004 ruling (0005) |
-| M2 | native client, 50 official client checks | MRTR (0011), library and expunge (0012) |
+| M0 | core, ownership, host tests; expunge (0012, done) | cMCP comparison (0007) |
+| M1 | hosted server, 37 wire checks; official tool both revisions and Inspector (0004, done; no full conformance) | ADR 004 ruling (0005) |
+| M2 | native client, official client checks both revisions (0004); library and expunge (0012, done) | MRTR (0011) |
 | M3 | publish, browse, change, remove, conflict, restart | https (0013), reconfiguration, IPv6, expiry (0014) |
 
 ## Architecture
@@ -246,7 +248,7 @@ what was learned, apart from MCP: [principles](../docs/operation-lifecycle.md).
 | [0001](issues/ISSUE-0001.md) | Portable protocol core | M0a | done (2026-12-07) | critical |
 | [0002](issues/ISSUE-0002.md) | Request ownership state machine | M0b | done (2026-12-07) | critical |
 | [0003](issues/ISSUE-0003.md) | Read-only server on hosted AROS | M1 | done (2026-12-07) | critical |
-| [0004](issues/ISSUE-0004.md) | Official conformance tool and Inspector | M0a | review (2026-12-07) | high |
+| [0004](issues/ISSUE-0004.md) | Official conformance tool and Inspector | M0a | done (2026-12-07; no full conformance claimed) | high |
 | [0005](issues/ISSUE-0005.md) | subscriptions/listen versus ADR 004 | M1 | ready | high |
 | [0006](issues/ISSUE-0006.md) | Choose a project license | none | done | high |
 | [0007](issues/ISSUE-0007.md) | Compare with cMCP modules | M0 | backlog | medium |
@@ -273,6 +275,7 @@ what was learned, apart from MCP: [principles](../docs/operation-lifecycle.md).
 | [0028](issues/ISSUE-0028.md) | Hosted AROS: "Insufficient randomness" once on a WebSocket mask | none | open (observation) | low |
 | [0029](issues/ISSUE-0029.md) | Corrective step on Ash's validation of 410340a | none | done | high |
 | [0030](issues/ISSUE-0030.md) | mcp.library: evolution and stabilization of the public ABI | none | backlog | medium |
+| [0031](issues/ISSUE-0031.md) | Evaluate OAuth authorization support (no commitment) | none | backlog | low |
 
 ## Pinned revisions
 

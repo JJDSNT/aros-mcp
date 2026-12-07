@@ -12,8 +12,9 @@ The first goal is a small native, testable protocol implementation, not a comple
 | M5 | System MCP and application SDK; capability providers outside the library, in the form ADR 011 settles; see ADR 010 | Scoped OS tools, authorization; for providers, native CAMD ownership, real-time separation and tests with each side absent |
 
 Status (2026-12-07): the gates' internal work is closed in ISSUE-0001 (core), 0002 (ownership),
-0003 (hosted server) and 0012 (the internal mcp.library, L1 to L6). M3's DNS-SD is in ISSUE-0014, done. No conformance is claimed
-(ISSUE-0004, open). The public ABI is not stable ([ISSUE-0030](../AI_context/issues/ISSUE-0030.md),
+0003 (hosted server) and 0012 (the internal mcp.library, L1 to L6). M3's DNS-SD is in ISSUE-0014, done. ISSUE-0004 ran the official conformance
+tool for both revisions and the Inspector (done 2026-12-07); no full conformance is claimed. OAuth is
+an evaluation in the backlog ([ISSUE-0031](../AI_context/issues/ISSUE-0031.md)). The public ABI is not stable ([ISSUE-0030](../AI_context/issues/ISSUE-0030.md),
 backlog). Plaintext off loopback needs TLS or the lab's `LABPLAIN`
 ([ISSUE-0010](../AI_context/issues/ISSUE-0010.md), done 2026-12-07). `ardamcp` has TLS, Bearer and
 https publication ([ISSUE-0027](../AI_context/issues/ISSUE-0027.md), done).

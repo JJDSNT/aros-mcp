@@ -1,7 +1,7 @@
 ---
 id: ISSUE-0004
 title: "Official conformance tool and Inspector"
-status: review
+status: done
 priority: high
 type: test
 owner: jaime
@@ -51,3 +51,11 @@ Run the official conformance tool and a pinned Inspector against `build/posix_se
   - **The Inspector** 2.18.0 (CLI): legacy only, correct against the dual-era server; refused
     cleanly by a modern-only one.
   - **No conformance claim:** many primitives are not offered, OAuth among them (ADR 015).
+- 2026-12-07: **closed with the maintainer's approval. No full conformance is claimed.**
+  - **The raw results and the classification are kept:**
+    [evidence archive](../research/evidence/2026-12-07-conformance-raw.tar.xz) and
+    [note](../research/2026-12-07-i0004-conformance.md). The note's table links every scored
+    scenario not passed, stateless and caching included, to its class and front.
+  - **The fronts:** ISSUE-0005, 0011, 0022 and the new 0031 (OAuth, evaluation only).
+  - **The era-probe fix:** validated by running it on the host, built for AROS x86_64 and m68k;
+    not yet run on AROS.
