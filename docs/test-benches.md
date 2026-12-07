@@ -431,3 +431,19 @@ with `-j1`.
   that the app ended by itself, not for rc 0.
 - Results: [the O7 note](../AI_context/research/2026-12-07-opencode-o7.md).
 
+### O8(a): servers managed on the engine (direct)
+
+- **Host:** `make test` runs `build/test_srvcfg` (`mcp_srvcfg`, 36 checks).
+- **Hosted AROS:** `tests/aros/ocapp8.script` with `CHECK=app_manage_check.py`, `CERTS` and
+  `NODE_EXTRA_CA_CERTS=$CERTS/authn.crt`.
+  - The bench directory holds `mcp.library`, `mcpserver`, `OpenCode`, `mcptls.bin`, `authn.crt`,
+    `authn.key`, `ntoken` and `nwrong` (from `aros51_certs.py`), and
+    `tests/aros/o8-mcp-servers.cfg` copied as `mcp-servers.cfg`.
+  - The checker restarts the engine by creating `AROS_OUT/engine-restart`; `run_aros_host.sh`
+    restarts it and creates `engine-restarted`.
+- **Watching a run:** follow the stage files and the checker's lines, and grep `serial.log` for
+  `Program failed`, `Trap signal` and `BAD handler`. Stop the runner by PID on the first one,
+  instead of waiting for `--timeout`. Set `--timeout` near the expected duration (about 330 s
+  here, for a run of 183 s).
+- Results: [the O8(a) note](../AI_context/research/2026-12-07-opencode-o8a.md).
+

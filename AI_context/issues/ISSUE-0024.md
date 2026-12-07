@@ -298,4 +298,10 @@ None of these blocks the hosted work.
   is not listed: it is plaintext only, unannounced without `PLAIN`, and was not run in the
   benches; it belongs in O8(a) as a manual `http://` lab server (see the O7 note). O8(a)
   started.
+- 2026-12-07: **O8(a) done**, awaiting review ([note](../research/2026-12-07-opencode-o8a.md)):
+  - `mcp_srvcfg`, generic: the managed servers persisted without secrets (host, 36 checks);
+  - patch 0003: add and remove on the engine (direct), re-applied once per connection after
+    a restart, a server in error not retried; managed engine rows merge with their DNS-SD
+    announcement by URL;
+  - hosted 14/0 with an engine restart.
 
