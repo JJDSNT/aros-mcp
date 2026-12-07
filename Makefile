@@ -114,6 +114,9 @@ test-auth-opencode: $(OCPY) $(B)/posix_server_tls
 $(B)/posix_server_tsan: tests/host/posix_server.c $(DEPS) $(NET) $(wildcard src/net/*.h)
 	$(CC) $(WARN) -g -O1 -fsanitize=thread -o $@ $< $(CORE) $(NET) -lpthread
 
+$(B)/test_disc: tests/host/test_disc.c src/core/mcp_disc.c src/core/mcp_disc.h
+	$(CC) $(WARN) $(SAN) -o $@ tests/host/test_disc.c src/core/mcp_disc.c
+
 $(B)/test_arena: tests/host/test_arena.c src/net/mcp_arena.c src/net/mcp_arena.h
 	$(CC) -std=c99 -Wall -Wextra -Wpedantic -Wconversion -Wshadow -Werror -g -O1 -fsanitize=address,undefined -fno-sanitize-recover=all -o $@ tests/host/test_arena.c src/net/mcp_arena.c
 $(B)/two_loops: tests/host/two_loops.c $(DEPS) $(NET) src/net/mcp_call.c $(wildcard src/net/*.h)
@@ -131,7 +134,8 @@ $(B)/%: tests/host/%.c $(DEPS)
 	@mkdir -p $(B)
 	$(CC) $(WARN) $(SAN) -o $@ $< $(CORE) -lpthread
 
-test: $(B)/test_oca $(B)/test_arena $(B)/test_arda $(B)/test_core $(B)/test_client $(B)/test_pool $(B)/test_prov $(B)/test_ledger $(B)/test_park $(B)/test_parity $(B)/test_start $(B)/test_clock $(B)/two_loops
+test: $(B)/test_disc $(B)/test_oca $(B)/test_arena $(B)/test_arda $(B)/test_core $(B)/test_client $(B)/test_pool $(B)/test_prov $(B)/test_ledger $(B)/test_park $(B)/test_parity $(B)/test_start $(B)/test_clock $(B)/two_loops
+	$(B)/test_disc
 	$(B)/test_oca
 	$(B)/test_arda
 	$(B)/test_client
