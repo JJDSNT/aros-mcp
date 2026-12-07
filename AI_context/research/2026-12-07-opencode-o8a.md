@@ -133,5 +133,41 @@ $CPID` failed because the checker had already ended, and that turned the shell's
 - **The request body holds the token** while the request is pending, in the port's network layer.
   It is not written anywhere.
 - **One app launch per boot** in benches (ISSUE-0026).
-- **ARDA** can now be added by hand as an `http://` lab entry (the O7 note explains why it is not
-  discovered). That was not run here: the plaintext path is covered by `lab`.
+- **ARDA** is added by hand as an `http://` lab entry (the O7 note explains why it is not
+  discovered). See the demonstration below. Its TLS, authentication and publication are
+  [ISSUE-0027](../issues/ISSUE-0027.md).
+
+## Demonstration: ARDA through OpenCode (2026-12-07, after review)
+
+The maintainer asked for a short demonstration only: ARDA in the list and one real call to a
+read-only diagnostic tool. The 14 checks above were not repeated.
+
+- **Script:** `tests/aros/ocarda.script` with `tests/opencode/app_arda_demo.py`.
+- **On AROS:**
+  - the ARDA agent on loopback;
+  - `ardamcp` exposing only `arda_version`, `arda_sysinfo`, `arda_memory` and `arda_tasks`, on
+    8780, plaintext, without authentication and not published;
+  - the managed file (`tests/aros/arda-servers.cfg`) holds one manual lab entry,
+    `arda  http://192.168.166.2:8780/mcp`.
+- **The call:** the app's `PROMPT` asks for the system's information. The host's fake model calls
+  `tools.arda.arda_sysinfo({})` through the engine's code mode.
+- **Result: 3 passed, 0 failed.** The run took 153 s, was watched by stage and serial log, and had
+  no crash or hang.
+  - The engine shows `arda` connected.
+  - The call completed with ARDA's real answer: AROS 41 / 1.12, linux-x86_64, exec 51.19, the
+    CPU, the DOS time.
+  - The row: `Engine | Direct | Connected | arda | http://192.168.166.2:8780/mcp`.
+- **Screenshots:**
+  - [the list](../../examples/opencode4aros/img/o8a-arda-servers.png), the Status window opened by
+    a click on the bench's display;
+  - [the call](../../examples/opencode4aros/img/o8a-arda-call.png), the transcript.
+
+Two changes came out of it.
+
+1. **`ardamcp` gains `HOST name`**, as in `mcpserver`. The first run's engine got 403: when
+   `ardamcp` is not published, mcp.library's Host check knew only loopback names. `HOST` adds the
+   name or address clients use. The first run's other checks were consequences of that 403, so
+   the run was repeated once.
+2. **An unattended `PROMPT` now waits until every managed server is settled** on the engine (not
+   pending, not missing), as it waits for `AROSTOOLS`. Without that, the model's first turn could
+   come before the server was there. This is in patch 0003.

@@ -76,7 +76,10 @@ superseded in part):
   second app launch in one boot is unreliable, already without O7 ([ISSUE-0026](issues/ISSUE-0026.md),
   to be evaluated before phase 2 ends). **O8(a) done 2026-12-07, awaiting review**
   ([note](research/2026-12-07-opencode-o8a.md)): generic `mcp_srvcfg` (host 36 checks), patch 0003
-  (add/remove on the engine, re-applied after an engine restart, no secret persisted; hosted 14/0). O5.1's
+  (add/remove on the engine, re-applied after an engine restart, no secret persisted; hosted 14/0).
+  Approved and published. ARDA demonstration: `arda_sysinfo` called by the engine through a
+  manual `http://` lab entry (3/0). `ardamcp`'s TLS, authentication and DNS-SD publication:
+  [ISSUE-0027](issues/ISSUE-0027.md), open. **Next: O8(b) with O9.** O5.1's
   results:
   - the patched app unattended (`SECS`, `PROMPT`, `AROSTOOLS`): 7 checks;
   - the native era independent of the engine's, read from endpoint counters; two clients in one

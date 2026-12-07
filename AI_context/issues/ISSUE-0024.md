@@ -304,4 +304,8 @@ None of these blocks the hosted work.
     a restart, a server in error not retried; managed engine rows merge with their DNS-SD
     announcement by URL;
   - hosted 14/0 with an engine restart.
+- 2026-12-07: O8(a) approved, published. ARDA demonstration (3/0): `arda` as a manual `http://`
+  lab entry, connected; `arda_sysinfo` called by the engine with ARDA's answer. `ardamcp` gained
+  `HOST`; an unattended `PROMPT` waits for the managed servers (patch 0003). ardamcp's TLS,
+  authentication and publication: [ISSUE-0027](ISSUE-0027.md). Next: O8(b) with O9.
 

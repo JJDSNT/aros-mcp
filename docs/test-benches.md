@@ -445,5 +445,9 @@ with `-j1`.
   `Program failed`, `Trap signal` and `BAD handler`. Stop the runner by PID on the first one,
   instead of waiting for `--timeout`. Set `--timeout` near the expected duration (about 330 s
   here, for a run of 183 s).
+- **The ARDA demonstration:** `tests/aros/ocarda.script` with `CHECK=app_arda_demo.py`. The bench
+  directory holds `mcp.library`, `ardamcp`, `OpenCode`, and `tests/aros/arda-servers.cfg`; no
+  certificates. Its screenshots are taken in the bench's directory, and the Status window is
+  opened by `xdotool` on the bench's display.
 - Results: [the O8(a) note](../AI_context/research/2026-12-07-opencode-o8a.md).
 
