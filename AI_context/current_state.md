@@ -85,7 +85,7 @@ superseded in part):
   `oca_multi` (host 24/24 under ASan and TSAN), patch 0004 (bridged servers, Access, the Token
   file's ASL button; hosted 18/0). `mcp_srvlist` no longer hides one origin's second name for one
   URL. One "Insufficient randomness" on an engine link, recovered:
-  [ISSUE-0028](issues/ISSUE-0028.md). **Next: O10.** O5.1's
+  [ISSUE-0028](issues/ISSUE-0028.md). **Next: O10, planned and awaiting the maintainer's authorization** ([plan](research/2026-12-07-o10-plan.md)). O5.1's
   results:
   - the patched app unattended (`SECS`, `PROMPT`, `AROSTOOLS`): 7 checks;
   - the native era independent of the engine's, read from endpoint counters; two clients in one
