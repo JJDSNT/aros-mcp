@@ -1,0 +1,14 @@
+; ocapp8b.script's late server: started only once the host asks (SYS:out/start-late)
+Lab wait
+If EXISTS SYS:out/start-late
+  Skip go
+EndIf
+If EXISTS SYS:out/app-exit.txt
+  Skip end
+EndIf
+Wait 1
+Skip wait BACK
+Lab go
+Echo >SYS:out/stage.late x
+RAM:ms8792 >SYS:out/n8792.log EXPOSE list_volumes LISTEN 127.0.0.1 PORT 8792 RUNMS 900000
+Lab end

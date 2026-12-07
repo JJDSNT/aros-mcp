@@ -1,0 +1,495 @@
+OpenCode4Aros v0.8.2: bridged MCP servers and the token file's requester (aros-mcp examples/opencode4aros, ISSUE-0024 O8(b) with O9)
+
+On top of 0001 to 0003. A managed server now says how it is reached: Direct (the engine dials it,
+as in 0003) or Bridge. A bridged server is not given to the engine: the app's remote bridge
+(aros-mcp examples/opencode4aros/server/oca_mfront.c, a process of its own running oca_multi over
+the generic src/net/mcp_hub.c, through mcp.library) reaches it and offers its tools to the engine as
+a client-MCP attachment under its name. That is the path for what only AROS reaches (AROS's own
+loopback, an address on its side) or a TLS server verified with a CA this side holds (BRIDGECA/K, a
+PEM file; default ENV:OpenCode4Aros/mcp-ca.pem). Every bridged server is independent: its own token
+(read from its file only to hand it to the bridge, then cleared), its own state; a refused token or
+an unreachable server affects it alone; the attachments reconnect by themselves when the engine
+comes back. The URL must hold an IPv4 address. Plaintext only for an entry typed by hand (a lab).
+The managed file is written as "mcp-servers 2" (a fifth field, direct or bridge) only when some
+entry is bridged; version 1 is still read.
+
+The Status window: an Access cycle (Direct, Bridge) beside Add; the Token file field gets the
+standard MUII_PopFile button opening the native ASL file requester (as Bluetooth Preferences does):
+the full path picked fills the field, which stays editable; the file's content is never shown or
+logged. Name and URL on one line, Token file, Access, Add and Remove on the next. Bridged rows show
+Source Bridge, Access Bridge and their state (Connected, Disconnected while waiting, Error when
+refused); Remove takes them. An unattended PROMPT waits until every bridged server is attached or
+refused. SERVERSLOG gains BRIDGE, BRIDGESERVER, BRIDGECALL, BRIDGEREMOVED, BRIDGEEND and MEM lines
+(AvailMem before the bridge and at each first attachment); MCPREMOVE removes a bridged server once a
+call through it was answered (bench step). The new strings are English only.
+
+--- a/app/aros/opencode.c	2026-12-07 05:44:00.186140929 -0300
++++ b/app/aros/opencode.c	2026-12-07 05:56:38.205489521 -0300
+@@ -46,6 +46,8 @@
+ #include "oc_rexx.h"
+ #include "strings.h"
+ #include "oca_front.h"      /* aros-mcp: AROS tools for the engine (examples/opencode4aros) */
++#include "oca_mfront.h"     /* aros-mcp O8(b): remote servers bridged for the engine (mcp_hub) */
++#include <libraries/asl.h>  /* aros-mcp O8(b): the token file's requester */
+ #include "mcp_watch.h"      /* aros-mcp O7: MCP servers discovered by DNS-SD (src/app/mcp_watch.c) */
+ #include "mcp_srvlist.h"
+ #include "mcp_srvcfg.h"    /* aros-mcp O7: one list from the engine, discovery and the bridge */
+@@ -1178,6 +1180,15 @@
+     char addfound[64], addtoken[128], remove[32];   /* bench options, done once */
+     Object *ename, *eurl, *etoken;
+     char row_found[64][64], row_url[64][MCP_SL_URL];  /* per shown row: a discovered name, its URL */
++    /* O8(b): servers bridged for the engine: attachments of this app's remote bridge (oca_mfront,
++     * oca_multi over the generic mcp_hub), each reached by AROS and offered to the engine under its name */
++    oca_mfront *mf;
++    Object *eaccess;
++    struct { char name[MCP_SC_NAME]; int added, refused, state, sstate, attached_once, answered; char why[OCA_MFRONT_LINE]; } batt[16];
++    ULONG bridge_retry;                 /* when the bridge may be started again after a failure */
++    char bridgeca[256], row_bridged[64][MCP_SC_NAME];
++    ULONG mem_before;
++    int bridge_answered;
+ } S;
+ 
+ static void servers_log(const char *text)
+@@ -1229,7 +1240,10 @@
+         if (!strcmp(s, "failed") || !strcmp(s, "needs sign-in")) return "Error";
+         return "Disconnected";
+     }
+-    if (r->origins & 1u << SL_ATTACHED) return !strcmp(r->status[SL_ATTACHED], "attached") ? "Connected" : "Disconnected";
++    if (r->origins & 1u << SL_ATTACHED) {
++        const char *s = r->status[SL_ATTACHED];
++        return !strcmp(s, "attached") ? "Connected" : !strcmp(s, "error") ? "Error" : "Disconnected";
++    }
+     return "Available";
+ }
+ 
+@@ -1297,6 +1311,7 @@
+     AROS_USERFUNC_EXIT
+ }
+ static struct Hook servers_display_hook;
++static const char *bridge_word(const char *name);
+ 
+ static Object *servers_list(void)
+ {
+@@ -1328,6 +1343,8 @@
+     n = S.w ? mcp_watch_snapshot(S.w, S.found, (int)(sizeof S.found / sizeof S.found[0])) : 0;
+     for (k = 0; k < n; k++) mcp_srvlist_add_found(&S.l, SL_FOUND, &S.found[k], "");
+     if (X.f) mcp_srvlist_add(&S.l, SL_ATTACHED, "aros", "http://127.0.0.1:8765/mcp", X.attached ? "attached" : "starting");
++    for (k = 0; k < S.cfg.count; k++)                   /* O8(b): the bridged ones, with their state */
++        if (S.cfg.e[k].access == MCP_SC_BRIDGE) mcp_srvlist_add(&S.l, SL_ATTACHED, S.cfg.e[k].name, S.cfg.e[k].url, bridge_word(S.cfg.e[k].name));
+     mcp_srvlist_finish(&S.l);
+     /* the rows as text first (the log's form); the list is touched only when that changed, and
+      * then quietly (one redraw, not one per row): the app's task stays free */
+@@ -1356,6 +1373,10 @@
+             if (G.nsmcp < 64) {         /* O8: what Add takes from a discovered row */
+                 snprintf(S.row_found[G.nsmcp], sizeof S.row_found[0], "%s", (r->origins & 1u << SL_FOUND) ? r->name[SL_FOUND] : "");
+                 snprintf(S.row_url[G.nsmcp], sizeof S.row_url[0], "%s", r->url ? r->key : "");
++                {                       /* O8(b): Remove takes a bridged server of this app by its name */
++                    const mcp_sc_entry *be = (r->origins & 1u << SL_ATTACHED) ? mcp_srvcfg_find(&S.cfg, r->name[SL_ATTACHED]) : NULL;
++                    snprintf(S.row_bridged[G.nsmcp], sizeof S.row_bridged[0], "%s", be && be->access == MCP_SC_BRIDGE ? be->name : "");
++                }
+             }
+             G.nsmcp++;
+         }
+@@ -1436,9 +1457,11 @@
+     servers_note(cfg_write(S.cfgpath) ? "SAVEFAILED" : "SAVED", S.cfgpath, NULL);
+ }
+ 
++static void bridge_put(const mcp_sc_entry *e);
+ static void servers_put(const mcp_sc_entry *e)
+ {
+     char tok[MCP_SC_TOKEN];
++    if (e->access == MCP_SC_BRIDGE) { bridge_put(e); return; }
+     if (*e->tokenfile && mcp_srvcfg_token(e->tokenfile, tok, sizeof tok)) {
+         servers_note("APPLYREFUSED", e->name, "(token file unreadable)");
+         return;
+@@ -1471,9 +1494,19 @@
+ }
+ 
+ /* Adds (or replaces) an entry, saves, and adds it to the engine. */
+-static int servers_add(const char *name, const char *url, const char *tokenfile, int origin)
++static int servers_remove(const char *name);
++static int servers_add(const char *name, const char *url, const char *tokenfile, int origin, int access)
+ {
+-    int rc = mcp_srvcfg_set(&S.cfg, name, url, tokenfile, origin);
++    const mcp_sc_entry *old = name ? mcp_srvcfg_find(&S.cfg, name) : NULL;
++    int rc;
++    if (old && (old->access != access || strcmp(old->url, url ? url : "") || strcmp(old->tokenfile, tokenfile ? tokenfile : ""))) {
++        if (old->access == MCP_SC_BRIDGE) {             /* O8(b): a bridged one is removed before it changes */
++            servers_note("ADDREFUSED", name, "(bridged under that name: Remove it first)");
++            return -2;
++        }
++        if (access == MCP_SC_BRIDGE) oc_app_mcp_remove(G.oc, name);   /* was direct: the engine forgets it */
++    }
++    rc = mcp_srvcfg_set_access(&S.cfg, name, url, tokenfile, origin, access);
+     if (rc) { servers_note(rc < 0 ? "ADDREFUSED" : "ADDFULL", name ? name : "", url); return -1; }
+     cfg_save();
+     servers_note("ADD", name, url);
+@@ -1481,10 +1514,16 @@
+     return 0;
+ }
+ 
++static void bridge_forget(const char *name);
+ static int servers_remove(const char *name)
+ {
+-    if (!mcp_srvcfg_find(&S.cfg, name)) return -1;
+-    oc_app_mcp_remove(G.oc, name);
++    const mcp_sc_entry *e = mcp_srvcfg_find(&S.cfg, name);
++    if (!e) return -1;
++    if (e->access == MCP_SC_BRIDGE) {
++        if (S.mf) oca_mfront_remove(S.mf, name);
++        bridge_forget(name);
++    } else
++        oc_app_mcp_remove(G.oc, name);
+     mcp_srvcfg_remove(&S.cfg, name);
+     cfg_save();
+     servers_note("REMOVE", name, NULL);
+@@ -1493,6 +1532,190 @@
+ 
+ static ULONG now_s(void);
+ 
++/* ---------------------------------------------------------------- bridged servers (aros-mcp O8(b), O9)
++ * A managed server whose access is Bridge is not given to the engine to dial: this app's remote bridge
++ * (oca_mfront: a process of its own running oca_multi over the generic mcp_hub) reaches it through
++ * mcp.library and offers its tools to the engine as an attachment under its name. That is the path
++ * for what only AROS reaches (an address on AROS's side, its own loopback, an mDNS name only AROS
++ * resolves) or a TLS server verified with a CA this side holds (BRIDGECA/K, a PEM file). Each server
++ * is independent: its own token, its own state; a refused token or an unreachable server affects it
++ * alone. The URL must hold an IPv4 address. The token is read from its file only to hand it to the
++ * bridge, and cleared after; the bridge wipes its copies. */
++static int batt_of(const char *name, int make)
++{
++    int i, free_i = -1;
++    for (i = 0; i < 16; i++) {
++        if (S.batt[i].name[0] && !strcmp(S.batt[i].name, name)) return i;
++        if (!S.batt[i].name[0] && free_i < 0) free_i = i;
++    }
++    if (!make || free_i < 0) return -1;
++    memset(&S.batt[free_i], 0, sizeof S.batt[0]);
++    snprintf(S.batt[free_i].name, sizeof S.batt[0].name, "%s", name);
++    return free_i;
++}
++
++static int bridge_added(const char *name) { int i = batt_of(name, 0); return i >= 0 && S.batt[i].added; }
++
++static void bridge_forget(const char *name)
++{
++    int i = batt_of(name, 0);
++    if (i >= 0) memset(&S.batt[i], 0, sizeof S.batt[0]);
++}
++
++/* A bridged server's state for the list: attached, error (refused, stopped) or waiting */
++static const char *bridge_word(const char *name)
++{
++    int i = batt_of(name, 0);
++    if (i >= 0 && S.batt[i].refused) return "error";
++    if (i < 0 || !S.batt[i].added) return "waiting";
++    if (S.batt[i].state == OCA_A_ATTACHED) return "attached";
++    if (S.batt[i].state == OCA_A_STOPPED || S.batt[i].sstate == MCP_HUB_S_STOPPED) return "error";
++    return "waiting";
++}
++
++static void bridge_start(void)
++{
++    oca_multi_cfg c;
++    const char *why = NULL;
++    if (S.mf || !G.oc || !*G.base || !oc_app_work_directory(G.oc) || now_s() < S.bridge_retry) return;
++    S.bridge_retry = now_s() + 10;      /* a failure is tried again in 10 s, not on every turn */
++    if (!McpLibBase && !(McpLibBase = OpenLibrary((CONST_STRPTR)"mcp.library", 0))) { servers_note("BRIDGEFAILED", "-", "(no mcp.library)"); return; }
++    memset(&c, 0, sizeof c);
++    c.engine = G.base;
++    c.password = *X.pw ? X.pw : NULL;
++    c.dir = oc_app_work_directory(G.oc);
++    c.max_servers = MCP_HUB_DEFAULT;    /* the maintainer's default: 4 (up to 8) */
++    c.workers = 2;
++    S.mem_before = AvailMem(MEMF_ANY);
++    S.mf = oca_mfront_start(&c, NULL, &why);
++    if (!S.mf) { servers_note("BRIDGEFAILED", "-", why); return; }
++    {
++        char t[96];
++        snprintf(t, sizeof t, "avail %lu attachment %lu hub %lu", (unsigned long)S.mem_before, (unsigned long)oca_att_size(),
++                 (unsigned long)mcp_hub_size());
++        servers_note("MEM", "start", t);
++    }
++}
++
++/* scheme://a.b.c.d:port/path into the hub's terms; 0, or -1 (not an IPv4 address, no port) */
++static int bridge_url(const char *url, mcp_hub_server *s, char *path, size_t np, int *tls)
++{
++    unsigned a, b, c, d, port = 0;
++    int n = 0;
++    const char *p;
++    *tls = !strncmp(url, "https://", 8);
++    if (!*tls && strncmp(url, "http://", 7)) return -1;
++    p = url + (*tls ? 8 : 7);
++    if (sscanf(p, "%u.%u.%u.%u%n", &a, &b, &c, &d, &n) != 4 || a > 255 || b > 255 || c > 255 || d > 255) return -1;
++    p += n;
++    if (*p == ':') { port = (unsigned)strtoul(p + 1, (char **)&p, 10); }
++    else port = *tls ? 443 : 80;
++    if (!port || port > 65535) return -1;
++    snprintf(path, np, "%s", *p == '/' ? p : "/mcp");
++    s->ip = (uint32_t)(a << 24 | b << 16 | c << 8 | d);
++    s->port = (uint16_t)port;
++    s->path = path;
++    return 0;
++}
++
++static char *read_file(const char *path, size_t max)
++{
++    BPTR fh = Open((CONST_STRPTR)path, MODE_OLDFILE);
++    char *b;
++    LONG n;
++    if (!fh) return NULL;
++    if (!(b = AllocVec(max + 1, MEMF_ANY | MEMF_CLEAR))) { Close(fh); return NULL; }
++    n = Read(fh, b, (LONG)max);
++    Close(fh);
++    if (n <= 0 || n >= (LONG)max) { FreeVec(b); return NULL; }
++    b[n] = 0;
++    return b;
++}
++
++/* Hands an entry to the bridge once the engine's directory is known (servers_tick calls it until
++ * then); a refusal (URL, CA, token file) is noted once and shown as Error until the entry changes. */
++static void bridge_put(const mcp_sc_entry *e)
++{
++    oca_att_cfg a;
++    char tok[MCP_SC_TOKEN], path[MCP_HUB_PATH], *ca = NULL;
++    int tls, rc, i = batt_of(e->name, 0);
++    if (i >= 0 && (S.batt[i].added || S.batt[i].refused)) return;
++    if (!S.mf) bridge_start();
++    if (!S.mf || !oca_mfront_up(S.mf)) return;     /* not up yet: servers_tick tries again */
++    if ((i = batt_of(e->name, 1)) < 0) return;
++    memset(&a, 0, sizeof a);
++    if (bridge_url(e->url, &a.server, path, sizeof path, &tls)) {
++        S.batt[i].refused = 1;
++        servers_note("APPLYREFUSED", e->name, "(bridge: the URL needs an IPv4 address)");
++        return;
++    }
++    if (tls && (!*S.bridgeca || !(ca = read_file(S.bridgeca, MCP_HUB_CA_MAX - 1)))) {
++        S.batt[i].refused = 1;
++        servers_note("APPLYREFUSED", e->name, "(bridge: https needs a CA file, BRIDGECA)");
++        return;
++    }
++    if (*e->tokenfile && mcp_srvcfg_token(e->tokenfile, tok, sizeof tok)) {
++        S.batt[i].refused = 1;
++        servers_note("APPLYREFUSED", e->name, "(token file unreadable)");
++        if (ca) FreeVec(ca);
++        return;
++    }
++    a.name = e->name;
++    a.tools = "*";                      /* the server's own catalog, at most 8 tools */
++    a.server.tls_ca = ca;
++    a.server.token = *e->tokenfile ? tok : NULL;
++    a.server.lab = !tls;                /* plaintext is only ever typed by hand: a lab */
++    a.server.era = MCP_HUB_ERA_AUTO;
++    a.server.timeout_ms = 30000;
++    a.server.callers = 1;
++    rc = oca_mfront_add(S.mf, &a);
++    memset(tok, 0, sizeof tok);
++    if (ca) FreeVec(ca);
++    if (!rc) S.batt[i].added = 1;
++    else S.batt[i].refused = 1;
++    servers_note(rc ? "APPLYFAILED" : "APPLY", e->name, "(bridge)");
++}
++
++static void bridge_events(void)
++{
++    oca_mfront_ev e;
++    int any = 0;
++    if (!S.mf) return;
++    while (oca_mfront_take(S.mf, &e)) {
++        int i = batt_of(e.att, 0);
++        if (e.kind == OCA_MEV_ATT && i >= 0) {
++            S.batt[i].state = e.state;
++            snprintf(S.batt[i].why, sizeof S.batt[i].why, "%s", e.text);
++            servers_note("BRIDGE", e.att, e.text);           /* the text starts with the state */
++            if (e.state == OCA_A_ATTACHED && !S.batt[i].attached_once) {
++                char t[96];
++                ULONG now = AvailMem(MEMF_ANY);
++                S.batt[i].attached_once = 1;
++                snprintf(t, sizeof t, "avail %lu used %ld", (unsigned long)now, (long)(S.mem_before - now));
++                servers_note("MEM", e.att, t);
++            }
++            any = 1;
++        } else if (e.kind == OCA_MEV_SERVER && i >= 0) {
++            S.batt[i].sstate = e.state;
++            servers_note("BRIDGESERVER", e.att, e.text);
++            any = 1;
++        } else if (e.kind == OCA_MEV_REMOVED) {
++            servers_note("BRIDGEREMOVED", e.att, NULL);
++            any = 1;
++        } else if (e.kind == OCA_EV_END) {
++            if (e.outcome == OCA_R_OK && e.delivered) { S.bridge_answered++; if (i >= 0) S.batt[i].answered++; }
++            servers_note("BRIDGECALL", e.att, e.text);
++        }
++    }
++    if (!oca_mfront_running(S.mf)) {
++        oca_mfront_stop(S.mf);
++        S.mf = NULL;
++        for (int k = 0; k < 16; k++) S.batt[k].added = 0, S.batt[k].state = 0;
++        any = 1;
++    }
++    if (any) servers_rebuild();
++}
++
+ /* The managed servers are applied and the engine has settled each (connected, failed, needs_auth
+  * or disabled; not pending, not missing). An unattended PROMPT waits for it, as for AROSTOOLS. */
+ static int servers_settled(void)
+@@ -1504,7 +1727,13 @@
+     mcp = json_object_get(oc_app_info(G.oc), "mcp");
+     if (!json_is_array(mcp)) return 0;
+     for (k = 0; k < S.cfg.count; k++) {
+-        const char *st = engine_status(mcp, S.cfg.e[k].name);
++        const char *st;
++        if (S.cfg.e[k].access == MCP_SC_BRIDGE) {           /* O8(b): attached, or refused for good */
++            const char *w = bridge_word(S.cfg.e[k].name);
++            if (strcmp(w, "attached") && strcmp(w, "error")) return 0;
++            continue;
++        }
++        st = engine_status(mcp, S.cfg.e[k].name);
+         if (!st || !strcmp(st, "pending")) return 0;
+     }
+     return 1;
+@@ -1530,7 +1759,7 @@
+         S.seq_seen = seq;
+         if (S.dirty && conn) {
+             for (k = 0; k < S.cfg.count; k++)
+-                if (!engine_has(mcp, S.cfg.e[k].name)) servers_put(&S.cfg.e[k]);
++                if (S.cfg.e[k].access == MCP_SC_DIRECT && !engine_has(mcp, S.cfg.e[k].name)) servers_put(&S.cfg.e[k]);
+             S.dirty = 0;
+         }
+         if (*S.remove && engine_has(mcp, S.remove)) {      /* bench: MCPREMOVE, once it is there */
+@@ -1539,11 +1768,22 @@
+         }
+         servers_rebuild();
+     }
++    /* bench: MCPREMOVE of a bridged server, once a call through it was answered */
++    if (*S.remove) {
++        const mcp_sc_entry *re = mcp_srvcfg_find(&S.cfg, S.remove);
++        int bi = batt_of(S.remove, 0);
++        if (re && re->access == MCP_SC_BRIDGE && bi >= 0 && S.batt[bi].answered) { servers_remove(S.remove); S.remove[0] = 0; }
++    }
++    /* O8(b): bridged entries not handed over yet (bridge_put returns at once for those that were;
++     * their links reconnect by themselves) */
++    if (conn && oc_app_work_directory(G.oc))
++        for (k = 0; k < S.cfg.count; k++)
++            if (S.cfg.e[k].access == MCP_SC_BRIDGE && !bridge_added(S.cfg.e[k].name)) bridge_put(&S.cfg.e[k]);
+     /* a server the engine is still starting: its state again in a few seconds, while it lasts */
+     if (conn && json_is_array(mcp) && now_s() - S.t_pending >= 3) {
+         int pending = 0;
+         for (k = 0; k < S.cfg.count; k++) {
+-            const char *st = engine_status(mcp, S.cfg.e[k].name);
++            const char *st = S.cfg.e[k].access == MCP_SC_BRIDGE ? NULL : engine_status(mcp, S.cfg.e[k].name);
+             if (st && !strcmp(st, "pending")) pending = 1;
+         }
+         if (pending) { oc_app_mcp_refresh(G.oc); S.t_pending = now_s(); }
+@@ -1555,7 +1795,7 @@
+             if ((r->origins & 1u << SL_FOUND) && !strcmp(r->name[SL_FOUND], S.addfound)) {
+                 char name[MCP_SC_NAME];
+                 mcp_sc_name_from(S.addfound, name, sizeof name);
+-                servers_add(name, r->key, S.addtoken, MCP_SC_FOUND);
++                servers_add(name, r->key, S.addtoken, MCP_SC_FOUND, MCP_SC_DIRECT);
+                 S.addfound[0] = 0;
+                 break;
+             }
+@@ -1568,6 +1808,7 @@
+     mcp_watch_ev e;
+     int any = 0;
+     servers_tick();
++    bridge_events();                    /* O8(b) */
+     if (!S.w) return;
+     while (mcp_watch_take(S.w, &e)) any = 1;      /* the table is read whole: the events only say when */
+     if (any) servers_rebuild();
+@@ -1589,11 +1830,15 @@
+         const char *tf = (const char *)XGET(S.etoken, MUIA_String_Contents);
+         /* typed by hand unless it is the URL of the discovered row picked */
+         int found = i >= 0 && i < 64 && i < G.nsmcp && *S.row_found[i] && !strcmp(url, S.row_url[i]);
+-        if (servers_add(name, url, tf, found ? MCP_SC_FOUND : MCP_SC_MANUAL))
++        int access = XGET(S.eaccess, MUIA_Cycle_Active) == 1 ? MCP_SC_BRIDGE : MCP_SC_DIRECT;    /* O8(b) */
++        int rc = servers_add(name, url, tf, found ? MCP_SC_FOUND : MCP_SC_MANUAL, access);
++        if (rc == -2) set(G.status, MUIA_Text_Contents, (IPTR)"MCP server not changed: it is bridged under that name; Remove it first");
++        else if (rc)
+             set(G.status, MUIA_Text_Contents, (IPTR)"MCP server not added: a name of A-Z 0-9 _ -, an http(s) URL without user info "
+                                                     "(http only typed by hand), a token file path");
+     } else if (id == ID_SREMOVE) {
+-        if (i < 0 || i >= G.nsmcp || !*G.smcp_ids[i] || servers_remove(G.smcp_ids[i]))
++        const char *rn = i >= 0 && i < G.nsmcp ? (*G.smcp_ids[i] ? G.smcp_ids[i] : i < 64 ? S.row_bridged[i] : "") : "";
++        if (!*rn || servers_remove(rn))
+             set(G.status, MUIA_Text_Contents, (IPTR)"Remove: only a server this app added");
+     }
+ }
+@@ -1672,6 +1917,7 @@
+         MUIA_List_DestructHook, MUIV_List_DestructHook_String, End;
+ }
+ 
++static const char *access_names[] = { "Direct", "Bridge", NULL };     /* aros-mcp O8(b) */
+ static Object *make_status_window(void)
+ {
+     static const char *pages[5];
+@@ -1704,8 +1950,19 @@
+                                 Child, (IPTR)(S.ename = StringObject, StringFrame, MUIA_String_MaxLen, MCP_SC_NAME, MUIA_HorizWeight, 60, End),
+                                 Child, (IPTR)Label2("URL"),
+                                 Child, (IPTR)(S.eurl = StringObject, StringFrame, MUIA_String_MaxLen, MCP_SC_URL, MUIA_HorizWeight, 200, End),
++                            End),
++                            Child, (IPTR)(HGroup,               /* O8(b): a line of its own, readable in a narrow window */
+                                 Child, (IPTR)Label2("Token file"),
+-                                Child, (IPTR)(S.etoken = StringObject, StringFrame, MUIA_String_MaxLen, MCP_SC_PATH, MUIA_HorizWeight, 80, End),
++                                /* O8(b): a path typed, or picked with ASL (MUII_PopFile, as Bluetooth Preferences
++                                 * does); only the path is shown, never what the file holds */
++                                Child, (IPTR)(PopaslObject,
++                                    MUIA_Popstring_String, (IPTR)(S.etoken = StringObject, StringFrame, MUIA_String_MaxLen, MCP_SC_PATH, End),
++                                    MUIA_Popstring_Button, (IPTR)PopButton(MUII_PopFile),
++                                    ASLFR_TitleText, (IPTR)"Select the token file",
++                                    MUIA_HorizWeight, 80,
++                                End),
++                                Child, (IPTR)Label2("Access"),
++                                Child, (IPTR)(S.eaccess = CycleObject, MUIA_Cycle_Entries, (IPTR)access_names, End),
+                                 Child, (IPTR)(badd = SimpleButton("Add")),
+                                 Child, (IPTR)(brem = SimpleButton("Remove")),
+                             End),
+@@ -2920,11 +3177,12 @@
+      * LANG (15), DROP (16), ALERTS (17), KEYTEST (18), WORKTREE (19), PLUGINS (20), TABS (21), UPDATE (22),
+      * aros-mcp: AROSTOOLS (23), attach these tools once connected; AROSLOG (24), the bridge's event log;
+      * NODISCOVER (25), no DNS-SD discovery for the MCP servers list; SERVERSLOG (26), that list logged (O7);
+-     * SERVERSCFG (27), the managed servers' file; MCPADDFOUND (28) with MCPTOKEN (29), MCPREMOVE (30): bench steps (O8(a)) */
+-    IPTR args[31] = { 0 };
++     * SERVERSCFG (27), the managed servers' file; MCPADDFOUND (28) with MCPTOKEN (29), MCPREMOVE (30): bench steps (O8(a));
++     * BRIDGECA (31): the CA (PEM) for https servers bridged by this app (O8(b)) */
++    IPTR args[32] = { 0 };
+     struct RDArgs *rda = ReadArgs("URL,PASSWORD/K,SECS/K/N,PROMPT/K,SAVE/S,AUTOFORM/S,FIND/K,TOGGLE/S,FOLDER/K,DIFF/K,REVERT/S,FILE/K,SEARCH/K,STATUS/S,MCP/K,"
+                                   "LANG/K,DROP/K,ALERTS/S,KEYTEST/K,WORKTREE/K,PLUGINS/S,TABS/S,UPDATE/S,AROSTOOLS/K,AROSLOG/K,NODISCOVER/S,SERVERSLOG/K,"
+-                                  "SERVERSCFG/K,MCPADDFOUND/K,MCPTOKEN/K,MCPREMOVE/K",
++                                  "SERVERSCFG/K,MCPADDFOUND/K,MCPTOKEN/K,MCPREMOVE/K,BRIDGECA/K",
+                                   (IPTR *)args, NULL);
+     if (!rda) { PrintFault(IoErr(), "OpenCode"); return 10; }
+     const char *url = (const char *)args[0], *pw = (const char *)args[1], *prompt = (const char *)args[3];
+@@ -2945,6 +3203,7 @@
+     if (args[28]) snprintf(S.addfound, sizeof S.addfound, "%s", (const char *)args[28]);
+     if (args[29]) snprintf(S.addtoken, sizeof S.addtoken, "%s", (const char *)args[29]);
+     if (args[30]) snprintf(S.remove, sizeof S.remove, "%s", (const char *)args[30]);
++    snprintf(S.bridgeca, sizeof S.bridgeca, "%s", args[31] ? (const char *)args[31] : "ENV:OpenCode4Aros/mcp-ca.pem");
+     G.notify_all = args[17] != 0;
+     const char *drop = (const char *)args[16], *keytest = (const char *)args[18], *wtname = (const char *)args[19];
+     int statusish = args[13] || args[14] || keytest || wtname || args[20];
+@@ -3238,7 +3497,8 @@
+         if (secs && now_s() - t0 >= (ULONG)secs) break;
+         if (sigs) {
+             ULONG appsig = G.appport ? 1UL << G.appport->mp_SigBit : 0;
+-            ULONG asig = (X.f ? oca_front_mask(X.f) : 0) | (S.w ? mcp_watch_mask(S.w) : 0);   /* aros-mcp: bridge, discovery */
++            ULONG asig = (X.f ? oca_front_mask(X.f) : 0) | (S.w ? mcp_watch_mask(S.w) : 0) |   /* aros-mcp: bridge, discovery */
++                         (S.mf ? oca_mfront_mask(S.mf) : 0);                                      /* O8(b): the remote bridge */
+             ULONG got = Wait(sigs | (1UL << G.sigbit) | SIGBREAKF_CTRL_C | appsig | asig);
+             if (got & SIGBREAKF_CTRL_C) break;
+             if ((got & appsig) && app_messages()) break;
+@@ -3340,6 +3600,12 @@
+     json_decref(F.form);
+     json_decref(G.toggled);
+     json_decref(G.anchors);
++    if (S.mf) {                                         /* aros-mcp O8(b): its links closed, its hub stopped */
++        char t[64];
++        oca_mfront_stop(S.mf);
++        snprintf(t, sizeof t, "answered %d", S.bridge_answered);
++        servers_note("BRIDGEEND", "-", t);
++    }
+     if (X.f) oca_front_stop(X.f);                       /* aros-mcp: before the engine's link goes */
+     if (S.w) mcp_watch_stop(S.w);                       /* aros-mcp O7: cancels the find under way */
+     servers_log_end();

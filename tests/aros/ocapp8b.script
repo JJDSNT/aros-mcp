@@ -1,0 +1,55 @@
+; ISSUE-0024 O8(b) with O9: the patched app bridges several MCP servers for the engine at once
+; (oca_mfront: oca_multi over the generic mcp_hub, through mcp.library). Every server listens on
+; AROS's own loopback, which the engine cannot reach: only the bridge path works.
+;   - arda  8780 ardamcp (ARDA's read-only diagnostics), plaintext, a lab entry;
+;   - aros  8443 mcpserver, TLS with a token (C:ntoken), verified with BRIDGECA C:authn.crt;
+;   - wrong 8443 the same server with a wrong token (C:nwrong): refused alone, not retried;
+;   - late  8792 mcpserver plaintext, started only when the host asks (SYS:out/start-late), then
+;           removed by the bench step MCPREMOVE once a call through it was answered.
+; The host restarts the engine afterwards: the attachments reconnect by themselves.
+; Host side: run_aros_host.sh with CHECK=app_bridge_check.py, CERTS, AROS_HOST_TAP=1. In C:
+; mcp.library, mcptls.bin, mcpserver, ardamcp, OpenCode, authn.crt, authn.key, ntoken, nwrong and
+; mcp-servers.cfg (tests/aros/o8b-mcp-servers.cfg). One app launch per boot (ISSUE-0026).
+Copy C:mcp.library LIBS:
+Copy C:mcptls.bin LIBS:mcptls.library
+Execute SYS:System/Network/AROSTCP/S/startnet
+Wait 12
+Run >SYS:out/arda-agent.log SYS:Developer/Debug/ARDA
+Wait 2
+Run >SYS:out/ardamcp.log C:ardamcp EXPOSE arda_version arda_sysinfo arda_memory arda_tasks LISTEN 127.0.0.1 PORT 8780
+Copy C:mcpserver RAM:ms8443
+Copy C:mcpserver RAM:ms8792
+Run >SYS:out/n8443.log RAM:ms8443 EXPOSE list_volumes LISTEN 127.0.0.1 PORT 8443 TLSCERT C:authn.crt TLSKEY C:authn.key TOKENFILE C:ntoken RUNMS 900000
+Copy C:mcp-servers.cfg SYS:out/mcp-servers
+Wait 4
+Echo >SYS:out/stage.servers x
+Echo >SYS:out/aros-done x
+Lab up
+If EXISTS SYS:out/engine-up
+  Skip run
+EndIf
+Wait 1
+Skip up BACK
+Lab run
+Echo >SYS:out/stage.app x
+Run >NIL: Execute C:late.script
+C:OpenCode >SYS:out/app.out URL http://192.168.166.1:4096 PASSWORD pilot-aros-lab STATUS SERVERSLOG SYS:out/servers.log SERVERSCFG SYS:out/mcp-servers BRIDGECA C:authn.crt MCPREMOVE late PROMPT "Use the AROS tools." SECS 300
+Echo >>SYS:out/app.out "rc $RC"
+Echo >SYS:out/app-exit.txt x
+Status >ENV:pid COMMAND=RAM:ms8443
+Break $pid C
+Status >ENV:pid COMMAND=RAM:ms8792
+Break $pid C
+Status >ENV:pid COMMAND=C:ardamcp
+Break $pid C
+Status >ENV:apid COMMAND=SYS:Developer/Debug/ARDA
+Break $apid C
+Wait 4
+Echo >SYS:out/all-done x
+Lab hold
+If EXISTS SYS:out/host-done
+  Skip end
+EndIf
+Wait 1
+Skip hold BACK
+Lab end
