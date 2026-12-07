@@ -22,8 +22,8 @@ upstream; the work is pinned to engine v2.4.5.
 | Path | What |
 |---|---|
 | [server/](server/) | AROS as an MCP server for the engine: the bridge and its two programs |
-| [patches/](patches/) | One patch to the OpenCode4Aros v0.8.2 source: an "AROS tools" section in its Status window |
-| [client/](client/) | Phase 2 (O6 to O10): scope only, nothing built yet |
+| [patches/](patches/) | Patches to the OpenCode4Aros v0.8.2 source, applied in order: 0001 an "AROS tools" section in its Status window; 0002 one "MCP servers" list (phase 2, O7) |
+| [client/](client/) | Phase 2 (O6 to O10): scope; O7's list is in patch 0002 over the generic `src/core/mcp_srvlist` |
 | [deps/deps.sh](deps/deps.sh) | Fetches and builds the pinned dependencies; nothing is vendored |
 | [Makefile](Makefile) | Builds, tests and benches |
 | [img/](img/) | Screenshots from the hosted AROS benches |
@@ -250,6 +250,21 @@ Then either front end.
 - **Unattended.** The patched app with `SECS` and `PROMPT` as well sends its prompt only once the
   AROS tools are attached, then prints a summary line with `aros tools attached, N answered`, and
   fails when none was answered (`ocapphl.script`).
+
+- **The "MCP servers" list (phase 2, O7, patch 0002).** Status → Overview lists, in one list:
+  - the servers the engine knows;
+  - those AROS discovers by DNS-SD (https, by the draft; nothing found is contacted);
+  - the app's own bridge attachment.
+
+  The columns are Source (Engine, DNS-SD, Bridge), Name, State (Available, Connected,
+  Disconnected, Error), Access (Direct, Bridge, or `-` when not known) and URL. Each source and
+  state has an image beside its word.
+  - Rows merge only when they are one endpoint by URL. The engine gives no URLs for its servers
+    (v2.4.5), so its rows stand apart, and a name used by two rows marks both `[name clash]`.
+  - Connect and Disconnect act on engine rows only.
+  - `NODISCOVER` turns discovery off. `SERVERSLOG file` logs the list (benches).
+
+![The "MCP servers" list: DNS-SD, Bridge and Engine rows, a name clash](img/o7-mcp-servers.png)
 
 ![mcpattach on hosted AROS during a call](img/mcpattach.png)
 

@@ -119,12 +119,14 @@ POCORE  = oc_rt oc_noise oc_mfs oc_mproc oc_aros_tls oc_update oc_store oc_sse o
 PSRC    = $(POCORE:%=ocore/src/%.c) ocore/gen/oc_types.c ocore/gen/oc_api.c \
           app/aros/opencode.c app/aros/transcript.c app/aros/diffview.c app/aros/cs.c \
           app/oc_app.c app/oc_view.c app/oc_form.c app/oc_diff.c app/oc_rexx.c
-PBRIDGE = $(addprefix $(CURDIR)/,server/oca_front.c server/oca_caller_lib.c $(BRIDGE)) $(ROOT)/src/net/plat_aros.c $(ROOT)/src/core/mcp_json.c
+PBRIDGE = $(addprefix $(CURDIR)/,server/oca_front.c server/oca_caller_lib.c $(BRIDGE)) $(ROOT)/src/net/plat_aros.c $(ROOT)/src/core/mcp_json.c \
+          $(ROOT)/src/app/mcp_watch.c $(ROOT)/src/core/mcp_disc.c $(ROOT)/src/core/mcp_srvlist.c
 port-aros: $(OUT)/aros-x86_64/OpenCode
-$(OUT)/aros-x86_64/OpenCode: $(PPORT)/app/aros/opencode.c server/oca_front.c server/oca_caller_lib.c $(BRIDGE) $(HDRS)
+$(OUT)/aros-x86_64/OpenCode: $(PPORT)/app/aros/opencode.c server/oca_front.c server/oca_caller_lib.c $(BRIDGE) $(HDRS) \
+                             $(ROOT)/src/app/mcp_watch.c $(ROOT)/src/core/mcp_disc.c $(ROOT)/src/core/mcp_srvlist.c
 	@test -n "$(AROS_CC)" -a -n "$(AROS_SDK)" || { echo "set AROS_CC and AROS_SDK"; exit 2; }
 	mkdir -p $(dir $@)
-	cd $(PPORT) && $(ACC) -Wno-pointer-sign -Wno-format-truncation -Iocore/include -Iocore/gen -Iapp -Iapp/aros -I$(CURDIR)/server -I$(CURLA)/include \
+	cd $(PPORT) && $(ACC) -Wno-pointer-sign -Wno-format-truncation -Iocore/include -Iocore/gen -Iapp -Iapp/aros -I$(CURDIR)/server -I$(ROOT)/src/app -I$(ROOT)/src/core -I$(CURLA)/include \
 	    -DOC_UPDATE_TARGET='"aros-x86_64"' -o $@ $(PSRC) $(PBRIDGE) \
 	    -L$(CURLA)/lib -L$(CURLA)/lib64 -lcurl -lssl -ljansson -lcrypto -lz -liffparse -llocale -latomic
 

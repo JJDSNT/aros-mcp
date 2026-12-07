@@ -1,0 +1,44 @@
+; ISSUE-0024 O7: the patched OpenCode4Aros app's "MCP servers" list, one list from the engine
+; (GET /api/mcp), AROS's DNS-SD discovery (mcp_watch) and the app's own bridge attachment. A TLS
+; endpoint is published here ("AROS O7"); the plain one on 8765 is the bridge's native side. The
+; host (run_aros_host.sh with CHECK=app_servers_check.py) adds a server to the engine, publishes and
+; withdraws an instance with its Avahi, and reads SYS:out/servers.log. One app run per boot: a
+; second launch of the app in one boot is not reliable, with or without 0002 (see the O7 note);
+; ocapp7nd.script runs NODISCOVER on its own boot. Needs AROS_HOST_TAP=1, and mcptls.bin,
+; authn.crt and authn.key in C:.
+Copy C:mcp.library LIBS:
+Copy C:mcptls.bin LIBS:mcptls.library
+Execute SYS:System/Network/AROSTCP/S/startnet
+Wait 12
+Run >SYS:out/native.log C:mcpserver EXPOSE list_volumes RUNMS 900000
+Run >SYS:out/pub.log C:mcpserver EXPOSE list_volumes LISTEN 0.0.0.0 PORT 8443 HOST 192.168.166.2 PUBLISH "AROS O7" TLSCERT C:authn.crt TLSKEY C:authn.key RUNMS 900000
+Wait 4
+Echo >SYS:out/aros-done x
+Lab up
+If EXISTS SYS:out/engine-up
+  Skip run
+EndIf
+Wait 1
+Skip up BACK
+Lab run
+Lab go
+If EXISTS SYS:out/host-ready
+  Skip run2
+EndIf
+Wait 1
+Skip go BACK
+Lab run2
+C:OpenCode >SYS:out/app.out URL http://192.168.166.1:4096 PASSWORD pilot-aros-lab STATUS AROSTOOLS list_volumes AROSLOG SYS:out/app-tools.log SERVERSLOG SYS:out/servers.log PROMPT "List the AROS volumes." SECS 90
+Echo >>SYS:out/app.out "rc $RC"
+Echo >SYS:out/app-exit.txt x
+Status >ENV:pid COMMAND=C:mcpserver
+Break $pid C
+Wait 4
+Echo >SYS:out/all-done x
+Lab hold
+If EXISTS SYS:out/host-done
+  Skip end
+EndIf
+Wait 1
+Skip hold BACK
+Lab end

@@ -1,0 +1,25 @@
+; ISSUE-0024 O7: the patched app with NODISCOVER, on a boot of its own (one app run per boot; see
+; ocapp7.script). The host (run_aros_host.sh, CHECK=app_servers_check.py, O7_PART=nodiscover) adds
+; a server to the engine, then reads SYS:out/servers2.log: no DNS-SD row.
+Copy C:mcp.library LIBS:
+Execute SYS:System/Network/AROSTCP/S/startnet
+Wait 12
+Echo >SYS:out/aros-done x
+Lab up
+If EXISTS SYS:out/host-ready
+  Skip run
+EndIf
+Wait 1
+Skip up BACK
+Lab run
+C:OpenCode >SYS:out/app2.out URL http://192.168.166.1:4096 PASSWORD pilot-aros-lab STATUS NODISCOVER SERVERSLOG SYS:out/servers2.log SECS 25
+Echo >>SYS:out/app2.out "rc $RC"
+Echo >SYS:out/app2-exit.txt x
+Echo >SYS:out/all-done x
+Lab hold
+If EXISTS SYS:out/host-done
+  Skip end
+EndIf
+Wait 1
+Skip hold BACK
+Lab end

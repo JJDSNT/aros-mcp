@@ -1,0 +1,382 @@
+OpenCode4Aros v0.8.2: one "MCP servers" list (aros-mcp examples/opencode4aros, ISSUE-0024 O7)
+
+On top of 0001. The Status window's "MCP servers" list shows, in one list, the servers the engine
+knows (GET /api/mcp: name and status), those AROS discovers by DNS-SD (mcp_watch over mcp.library,
+in a process of its own; nothing found is contacted) and the app's own bridge attachment, which the
+engine does not list. Rows are merged (aros-mcp src/core/mcp_srvlist.c) only when the endpoint is
+the same by URL; a name alone never merges, and one name on two rows marks both "[name clash]".
+The engine gives no URL for its servers, so its rows stand apart.
+
+Columns, three attributes kept apart: Source (Engine, DNS-SD, Bridge), Name, State (Available,
+Connected, Disconnected, Error), Access (Direct, Bridge, or "-" when not known), URL. Each source
+and state has a MUI standard image of a distinct shape beside its word. The list spans the
+overview's width, "Changed files" below it. The list is redrawn only when its rows change, quietly.
+
+Connect and Disconnect act on engine rows only; nothing is added to the engine (that is O8).
+NODISCOVER/S turns discovery off; SERVERSLOG/K appends the list to a file each time it changes
+and the rebuilds' cost at the end (benches). The new strings are English only.
+
+--- a/app/aros/opencode.c
++++ b/app/aros/opencode.c
+@@ -46,6 +46,8 @@
+ #include "oc_rexx.h"
+ #include "strings.h"
+ #include "oca_front.h"      /* aros-mcp: AROS tools for the engine (examples/opencode4aros) */
++#include "mcp_watch.h"      /* aros-mcp O7: MCP servers discovered by DNS-SD (src/app/mcp_watch.c) */
++#include "mcp_srvlist.h"    /* aros-mcp O7: one list from the engine, discovery and the bridge */
+ 
+ /* application.library is optional (notifications): opened by hand, never auto-opened */
+ struct Library *ApplicationBase;
+@@ -1073,6 +1075,8 @@
+     return NULL;
+ }
+ 
++static int servers_rebuild(void);
++
+ static void show_status(void)
+ {
+     const json_t *in = oc_app_info(G.oc);
+@@ -1085,10 +1089,7 @@
+     if (json_object_get(in, "usage")) set_text_utf8(G.susage, line);
+     else set(G.susage, MUIA_Text_Contents, (IPTR)T(MSG_USAGE_WAIT));
+ 
+-    n = part_items(json_object_get(in, "mcp"), oc_view_mcp, it, MAX_ROWS);
+-    G.nsmcp = n > 0 ? n : 0;
+-    for (int i = 0; i < G.nsmcp; i++) snprintf(G.smcp_ids[i], sizeof G.smcp_ids[i], "%s", it[i].id);
+-    fill_items(G.smcp, it, n < 0 ? 1 : n, json_object_get(in, "mcp") ? T(MSG_NO_MCP) : "...");
++    n = servers_rebuild();          /* aros-mcp O7: the engine's MCP servers, merged with AROS's */
+     if (n > G.s_mcp) G.s_mcp = n;
+     n = part_items(json_object_get(in, "vcs_status"), oc_view_vcs_files, it, MAX_ROWS);
+     fill_items(G.sfiles, it, n < 0 ? 1 : n, json_object_get(in, "vcs_status") ? T(MSG_NO_CHANGES) : "...");
+@@ -1122,6 +1123,7 @@
+ {
+     LONG i = XGET(G.smcp, MUIA_List_Active);
+     if (i < 0 || i >= G.nsmcp) return;
++    if (!*G.smcp_ids[i]) return;    /* aros-mcp O7: not one of the engine's (managing them is O8) */
+     oc_app_mcp(G.oc, G.smcp_ids[i], connect);
+ }
+ 
+@@ -1142,6 +1144,234 @@
+ 
+ static void aros_state(const char *s) { if (X.state) set(X.state, MUIA_Text_Contents, (IPTR)s); }
+ 
++/* ---------------------------------------------------------------- MCP servers, one list (aros-mcp O7)
++ * The Status window's "MCP servers" list shows, in one list, the servers the engine knows
++ * (GET /api/mcp: name and status), those AROS discovers by DNS-SD (mcp_watch over mcp.library,
++ * a process of its own; nothing found is contacted) and the bridge's attachment, which the engine
++ * does not list. Rows that are one endpoint merge (src/core/mcp_srvlist.c); each keeps its origins.
++ * The engine gives no URL for its servers (v2.4.5), so an engine row merges with a discovered one
++ * only when this front end knows the URL itself (servers it adds: O8); otherwise it stands by name.
++ * Connect and Disconnect act on engine rows only. Read-only otherwise: discovery adds nothing to
++ * the engine. NODISCOVER/S turns discovery off; SERVERSLOG/K writes the list each time it changes. */
++enum { SL_ENGINE, SL_FOUND, SL_ATTACHED };
++static const char *const sl_tags[] = { "engine", "discovered", "attached" };
++static struct {
++    mcp_watch *w;
++    mcp_srvlist l;
++    mcp_sl_row rows[MAX_ROWS < 64 ? MAX_ROWS : 64];
++    mcp_disc_item found[32];
++    char log[256], last[4096];
++    int changes;
++    LONG ticks_max, rebuilds, redraws;  /* the longest rebuild in 1/50 s, how many, how many redrew */
++    char shown_text[4096];              /* what the list shows now, as text */
++    int shown, shown_mcp;
++} S;
++
++static void servers_log(const char *text)
++{
++    BPTR fh;
++    if (!*S.log || (S.changes && !strcmp(text, S.last))) return;    /* the first list always, even empty */
++    snprintf(S.last, sizeof S.last, "%s", text);
++    S.changes++;
++    if (!(fh = Open((CONST_STRPTR)S.log, MODE_READWRITE))) return;
++    Seek(fh, 0, OFFSET_END);
++    FPrintf(fh, (CONST_STRPTR)"SERVERS %ld rebuilds %ld redraws %ld longest_ticks %ld\n%s", (IPTR)S.changes, (IPTR)S.rebuilds,
++            (IPTR)S.redraws, (IPTR)S.ticks_max, (IPTR)text);
++    Close(fh);
++}
++
++/* At the end: every rebuild's cost, including those after the last change logged */
++static void servers_log_end(void)
++{
++    BPTR fh;
++    if (!*S.log || !(fh = Open((CONST_STRPTR)S.log, MODE_READWRITE))) return;
++    Seek(fh, 0, OFFSET_END);
++    FPrintf(fh, (CONST_STRPTR)"SERVERS_END rebuilds %ld redraws %ld longest_ticks %ld\n", (IPTR)S.rebuilds, (IPTR)S.redraws, (IPTR)S.ticks_max);
++    Close(fh);
++}
++
++/* The three attributes, kept apart (the maintainer's choice for O7):
++ *   Source  where the server is known from: Engine (GET /api/mcp), DNS-SD (discovered), Bridge (this
++ *           app's attachment); several when the same endpoint is confirmed by URL;
++ *   Access  how the engine reaches it, when known: Direct (the engine dials it) or Bridge (through
++ *           this app's attachment and mcp.library); unknown for a server only discovered;
++ *   State   Available (discovered, not used), Connected, Disconnected or Error.
++ * Engine statuses: connected -> Connected; failed and needs_auth -> Error; anything else
++ * (disabled, pending) -> Disconnected. */
++static const char *sl_state(const mcp_sl_row *r)
++{
++    if (r->origins & 1u << SL_ENGINE) {
++        const char *s = r->status[SL_ENGINE];
++        if (!strcmp(s, "connected")) return "Connected";
++        if (!strcmp(s, "failed") || !strcmp(s, "needs sign-in")) return "Error";
++        return "Disconnected";
++    }
++    if (r->origins & 1u << SL_ATTACHED) return !strcmp(r->status[SL_ATTACHED], "attached") ? "Connected" : "Disconnected";
++    return "Available";
++}
++
++static void servers_columns(const mcp_sl_row *r, char *src, size_t ns, const char **acc, const char **state,
++                            char *names, size_t nn, char *url, size_t nu)
++{
++    static const char *const word[] = { "Engine", "DNS-SD", "Bridge" };
++    int o, any = 0;
++    size_t w = 0;
++    src[0] = names[0] = 0;
++    for (o = 0; o < 3; o++) {
++        if (!(r->origins & 1u << o)) continue;
++        w += (size_t)snprintf(src + w, w < ns ? ns - w : 0, "%s%s", any ? "+" : "", word[o]);
++        if (w >= ns) w = ns - 1;
++        if (!strstr(names, r->name[o])) {
++            size_t k = strlen(names);
++            snprintf(names + k, nn - k, "%s%s", k ? " / " : "", r->name[o]);
++        }
++        any = 1;
++    }
++    if (r->flags & MCP_SL_CLASH) { size_t k = strlen(names); snprintf(names + k, nn - k, " [name clash]"); }
++    *acc = (r->origins & 1u << SL_ATTACHED) ? ((r->origins & 1u << SL_ENGINE) && r->url ? "Direct+Bridge" : "Bridge")
++         : (r->origins & 1u << SL_ENGINE) ? "Direct" : "-";
++    *state = sl_state(r);
++    if (r->url) snprintf(url, nu, "%s", r->key);
++    else snprintf(url, nu, "%s", (r->origins & 1u << SL_ENGINE) ? "(the engine gives no URL)" : "-");
++}
++
++/* An entry "src\tacc\tstate\tname\turl" shown as Source, Name, State, Access, URL. Each source
++ * and each state gets a MUI standard image of a distinct shape, always beside its word, so that
++ * nothing depends on the image alone (Zune draws Drawer, HardDisk, Network and Assign from one
++ * shape, so only these differ): Engine Chip, DNS-SD Volume, Bridge Assign; Connected TapePlay,
++ * Available TapeUp, Disconnected TapeStop, Error TapeRecord, Error also in bold. */
++AROS_UFH3(IPTR, servers_display,
++          AROS_UFHA(struct Hook *, h, A0),
++          AROS_UFHA(char **, col, A2),
++          AROS_UFHA(char *, entry, A1))
++{
++    AROS_USERFUNC_INIT
++    static char src[160], acc[32], st[48], name[200], url[MCP_SL_URL + 32];
++    static const char *const titles[] = { "\33bSource", "\33bName", "\33bState", "\33bAccess", "\33bURL" };
++    char *f[5] = { 0 }, tmp[600];
++    int i, n = 0;
++    (void)h;
++    if (!entry) { for (i = 0; i < 5; i++) col[i] = (char *)titles[i]; return 0; }
++    /* the entry's order (as logged) is Source, Access, State, Name, URL */
++    snprintf(tmp, sizeof tmp, "%s", entry);
++    for (char *p = tmp; n < 5; n++) { f[n] = p; p = strchr(p, '\t'); if (!p) { n++; break; } *p++ = 0; }
++    for (i = n; i < 5; i++) f[i] = (char *)"";
++    src[0] = 0;
++    for (char *t = f[0]; *t;) {         /* "Engine+DNS-SD": an icon before each word */
++        char *e = strchr(t, '+');
++        size_t k = strlen(src), len = e ? (size_t)(e - t) : strlen(t);
++        const char *img = !strncmp(t, "Engine", len) ? "6:25" : !strncmp(t, "DNS-SD", len) ? "6:26" : "6:29";
++        snprintf(src + k, sizeof src - k, "%s\33I[%s] %.*s", k ? "  " : "", img, (int)len, t);
++        t = e ? e + 1 : t + len;
++    }
++    snprintf(acc, sizeof acc, "%s", f[1]);
++    snprintf(st, sizeof st, "%s%s", !strcmp(f[2], "Connected") ? "\33I[6:30] " : !strcmp(f[2], "Error") ? "\33I[6:34] \33b" :
++             !strcmp(f[2], "Available") ? "\33I[6:38] " : *f[2] ? "\33I[6:33] " : "", f[2]);
++    snprintf(name, sizeof name, "%s", f[3]);
++    snprintf(url, sizeof url, "%s", f[4]);
++    col[0] = src; col[1] = name; col[2] = st; col[3] = acc; col[4] = url;
++    return 0;
++    AROS_USERFUNC_EXIT
++}
++static struct Hook servers_display_hook;
++
++static Object *servers_list(void)
++{
++    servers_display_hook.h_Entry = (HOOKFUNC)servers_display;
++    return ListObject, InputListFrame, MUIA_List_ConstructHook, MUIV_List_ConstructHook_String,
++        MUIA_List_DestructHook, MUIV_List_DestructHook_String, MUIA_List_DisplayHook, (IPTR)&servers_display_hook,
++        MUIA_List_Format, (IPTR)"BAR,BAR,BAR,BAR,", MUIA_List_Title, TRUE, End;
++}
++
++static int servers_rebuild(void)
++{
++    const json_t *mcp = G.oc ? json_object_get(oc_app_info(G.oc), "mcp") : NULL;
++    char line[700], text[4096];
++    size_t i, w = 0;
++    json_t *v;
++    int n, k;
++    struct DateStamp t0, t1;
++    if (!G.smcp) return 0;
++    DateStamp(&t0);
++    if (!S.l.rows) mcp_srvlist_init(&S.l, S.rows, (int)(sizeof S.rows / sizeof S.rows[0]), sl_tags, 3);
++    mcp_srvlist_clear(&S.l);
++    json_array_foreach(mcp, i, v) {
++        const char *name = json_string_value(json_object_get(v, "name"));
++        const char *st = json_string_value(json_object_get(json_object_get(v, "status"), "status"));
++        if (name && *name) mcp_srvlist_add(&S.l, SL_ENGINE, name, NULL, st && !strcmp(st, "needs_auth") ? "needs sign-in" : st ? st : "unknown");
++    }
++    n = S.w ? mcp_watch_snapshot(S.w, S.found, (int)(sizeof S.found / sizeof S.found[0])) : 0;
++    for (k = 0; k < n; k++) mcp_srvlist_add_found(&S.l, SL_FOUND, &S.found[k], "");
++    if (X.f) mcp_srvlist_add(&S.l, SL_ATTACHED, "aros", "http://127.0.0.1:8765/mcp", X.attached ? "attached" : "starting");
++    mcp_srvlist_finish(&S.l);
++    /* the rows as text first (the log's form); the list is touched only when that changed, and
++     * then quietly (one redraw, not one per row): the app's task stays free */
++    text[0] = 0;
++    for (k = 0; k < S.l.count && k < MAX_ROWS; k++) {
++        char src[64], names[200], url[MCP_SL_URL + 32];
++        const char *acc, *state;
++        servers_columns(&S.l.rows[k], src, sizeof src, &acc, &state, names, sizeof names, url, sizeof url);
++        snprintf(line, sizeof line, "%s | %s | %s | %s | %s", src, acc, state, names, url);
++        if (w + strlen(line) + 2 < sizeof text) { memcpy(text + w, line, strlen(line)); w += strlen(line); text[w++] = '\n'; text[w] = 0; }
++    }
++    if (!S.shown || strcmp(text, S.shown_text) || S.shown_mcp != (mcp != NULL)) {
++        set(G.smcp, MUIA_List_Quiet, TRUE);
++        DoMethod(G.smcp, MUIM_List_Clear);
++        G.nsmcp = 0;
++        for (k = 0; k < S.l.count && G.nsmcp < MAX_ROWS; k++) {
++            const mcp_sl_row *r = &S.l.rows[k];
++            char src[64], names[200], url[MCP_SL_URL + 32];
++            const char *acc, *state;
++            servers_columns(r, src, sizeof src, &acc, &state, names, sizeof names, url, sizeof url);
++            /* the list's entry: the columns separated by tabs, shown by servers_display */
++            snprintf(line, sizeof line, "%s\t%s\t%s\t%s\t%s", src, acc, state, names, url);
++            DoMethod(G.smcp, MUIM_List_InsertSingle, (IPTR)line, MUIV_List_Insert_Bottom);
++            /* the engine's name for it, when the engine knows it: Connect and Disconnect use it */
++            snprintf(G.smcp_ids[G.nsmcp], sizeof G.smcp_ids[0], "%s", (r->origins & 1u << SL_ENGINE) ? r->name[SL_ENGINE] : "");
++            G.nsmcp++;
++        }
++        if (!S.l.count) {
++            snprintf(line, sizeof line, "\t\t\t%s\t", mcp ? T(MSG_NO_MCP) : "...");
++            DoMethod(G.smcp, MUIM_List_InsertSingle, (IPTR)line, MUIV_List_Insert_Bottom);
++        }
++        set(G.smcp, MUIA_List_Quiet, FALSE);
++        snprintf(S.shown_text, sizeof S.shown_text, "%s", text);
++        S.shown_mcp = mcp != NULL;
++        S.shown = 1;
++        S.redraws++;
++    }
++    DateStamp(&t1);
++    {
++        LONG t = (t1.ds_Days - t0.ds_Days) * 4320000 + (t1.ds_Minute - t0.ds_Minute) * 3000 + (t1.ds_Tick - t0.ds_Tick);
++        if (t > S.ticks_max) S.ticks_max = t;
++        S.rebuilds++;
++    }
++    servers_log(text);
++    return S.l.count;
++}
++
++static void servers_start(int discover)
++{
++    mcp_watch_cfg c;
++    const char *why = NULL;
++    if (!discover || S.w) return;
++    if (!McpLibBase && !(McpLibBase = OpenLibrary((CONST_STRPTR)"mcp.library", 0))) return;   /* the list is the engine's only */
++    memset(&c, 0, sizeof c);
++    c.cap = 32;
++    c.run_ms = 3000;
++    c.every_ms = 5000;
++    S.w = mcp_watch_start(&c, &why);
++}
++
++static void servers_events(void)
++{
++    mcp_watch_ev e;
++    int any = 0;
++    if (!S.w) return;
++    while (mcp_watch_take(S.w, &e)) any = 1;      /* the table is read whole: the events only say when */
++    if (any) servers_rebuild();
++}
++
+ static void aros_attach(void)
+ {
+     oca_cfg c;
+@@ -1180,7 +1410,7 @@
+     if (!X.f) return;
+     while (oca_front_take(X.f, &e)) {
+         if (e.kind == OCA_EV_END && e.outcome == OCA_R_OK && e.delivered) X.answered++;
+-        if (e.kind == OCA_EV_STATE) { aros_state(e.text); X.attached = !strcmp(e.text, "attached"); }
++        if (e.kind == OCA_EV_STATE) { aros_state(e.text); X.attached = !strcmp(e.text, "attached"); servers_rebuild(); }
+         else if (e.kind == OCA_EV_END && e.slot >= 0 && e.slot < OCA_SLOTS && X.pos_of[e.slot] >= 0) {
+             DoMethod(X.calls, MUIM_List_Remove, X.pos_of[e.slot]);
+             DoMethod(X.calls, MUIM_List_InsertSingle, (IPTR)e.text, X.pos_of[e.slot]);
+@@ -1198,6 +1428,7 @@
+         X.f = NULL;
+         X.attached = 0;
+         aros_state("not attached");
++        servers_rebuild();
+     }
+ }
+ 
+@@ -1233,9 +1464,9 @@
+                 /* overview: git, MCP, changed files, providers in use, usage */
+                 Child, (IPTR)(VGroup,
+                     Child, (IPTR)(G.svcs = TextObject, TextFrame, MUIA_Background, MUII_TextBack, MUIA_Text_Contents, (IPTR)"", End),
+-                    Child, (IPTR)(HGroup,
++                    Child, (IPTR)(VGroup,       /* aros-mcp O7: the servers' columns get the whole width */
+                         Child, (IPTR)(VGroup,
+-                            Child, (IPTR)labelled(T(MSG_MCP_SERVERS), G.smcp = string_list()),
++                            Child, (IPTR)labelled(T(MSG_MCP_SERVERS), G.smcp = servers_list()),
+                             Child, (IPTR)(HGroup,
+                                 Child, (IPTR)(bcon = SimpleButton(T(MSG_CONNECT_BTN))),
+                                 Child, (IPTR)(bdis = SimpleButton(T(MSG_DISCONNECT))),
+@@ -2447,16 +2678,18 @@
+ {
+     /* URL, PASSWORD, SECS, PROMPT, SAVE, AUTOFORM, FIND, TOGGLE, FOLDER, DIFF, REVERT, FILE, SEARCH, STATUS, MCP,
+      * LANG (15), DROP (16), ALERTS (17), KEYTEST (18), WORKTREE (19), PLUGINS (20), TABS (21), UPDATE (22),
+-     * aros-mcp: AROSTOOLS (23), attach these tools once connected; AROSLOG (24), the bridge's event log */
+-    IPTR args[25] = { 0 };
++     * aros-mcp: AROSTOOLS (23), attach these tools once connected; AROSLOG (24), the bridge's event log;
++     * NODISCOVER (25), no DNS-SD discovery for the MCP servers list; SERVERSLOG (26), that list logged (O7) */
++    IPTR args[27] = { 0 };
+     struct RDArgs *rda = ReadArgs("URL,PASSWORD/K,SECS/K/N,PROMPT/K,SAVE/S,AUTOFORM/S,FIND/K,TOGGLE/S,FOLDER/K,DIFF/K,REVERT/S,FILE/K,SEARCH/K,STATUS/S,MCP/K,"
+-                                  "LANG/K,DROP/K,ALERTS/S,KEYTEST/K,WORKTREE/K,PLUGINS/S,TABS/S,UPDATE/S,AROSTOOLS/K,AROSLOG/K",
++                                  "LANG/K,DROP/K,ALERTS/S,KEYTEST/K,WORKTREE/K,PLUGINS/S,TABS/S,UPDATE/S,AROSTOOLS/K,AROSLOG/K,NODISCOVER/S,SERVERSLOG/K",
+                                   (IPTR *)args, NULL);
+     if (!rda) { PrintFault(IoErr(), "OpenCode"); return 10; }
+     const char *url = (const char *)args[0], *pw = (const char *)args[1], *prompt = (const char *)args[3];
+     LONG secs = args[2] ? *(LONG *)args[2] : 0;
+     const char *find = (const char *)args[6];
+     G.autoform = args[5] != 0;
++    if (args[26]) snprintf(S.log, sizeof S.log, "%s", (const char *)args[26]);   /* aros-mcp O7 */
+     G.notify_all = args[17] != 0;
+     const char *drop = (const char *)args[16], *keytest = (const char *)args[18], *wtname = (const char *)args[19];
+     int statusish = args[13] || args[14] || keytest || wtname || args[20];
+@@ -2537,6 +2770,8 @@
+     }
+     if (connected) { set(G.win, MUIA_Window_Open, TRUE); maximize(G.win); refresh_transcript(); refresh_status(); }
+ 
++    servers_start(!args[25]);           /* aros-mcp O7: discovery in its own process, unless NODISCOVER */
++    servers_rebuild();
+     ULONG t0 = now_s(), sigs = 0;
+     int prompted = 0, tabstage = 0, tabprev_ok = 0, tabs_after = -1, drop_seen = 0;
+     char tabfirst[96] = "", key_cred[96] = "", wt_made[512] = "";
+@@ -2747,16 +2982,17 @@
+         if (secs && now_s() - t0 >= (ULONG)secs) break;
+         if (sigs) {
+             ULONG appsig = G.appport ? 1UL << G.appport->mp_SigBit : 0;
+-            ULONG asig = X.f ? oca_front_mask(X.f) : 0;     /* aros-mcp: the bridge's events */
++            ULONG asig = (X.f ? oca_front_mask(X.f) : 0) | (S.w ? mcp_watch_mask(S.w) : 0);   /* aros-mcp: bridge, discovery */
+             ULONG got = Wait(sigs | (1UL << G.sigbit) | SIGBREAKF_CTRL_C | appsig | asig);
+             if (got & SIGBREAKF_CTRL_C) break;
+             if ((got & appsig) && app_messages()) break;
+-            if (got & asig) aros_events();
++            if (got & asig) { aros_events(); servers_events(); }
+             got &= ~(appsig | asig);
+             if ((got & (1UL << G.sigbit)) && connected) pump();
+             sigs = got & ~(1UL << G.sigbit);
+         } else if (connected) pump();
+         aros_events();                                  /* aros-mcp: never waits */
++        servers_events();
+     }
+     rc = 0;
+     if (secs) {
+@@ -2849,6 +3085,8 @@
+     json_decref(G.toggled);
+     json_decref(G.anchors);
+     if (X.f) oca_front_stop(X.f);                       /* aros-mcp: before the engine's link goes */
++    if (S.w) mcp_watch_stop(S.w);                       /* aros-mcp O7: cancels the find under way */
++    servers_log_end();
+     if (McpLibBase) CloseLibrary(McpLibBase);
+     if (G.app) MUI_DisposeObject(G.app);
+     if (G.oc) oc_app_free(G.oc);

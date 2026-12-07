@@ -1,0 +1,33 @@
+; ISSUE-0024 O7, diagnosis: the patched app's short runs repeated in one boot (a crash in
+; FWriteChars was seen once at the end of the second app run of ocapp7.script). Twelve runs with
+; options the port without 0002 also takes, so that the same script runs a control binary; each
+; run's rc and summary in SYS:out/rep.out.
+Copy C:mcp.library LIBS:
+Execute SYS:System/Network/AROSTCP/S/startnet
+Wait 12
+Echo >SYS:out/aros-done x
+Lab up
+If EXISTS SYS:out/engine-up
+  Skip run
+EndIf
+Wait 1
+Skip up BACK
+Lab run
+Set c 0
+Lab cyc
+If VAL $c GE 12
+  Skip cdone
+EndIf
+Set c `Eval $c + 1`
+C:OpenCode >>SYS:out/rep.out URL http://192.168.166.1:4096 PASSWORD pilot-aros-lab STATUS SECS 20
+Echo >>SYS:out/rep.out "run $c rc $RC"
+Skip cyc BACK
+Lab cdone
+Echo >SYS:out/all-done x
+Lab hold
+If EXISTS SYS:out/host-done
+  Skip end
+EndIf
+Wait 1
+Skip hold BACK
+Lab end
