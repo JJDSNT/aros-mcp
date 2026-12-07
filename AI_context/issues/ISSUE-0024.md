@@ -133,7 +133,10 @@ what phase 1 and O5.1 settled.
 
 ### O6: discovery in the front end (read-only)
 
-**Done 2026-12-07, awaiting the maintainer's review** ([note](../research/2026-12-07-opencode-o6.md)).
+**Closed 2026-12-07** ([note](../research/2026-12-07-opencode-o6.md)), after the maintainer's
+review and a cycle check on m68k: eight start and stop cycles with the same announcements. From
+cycle 2 the free memory after a cycle was identical to the byte, so retention is stable and nothing
+grows.
 Built generic, not in the bridge:
 
 - `src/core/mcp_disc`: the directory, keyed by endpoint;
@@ -273,5 +276,7 @@ None of these blocks the hosted work.
 - The bridge's layers (`oca_core`, `oca_bridge`, a caller, `oca_link`, `oca_front`) are the base
   for O9.
 - 2026-12-06: O5.1 closed (approved). Phase 2 approved with the decisions above.
-- 2026-12-07: O6 done and reported; O7 waits for the maintainer's review of O6.
+- 2026-12-07: O6 done and reported, then closed after the m68k cycle check (stable). O7 started.
+- Principle (maintainer, 2026-12-07): a failure of the test infrastructure does not void evidence
+  already obtained; only the tests whose validity it compromised are repeated.
 

@@ -94,7 +94,7 @@ never a reason to trust it.
 | Providers | plain callbacks, another task, loaded module with deferred answers; small CAMD and ARexx providers | registration and activation, providers with resources and bulk data |
 | Trust | per-tool exposure, test tools only with `TEST`, bounded resources, strict input checking, optional TLS (server and verified client, hosted AROS), Bearer token over TLS on endpoints ([ADR 015](docs/adr-015.md)), the OpenCode bridge paired with the engine instead of holding its password | OAuth, several tokens per endpoint, TLS on m68k, policy by declared effects |
 | Form | `mcp.library` (internal, provisional), `mcptls.library`, programs | public SDK and ABI, system provider |
-| Applications | [OpenCode4Aros](examples/opencode4aros/README.md), phase 1 closed (2026-12-06): AROS tools for the OpenCode engine through a bridge (the port's own WebSocket), in the port's Zune app, headless or windowed, paired with the engine; and the engine dialling AROS directly with a Bearer token | phase 2 (O6 to O10: discovery, one server list, remote tools from the app): approved, in sequence; O6 (discovery followed over time, `mcpdiscover WATCH`) done |
+| Applications | [OpenCode4Aros](examples/opencode4aros/README.md), phase 1 closed (2026-12-06): AROS tools for the OpenCode engine through a bridge (the port's own WebSocket), in the port's Zune app, headless or windowed, paired with the engine; and the engine dialling AROS directly with a Bearer token | phase 2 (O6 to O10: discovery, one server list, remote tools from the app): approved, in sequence; O6 (discovery followed over time, `mcpdiscover WATCH`) closed; O7 in progress |
 
 Evidence, limits and open work are in [AI_context](AI_context/current_state.md).
 

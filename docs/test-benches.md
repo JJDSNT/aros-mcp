@@ -391,7 +391,16 @@ with `-j1`.
   - The bench directory holds the m68k `mcp.library` and `mcpdiscover`.
   - There is no endpoint and no TLS. Waits are scaled by `O6_SCALE` (default 3).
   - `Avail FLUSH` runs at four points, and `WATCH mem` gives the process's own figures.
+- **m68k, start and stop cycles:** `tests/aros/o6cycles.script` with `o6cycles_host.py`, as above.
+  The host keeps 40 instances published; eight complete `WATCH 40` cycles, each followed by
+  `Avail FLUSH`, against a base taken after the announcements settled.
 - Run the hosted and m68k benches one after the other, never together: both publish the same
   instance names on the host's Avahi.
+- **AmigaDOS `If` has `EQ`, `GT` and `GE`, not `LT`.** On AROS an `LT` test was taken as true
+  without an error, and a loop never ended. Count up with `GE` and `Skip` out
+  (`tests/aros/loopcheck.script` checks both forms).
+- **Stopping a runner:** `run_amiga.py` stops Amiberry's session and the host command on SIGTERM
+  or SIGINT. Before that, a killed runner left the emulator writing into the next run's directory
+  by path. Stop runners by PID, then check that no `AppRun`, `Xvfb` or `avahi-publish` is left.
 - Results: [the O6 note](../AI_context/research/2026-12-07-opencode-o6.md).
 
