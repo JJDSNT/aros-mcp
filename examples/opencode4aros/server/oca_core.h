@@ -91,6 +91,7 @@ typedef struct {
     unsigned gen;
     int open, initialized;
     int free_mode;                  /* tests: 0 */
+    int all_ok;                     /* O9 (oca_multi): the selection "*" keeps every listed tool; 0: only names */
     oca_slot slot[OCA_SLOTS];
     char catalog[OCA_CATALOG_MAX];  /* the tools array, raw: "[...]" */
     size_t catlen;

@@ -71,7 +71,12 @@ int oca_set_catalog(oca_core *c, const char *result, size_t n, const char *selec
         k = mcp_json_str_copy(&d, nm, name, OCA_TOOL_MAX);
         if (k < 0) continue;
         name[k] = 0;
-        if (!selected(selection, name, (size_t)k) || c->ntools >= OCA_NAMES_MAX) continue;
+        if (!(c->all_ok && selection && !strcmp(selection, "*")) && !selected(selection, name, (size_t)k)) continue;
+        if (c->ntools >= OCA_NAMES_MAX) {
+            snprintf(note, sizeof note, "at most %d tools: %s left out", OCA_NAMES_MAX, name);
+            ev(c, OCA_EV_NOTE, -1, note);
+            continue;
+        }
         raw = mcp_json_raw(&d, i);
         if (len + raw.n + 2 > sizeof c->catalog) {
             snprintf(note, sizeof note, "catalog full: %s left out", name);
@@ -87,7 +92,7 @@ int oca_set_catalog(oca_core *c, const char *result, size_t n, const char *selec
     c->catalog[len] = 0;
     c->catlen = len;
     {                                       /* selected names the endpoint did not list */
-        const char *s = selection;
+        const char *s = c->all_ok && selection && !strcmp(selection, "*") ? NULL : selection;
         while (s && *s) {
             const char *e = strchr(s, ',');
             size_t k = e ? (size_t)(e - s) : strlen(s);

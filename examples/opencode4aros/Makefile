@@ -41,7 +41,7 @@ MBEDT  := $(ROOT)/build/mbed-host-tsan
 TLSF   := -DMCP_TLS -DMCP_TLS_HOST '-DMBEDTLS_CONFIG_FILE="mcp_tls_config.h"' -D_DEFAULT_SOURCE
 TLSSRC := $(ROOT)/src/net/mcp_tls.c $(ROOT)/src/net/mcp_arena.c
 
-.PHONY: deps-host deps-aros host test check aros port port-aros clean
+.PHONY: deps-host deps-aros host test check check-multi aros port port-aros clean
 deps-host:
 	$(DEPS) fetch host port
 deps-aros:
@@ -73,10 +73,19 @@ $(OUT)/ocabridge_tsan: server/ocabridge.c $(BRIDGE) $(HOSTC) $(HDRS) $(OUT)/port
 	$(CC) $(WARN) $(TSAN) -DMCP_TLS $(INC) -o $@ server/ocabridge.c $(BRIDGE) $(HOSTC) $(CORE) $(OUT)/port-tsan-oc_ws.o $(OUT)/port-tsan-oc_sys.o $(OUT)/tls-tsan.a $(LIBS)
 $(OUT)/ocabridge_tsan.sh: $(OUT)/ocabridge_tsan
 	printf '#!/bin/sh\nTSAN_OPTIONS=halt_on_error=1 exec setarch $$(uname -m) -R "$$(dirname "$$0")/ocabridge_tsan" "$$@"\n' > $@ && chmod +x $@
+# O9: the bridge for several remote servers (oca_multi over the generic mcp_hub).
+MULTI  := server/oca_core.c server/oca_multi.c server/oca_link.c $(ROOT)/src/net/mcp_hub.c
+MHOSTC := $(ROOT)/src/net/mcp_hub_host.c $(ROOT)/src/net/mcp_call.c $(ROOT)/src/net/plat_posix.c
+$(OUT)/ocamulti: server/ocamulti.c $(MULTI) $(MHOSTC) $(HDRS) $(OUT)/port-oc_ws.o $(OUT)/port-oc_sys.o $(OUT)/tls.a
+	$(CC) $(WARN) $(SAN) -DMCP_TLS $(INC) -o $@ server/ocamulti.c $(MULTI) $(MHOSTC) $(CORE) $(OUT)/port-oc_ws.o $(OUT)/port-oc_sys.o $(OUT)/tls.a $(LIBS)
+$(OUT)/ocamulti_tsan: server/ocamulti.c $(MULTI) $(MHOSTC) $(HDRS) $(OUT)/port-tsan-oc_ws.o $(OUT)/port-tsan-oc_sys.o $(OUT)/tls-tsan.a
+	$(CC) $(WARN) $(TSAN) -DMCP_TLS $(INC) -o $@ server/ocamulti.c $(MULTI) $(MHOSTC) $(CORE) $(OUT)/port-tsan-oc_ws.o $(OUT)/port-tsan-oc_sys.o $(OUT)/tls-tsan.a $(LIBS)
+$(OUT)/ocamulti_tsan.sh: $(OUT)/ocamulti_tsan
+	printf '#!/bin/sh\nTSAN_OPTIONS=halt_on_error=1 exec setarch $$(uname -m) -R "$$(dirname "$$0")/ocamulti_tsan" "$$@"\n' > $@ && chmod +x $@
 $(OUT)/test_oca: $(ROOT)/tests/host/test_oca.c server/oca_core.c $(HDRS) | $(OUT)
 	$(CC) $(WARN) $(SAN) -D_DEFAULT_SOURCE -Iserver $(INC) -o $@ $(ROOT)/tests/host/test_oca.c server/oca_core.c $(CORE)
 
-host: $(OUT)/ocabridge $(OUT)/ocabridge_tsan.sh $(OUT)/test_oca
+host: $(OUT)/ocabridge $(OUT)/ocabridge_tsan.sh $(OUT)/test_oca $(OUT)/ocamulti $(OUT)/ocamulti_tsan.sh
 test: $(OUT)/test_oca
 	$(OUT)/test_oca
 
@@ -87,6 +96,12 @@ check: host
 	$(MAKE) -C $(ROOT) build/posix_server build/oc-venv/bin/python
 	cd $(ROOT) && sh tests/opencode/run_bridge.sh "$(OPENCODE)" $(OUT)/ocabridge build/posix_server build/oc-bridge
 	cd $(ROOT) && sh tests/opencode/run_bridge.sh "$(OPENCODE)" $(OUT)/ocabridge_tsan.sh build/posix_server build/oc-bridge
+# O9: several remote servers at once through oca_multi (OPENCODE: an absolute path).
+check-multi: host
+	@test -n "$(OPENCODE)" || { echo "set OPENCODE=path/to/opencode (v2.4.5)"; exit 2; }
+	$(MAKE) -C $(ROOT) build/posix_server build/oc-venv/bin/python
+	cd $(ROOT) && CHECK=multi_check.py sh tests/opencode/run_bridge.sh "$(OPENCODE)" $(OUT)/ocamulti build/posix_server build/oc-multi
+	cd $(ROOT) && CHECK=multi_check.py sh tests/opencode/run_bridge.sh "$(OPENCODE)" $(OUT)/ocamulti_tsan.sh build/posix_server build/oc-multi
 
 # ---- AROS x86_64
 ACC     = $(AROS_CC) --sysroot=$(AROS_SDK) -I$(AROS_SDK)/include -L$(AROS_SDK)/lib -std=gnu99 -O2 -Wall \
