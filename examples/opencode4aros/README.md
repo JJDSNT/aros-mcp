@@ -1,7 +1,7 @@
 # OpenCode4Aros reference integration
 
 AROS tools for the [OpenCode](https://github.com/anomalyco/opencode) engine, through
-[OpenCode4Aros](https://github.com/Ashahell/Opencode4Aros) v0.8.2 and aros-mcp's `mcp.library`.
+[OpenCode4Aros](https://github.com/Ashahell/Opencode4Aros) v1.0.0 and aros-mcp's `mcp.library`.
 The engine runs on another machine and calls tools that a native AROS endpoint exposes. An AROS
 program opens the connection outbound: nothing dials into AROS.
 
@@ -22,7 +22,7 @@ upstream; the work is pinned to engine v2.4.5.
 | Path | What |
 |---|---|
 | [server/](server/) | AROS as an MCP server for the engine: the bridge and its two programs |
-| [patches/](patches/) | Patches to the OpenCode4Aros v0.8.2 source, applied in order: 0001 an "AROS tools" section in its Status window; 0002 one "MCP servers" list (phase 2, O7); 0003 servers managed on the engine (O8(a)); 0004 servers bridged by the app, several at once (O8(b), O9) |
+| [patches/](patches/) | Patches to the OpenCode4Aros v1.0.0 source, applied in order (`patch -p1` or `git apply`): 0001 an "AROS tools" section in its Status window; 0002 one "MCP servers" list (phase 2, O7); 0003 servers managed on the engine (O8(a)); 0004 servers bridged by the app, several at once (O8(b), O9); 0005 their strings in the app's catalog, with German and Dutch entries awaiting a native speaker's review (ISSUE-0029) |
 | [client/](client/) | Phase 2 (O6 to O10): scope; O7's list is in patch 0002 over the generic `src/core/mcp_srvlist` |
 | [deps/deps.sh](deps/deps.sh) | Fetches and builds the pinned dependencies; nothing is vendored |
 | [Makefile](Makefile) | Builds, tests and benches |
@@ -128,7 +128,21 @@ Limitations:
   shown or logged by the bridge.
 - **Native endpoint protected by a token:** `NATIVETOKEN file` (host `OCA_NATIVE_TOKEN_FILE`) for
   an endpoint started with `TOKENFILE`, normally together with `NATIVECA`. A refusal stops the
-  bridge.
+  bridge. Two refusals happen before anything reaches the endpoint, so its refused count stays
+  0 for them:
+  - **a token of the wrong form:** `mcp.library` accepts 16 to 256 characters of
+    `A-Za-z0-9-._~+/`, with `=` only at the end. The bridge stops at once with "no native call
+    can be made: invalid token ...";
+  - **a certificate that fails verification** (a wrong `NATIVECA`, a wrong `NATIVENAME`, an
+    expired certificate): the bridge stops at the first listing, with mbedTLS's reason.
+
+  A handshake that fails without a verification result (not a TLS server, the network) is
+  retried with backoff, and its note names the reason.
+- **Exit status of `mcpattach`:**
+  - 0 for an ordinary end: quit, Ctrl-C or `SECONDS`;
+  - 10 (`RETURN_ERROR`) when the bridge stopped by itself for good: the engine's 401, the engine
+    link not opened, the native endpoint's 401, no native call possible, a certificate refused;
+  - 20 (`RETURN_FAIL`) when it could not start.
 - **Two TLS stacks.** curl/OpenSSL for the engine, `mcptls.library` for a TLS native endpoint. On
   m68k curl and OpenSSL are 3.9 MB of the 3.94 MB loaded. Alternatives, from curl over mbedTLS to
   a shared WebSocket service, are evaluated in
@@ -176,7 +190,7 @@ Every input is pinned by sha256 and fetched from its origin by [deps/deps.sh](de
 | Input | Version | Licence | Used for |
 |---|---|---|---|
 | OpenCode engine | v2.4.5, `opencode-linux-x64.tar.gz` sha256 `51a439e5…40fdff` | MIT | The benches (host only) |
-| OpenCode4Aros source | v0.8.2, `OpenCode-0.8.2-src.tar.gz` sha256 `b8c960ab…7b2eeb` | MIT | `oc_ws.c`, `oc_sys.c`, `oc_aros_tls.c` as they are; the app, patched |
+| OpenCode4Aros source | v1.0.0, `OpenCode-1.0.0-src.tar.gz` sha256 `777535d9…8e1ede7` (v0.8.2 until 2026-12-07) | MIT | `oc_ws.c`, `oc_sys.c`, `oc_aros_tls.c`, `oc_aros_crash.c` as they are; the app, patched; its catalogs made by the port's `tools/catcomp.py` |
 | curl | 8.21.0, sha256 `aa1b66a7…c72e6` (GPG: Daniel Stenberg, 27ED EAF2 2F3A BCEB 50DB 9A12 5CC9 08FD B71E 12C2) | curl (MIT-like) | WebSocket and HTTP, static |
 | OpenSSL | 4.0.1, sha256 `2db3f3a0…7dd09` | Apache-2.0 | libcurl's TLS and `Curl_rand`, static |
 | AROS contrib patches | commit `5783e056d45e3c8ba0409b551c56667098c58b07`: `curl-8.21.0-aros.diff`, `openssl-4.0.1-aros.diff` | as contrib | `Curl_aros_SocketBase`, the AROS ports |
@@ -214,7 +228,7 @@ AROS_ARCH=m68k AROS_CC=.../m68k-aros-gcc AROS_SDK=.../amiga-m68k/AROS/Developer 
 `mcpattach` and `mcp.library` carry the SDK they were built for in `$VER` (`Version FILE FULL`).
 
 Outputs: `build/oc4a/out/{ocabridge,ocabridge_tsan.sh,test_oca}` on the host,
-`build/oc4a/out/aros-x86_64/{mcpattach,OpenCode}` for AROS. `deps.sh` was run clean into a fresh
+`build/oc4a/out/aros-x86_64/{mcpattach,OpenCode,Catalogs/<language>/OpenCode.catalog}` for AROS. `deps.sh` was run clean into a fresh
 directory on 2026-12-06 (`OC4A_OUT=build/oc4a-repro`, exit 0). The AROS builds used the gcc 10.5
 crosstools of a master build, with the mcpmaster hosted SDK. The port's own CI uses clang 20 and a
 frozen SDK. The app built with gcc too, with `-Wno-format-truncation` for the port's files only.

@@ -325,4 +325,14 @@ None of these blocks the hosted work.
     a removal, an engine restart with the attachments back by themselves, no secret written;
   - one "Insufficient randomness" on an engine link, which recovered by itself:
     [ISSUE-0028](ISSUE-0028.md). Bluetooth Preferences' LEDs evaluated, not adopted.
+- 2026-12-07: **Corrective step on Ash's independent validation of `410340a` done**
+  ([ISSUE-0029](ISSUE-0029.md); Ash's report: [note](../research/2026-12-07-ash-validation-410340a.md)):
+  - a refused native token stops at once with its reason;
+  - a certificate that fails verification stops, not retried;
+  - `mcpattach` exits 10 on a terminal stop;
+  - Bearer copies are wiped;
+  - OpenCode4Aros 1.0.0 with `oc_aros_crash.c`, patches 0001 to 0004 rebased, and 0005 for the
+    catalog.
 
+  Results: host `fault_check` 10/0, `check-multi` 24/24; hosted `ocfault` 12/0 and the 1.0.0 app
+  in German 18/0. **O8(b) with O9 is done.** Next: O10.

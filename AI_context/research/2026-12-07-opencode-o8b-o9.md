@@ -215,3 +215,11 @@ bridged path is therefore the only one that can work.
     checked.
 - **Recommendation:** keep the standard images in phase 2. Take the LEDs only if the maintainer
   wants them, as a separate change after O10.
+
+## After Ash's independent validation (2026-12-07)
+
+Ash validated `410340a` on QEMU x86_64 and on a Dell Latitude E6320
+([their report](2026-12-07-ash-validation-410340a.md)). The corrective step on their findings is
+[ISSUE-0029](../issues/ISSUE-0029.md). The app is now built on OpenCode4Aros 1.0.0 with patches
+0001 to 0005. On hosted AROS it passed the O8(b) bench again in German (18/0), and `mcpattach`'s
+terminal failures were benched apart (12/0). The results above are kept as they were, for 0.8.2.
