@@ -6,7 +6,9 @@ with knobs that counts what reaches it; the Python SDK 2.3.0 server (dual-era, s
 stateless); the TypeScript reference server-everything (legacy). The rule checked everywhere:
 nothing the caller asked for is sent twice, the era is found once per call, and a stale era ends
 the run with STALE, effect none. Run with build/era-venv's Python; node_modules in build/era-node."""
-import json, os, re, socket, subprocess, sys, time
+import atexit, json, os, re, socket, subprocess, sys, time
+
+LIVE = []  # every server started, stopped at exit even when a check raises
 
 client, posix = sys.argv[1], sys.argv[2]
 here = os.path.dirname(os.path.abspath(__file__))
@@ -35,6 +37,14 @@ def wait_port(p, proc, secs=15):
     raise SystemExit(f"server on {p} did not start")
 
 
+@atexit.register
+def _reap():
+    for p in LIVE:
+        if p.poll() is None:
+            p.kill()
+            p.wait()
+
+
 class Server:
     def __init__(self, argv, env=None, cwd=None, port_env=False):
         self.port = port[0]; port[0] += 1
@@ -42,6 +52,7 @@ class Server:
         if port_env: e["PORT"] = str(self.port)
         a = [x.replace("{port}", str(self.port)) for x in argv]
         self.proc = subprocess.Popen(a, env=e, cwd=cwd, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, text=True)
+        LIVE.append(self.proc)
         wait_port(self.port, self.proc)
 
     def stop(self):
@@ -263,6 +274,7 @@ time.sleep(1.2)
 s.stop()
 st_stats = os.path.join(scratch, f"stub-{p}.json")
 stp = subprocess.Popen([py, os.path.join(here, "era_stub.py"), str(p), st_stats, "--session"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+LIVE.append(stp)
 out, err = r1.communicate(timeout=60)
 lines = [l for l in out.splitlines() if l.startswith("step=")]
 d = json.load(open(st_stats))

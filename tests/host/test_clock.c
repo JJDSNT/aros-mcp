@@ -81,12 +81,16 @@ static double ask(const char *s)
     setsockopt(fd, SOL_SOCKET, SO_RCVTIMEO, &tv, sizeof tv);
     if (connect(fd, (struct sockaddr *)&a, sizeof a)) { close(fd); return -1; }
     if (*s && send(fd, s, strlen(s), 0) < 0) return -1;
-    {
+    {   /* the first bytes time the answer; the rest, to the server's close, complete it: the head
+         * and the body may come in separate segments (a single recv saw only the head) */
+        size_t got = 0;
         ssize_t k = recv(fd, b, sizeof last - 1, 0);
         if (k <= 0) { close(fd); return 99; }
-        b[k] = 0;
+        t = now() - t;
+        got = (size_t)k;
+        while (got < sizeof last - 1 && (k = recv(fd, b + got, sizeof last - 1 - got, 0)) > 0) got += (size_t)k;
+        b[got] = 0;
     }
-    t = now() - t;
     close(fd);
     return t;
 }
@@ -152,7 +156,7 @@ int main(void)
         pthread_join(h, NULL);
         n += 2;
         if (got[0] < 900 || got[0] > 1000) { printf("left at once: %ld\n", got[0]); bad++; }
-        if (got[1] < 500 || got[1] > 800) { printf("left after the queue: %ld\n", got[1]); bad++; }
+        if (got[1] < 500 || got[1] > 800) { printf("left after the queue: %ld (answer: %.300s)\n", got[1], last); bad++; }
         plat_stop(&net);
         pthread_join(t, NULL);
         plat_done(&net);
