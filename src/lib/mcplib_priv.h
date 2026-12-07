@@ -209,7 +209,7 @@
 #define MCPC_RESET_LEGACY_REFUSAL 3 /* auto: a modern request refused as a legacy server does */
 
 /* FindCreate tags (ISSUE-0014): discovery of endpoints announced by DNS-SD. */
-#define MCPD_Max           (MCPA_Base + 100) /* entries kept; default 16 */
+#define MCPD_Max           (MCPA_Base + 100) /* entries kept, and instances followed in one run; default 16, at most 256 */
 
 /* One endpoint found: as announced, printable ASCII only. Not trusted: nothing is contacted. */
 struct McpFound {

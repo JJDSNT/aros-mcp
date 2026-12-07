@@ -32,7 +32,6 @@ typedef struct DNSSDOperation *DNSSDOperationRef;
 #include <string.h>
 
 #define FIND_MAGIC 0x4d434644UL
-#define MAX_OPS 16                  /* instances known in one run */
 #define RESOLVING 4                 /* resolves at a time */
 #define RESTARTS 3                  /* browses begun again after LOST or a restart of mdnsd */
 enum { FS_IDLE, FS_RUNNING, FS_ABANDONED };
@@ -47,7 +46,7 @@ struct mcp_find {
     volatile int cancelled;
     ULONG runner;
     int count, cap, outcome;
-    struct { DNSSDOperationRef op; ULONG id, iface; int state; char name[64]; } ops[MAX_OPS];
+    struct find_op { DNSSDOperationRef op; ULONG id, iface; int state; char name[64]; } *ops;   /* as many as entries kept */
     struct McpFound *found;
     int *seen;                      /* the browse generation that last saw each entry */
     int gen;
@@ -61,8 +60,11 @@ mcp_find *find_create(struct McpBase *b, struct TagItem *tags)
     int cap = (int)GetTagData(MCPD_Max, 16, tags);
     mcp_find *f;
     if (cap < 1 || cap > 256) return NULL;
-    if (!(f = AllocVec(sizeof *f + (size_t)cap * (sizeof(struct McpFound) + sizeof(int)), MEMF_ANY | MEMF_CLEAR))) return NULL;
-    f->found = (struct McpFound *)(f + 1);
+    /* One block: the entries, their generations, and as many instances followed in a run as entries
+     * kept (before ISSUE-0024 O6 a fixed 16, which capped a run below MCPD_Max). */
+    if (!(f = AllocVec(sizeof *f + (size_t)cap * (sizeof(struct McpFound) + sizeof(struct find_op) + sizeof(int)), MEMF_ANY | MEMF_CLEAR))) return NULL;
+    f->ops = (struct find_op *)(f + 1);             /* pointers first: aligned after the header */
+    f->found = (struct McpFound *)(f->ops + cap);
     f->seen = (int *)(f->found + cap);
     f->cap = cap;
     f->magic = FIND_MAGIC;
@@ -93,7 +95,7 @@ static LONG begin(mcp_find *f)
     f->cancelled = f->cancel_turn == f->turn;
     f->count = 0;
     f->gen = 0;
-    memset(f->ops, 0, sizeof f->ops);
+    memset(f->ops, 0, (size_t)f->cap * sizeof *f->ops);
     Forbid();
     f->state = FS_RUNNING;
     f->runner = GetETaskID(FindTask(NULL));
@@ -176,8 +178,8 @@ static void copy(char *d, size_t cap, const UBYTE *s, ULONG n)
 static void pump(struct Library *DNSSDBase, mcp_find *f, DNSSDSessionRef s)
 {
     int i, active = 0;
-    for (i = 0; i < MAX_OPS; i++) active += f->ops[i].state == OP_RESOLVING;
-    for (i = 0; i < MAX_OPS && active < RESOLVING; i++)
+    for (i = 0; i < f->cap; i++) active += f->ops[i].state == OP_RESOLVING;
+    for (i = 0; i < f->cap && active < RESOLVING; i++)
         if (f->ops[i].state == OP_PENDING) {
             struct TagItem tags[] = { { DNSSD_Interface, f->ops[i].iface }, { DNSSD_Timeout, 5 }, { TAG_DONE, 0 } };
             if (DNSSD_ResolveA(s, f->ops[i].name, "_agents._tcp", &f->ops[i].op, tags) != DNSSD_OK) {
@@ -197,7 +199,7 @@ static void add(mcp_find *f, const struct DNSSDEvent *e)
     const UBYTE *in = part(e, &e->de_Instance);
     int i, slot = -1;
     if (!in || e->de_Instance.dr_Size > 63) return;
-    for (i = 0; i < MAX_OPS; i++) {
+    for (i = 0; i < f->cap; i++) {
         if (f->ops[i].state == OP_FREE) { if (slot < 0) slot = i; }
         else if (f->ops[i].iface == e->de_Interface && nameeq(f->ops[i].name, in, e->de_Instance.dr_Size)) {
             int k;
@@ -225,8 +227,8 @@ static void found(struct Library *DNSSDBase, mcp_find *f, const struct DNSSDEven
     if (!proto || rl != 3 || memcmp(proto, "mcp", 3) || !path || !pl || path[0] != '/' || !target || !e->de_Port ||
         DNSSD_NameToText(target, e->de_Target.dr_Size, host, sizeof host) < 0) return;
     for (i = 0; i < pl; i++) if (path[i] <= 0x20 || path[i] >= 0x7F) return;
-    for (k = 0; k < MAX_OPS; k++) if (f->ops[k].state == OP_RESOLVING && f->ops[k].id == e->de_Operation) break;
-    if (k == MAX_OPS) return;
+    for (k = 0; k < f->cap; k++) if (f->ops[k].state == OP_RESOLVING && f->ops[k].id == e->de_Operation) break;
+    if (k == f->cap) return;
     DNSSD_Cancel(f->ops[k].op);                         /* once is enough: a snapshot */
     f->ops[k].op = NULL;
     f->ops[k].state = OP_DONE;
@@ -265,7 +267,7 @@ static void gone(struct Library *DNSSDBase, mcp_find *f, const struct DNSSDEvent
     if (!in) return;
     for (i = 0; i < f->count; i++)
         if (f->found[i].iface == e->de_Interface && nameeq(f->found[i].name, in, e->de_Instance.dr_Size)) f->found[i].removed = 1;
-    for (i = 0; i < MAX_OPS; i++)
+    for (i = 0; i < f->cap; i++)
         if (f->ops[i].state != OP_FREE && f->ops[i].iface == e->de_Interface && nameeq(f->ops[i].name, in, e->de_Instance.dr_Size)) {
             if (f->ops[i].op) DNSSD_Cancel(f->ops[i].op);   /* its resolve goes with it */
             f->ops[i].op = NULL;
@@ -316,7 +318,7 @@ LONG find_run(mcp_find *f, ULONG ms)
             case DNSSD_EVENT_RESOLVED: found(DNSSDBase, f, e); break;
             case DNSSD_EVENT_LOST: again = 1; break;
             case DNSSD_EVENT_END:
-                for (i = 0; i < MAX_OPS; i++)
+                for (i = 0; i < f->cap; i++)
                     if (f->ops[i].state == OP_RESOLVING && f->ops[i].id == e->de_Operation) { f->ops[i].op = NULL; f->ops[i].state = OP_DONE; }
                 if (browse && e->de_Operation == DNSSD_OperationID(browse)) again = 2;
                 break;
@@ -327,7 +329,7 @@ LONG find_run(mcp_find *f, ULONG ms)
             /* What was resolving is dropped; what was known must be seen again, or it is said
              * removed at the end. */
             f->gen++;
-            for (i = 0; i < MAX_OPS; i++) {
+            for (i = 0; i < f->cap; i++) {
                 if (f->ops[i].op && again == 1) DNSSD_Cancel(f->ops[i].op);
                 f->ops[i].op = NULL;
                 if (f->ops[i].state == OP_RESOLVING || f->ops[i].state == OP_PENDING) f->ops[i].state = OP_FREE;
