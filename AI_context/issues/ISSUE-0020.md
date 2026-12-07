@@ -7,7 +7,7 @@ type: feature
 owner: jaime
 milestone: none
 created_at: 2026-12-06
-updated_at: 2026-12-06
+updated_at: 2026-12-07
 blockers: []
 depends_on: [ISSUE-0013]
 ---
@@ -47,3 +47,6 @@ ISSUE-0013 closed with TLS working on hosted AROS, server and client, through mc
 # Log
 
 - 2026-12-06: created at the close of ISSUE-0013 (T5).
+- 2026-12-07: from ISSUE-0027 (closed), recorded here:
+  - `ardamcp` on m68k stays plaintext only and unannounced until entropy exists;
+  - certificate provisioning on AROS applies to `ardamcp` as to `mcpserver`.

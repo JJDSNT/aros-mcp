@@ -1,7 +1,7 @@
 ---
 id: ISSUE-0010
 title: "Tool security MUSTs"
-status: review
+status: done
 priority: high
 type: feature
 owner: jaime
@@ -52,3 +52,12 @@ Per-tool exposure policy (default deny), a call rate bound, and a written rule f
     The library is unchanged; moving the policy there is for ISSUE-0030.
   - **The benches:** 24 hosted scripts pass `LABPLAIN`; they were not run again.
   - **Hosted:** the policy's 7 checks passed in `oc0027.script`.
+- 2026-12-07: **closed with the maintainer's approval.**
+  - **The evidence, kept as recorded:** hosted `oc0027.script`, run 1, 16 passed and 1 failed
+    ([note](../research/2026-12-07-i0010-i0027.md)). The failure was the checker's, not the
+    product's: its pattern expected a dotted address, and `mcpdiscover` prints the announced host
+    name (`https://arosbox.local:8443/mcp`). The pattern was corrected afterwards; the test was not
+    repeated.
+  - **The remaining limitation goes to its own front:** the policy lives in the programs
+    (`src/app/mcp_secopt`), not in mcp.library. Whether the library should enforce it is
+    [ISSUE-0030](ISSUE-0030.md)'s.

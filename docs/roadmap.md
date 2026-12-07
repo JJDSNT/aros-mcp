@@ -15,7 +15,8 @@ Status (2026-12-07): the gates' internal work is closed in ISSUE-0001 (core), 00
 0003 (hosted server) and 0012 (the internal mcp.library, L1 to L6). M3's DNS-SD is in ISSUE-0014, done. No conformance is claimed
 (ISSUE-0004, open). The public ABI is not stable ([ISSUE-0030](../AI_context/issues/ISSUE-0030.md),
 backlog). Plaintext off loopback needs TLS or the lab's `LABPLAIN`
-([ISSUE-0010](../AI_context/issues/ISSUE-0010.md), in review with ISSUE-0027).
+([ISSUE-0010](../AI_context/issues/ISSUE-0010.md), done 2026-12-07). `ardamcp` has TLS, Bearer and
+https publication ([ISSUE-0027](../AI_context/issues/ISSUE-0027.md), done).
 
 Each gate records reproducible commands, versions, outcomes and known limitations. Test lifecycle properties as soon as the relevant mechanism exists; do not defer them to M4. Abnormal local task death is not a leak-free acceptance promise. Review public ABI only after prototype evidence. Prototypes exist for M0 to M3; no gate is closed and no conformance is claimed. State and evidence: AI_context/current_state.md.
 

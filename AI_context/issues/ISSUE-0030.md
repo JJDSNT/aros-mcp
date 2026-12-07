@@ -53,3 +53,6 @@ No implementation and no ABI freeze until the maintainer opens this front.
 # Log
 
 - 2026-12-07: created at the maintainer's request, at the close of ISSUE-0012.
+- 2026-12-07: from ISSUE-0010 and ISSUE-0027 (closed), recorded here: the plaintext policy (TLS or
+  `LABPLAIN` off loopback) lives in the programs' shared `src/app/mcp_secopt`. Whether mcp.library
+  should enforce it is to be judged with the ABI. No decision is taken.
