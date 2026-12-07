@@ -1,0 +1,40 @@
+; ISSUE-0024 O8(a), demonstration: ARDA's read-only diagnostics reached by the OpenCode engine
+; through the patched app. ARDA (SYS:Developer/Debug/ARDA) on loopback; ardamcp exposes four
+; read-only tools on 8780, plaintext, not published (a manual lab entry in the app's managed file,
+; arda-servers.cfg). The app sends its PROMPT once the server is settled; the engine's model (the
+; host's fake) calls arda_sysinfo. Host side: run_aros_host.sh with CHECK=app_arda_demo.py.
+; One app launch per boot (ISSUE-0026). Stage marks in SYS:out/stage.*.
+Copy C:mcp.library LIBS:
+Execute SYS:System/Network/AROSTCP/S/startnet
+Wait 12
+Run >SYS:out/arda-agent.log SYS:Developer/Debug/ARDA
+Wait 2
+Run >SYS:out/ardamcp.log C:ardamcp EXPOSE arda_version arda_sysinfo arda_memory arda_tasks LISTEN 0.0.0.0 PORT 8780 HOST 192.168.166.2
+Copy C:arda-servers.cfg SYS:out/mcp-servers
+Wait 4
+Echo >SYS:out/stage.arda x
+Echo >SYS:out/aros-done x
+Lab up
+If EXISTS SYS:out/engine-up
+  Skip run
+EndIf
+Wait 1
+Skip up BACK
+Lab run
+Echo >SYS:out/stage.app x
+C:OpenCode >SYS:out/app.out URL http://192.168.166.1:4096 PASSWORD pilot-aros-lab SERVERSLOG SYS:out/servers.log SERVERSCFG SYS:out/mcp-servers PROMPT "Show this AROS system's information." SECS 120
+Echo >>SYS:out/app.out "rc $RC"
+Echo >SYS:out/app-exit.txt x
+Status >ENV:pid COMMAND=C:ardamcp
+Break $pid C
+Status >ENV:apid COMMAND=SYS:Developer/Debug/ARDA
+Break $apid C
+Wait 4
+Echo >SYS:out/all-done x
+Lab hold
+If EXISTS SYS:out/host-done
+  Skip end
+EndIf
+Wait 1
+Skip hold BACK
+Lab end

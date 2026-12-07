@@ -15,7 +15,7 @@ Engine rows of the servers it added carry their URL, so they merge with their DN
 (Source Engine+DNS-SD). Under the list: Name, URL and Token file fields, Add and Remove; picking a
 discovered row fills Name and URL. oc_app gains oc_app_mcp_add, oc_app_mcp_remove,
 oc_app_mcp_refresh and oc_app_mcp_seq. Options: SERVERSCFG/K (another file); bench steps
-MCPADDFOUND/K with MCPTOKEN/K, and MCPREMOVE/K. The new strings are English only.
+MCPADDFOUND/K with MCPTOKEN/K, and MCPREMOVE/K. The new strings are English only. An unattended PROMPT waits until every managed server is settled on the engine.
 
 --- a/app/oc_app.h
 +++ b/app/oc_app.h
@@ -188,7 +188,7 @@ MCPADDFOUND/K with MCPTOKEN/K, and MCPREMOVE/K. The new strings are English only
              G.nsmcp++;
          }
          if (!S.l.count) {
-@@ -1363,15 +1392,195 @@
+@@ -1363,15 +1392,212 @@
      S.w = mcp_watch_start(&c, &why);
  }
  
@@ -293,6 +293,23 @@ MCPADDFOUND/K with MCPTOKEN/K, and MCPREMOVE/K. The new strings are English only
 +
 +static ULONG now_s(void);
 +
++/* The managed servers are applied and the engine has settled each (connected, failed, needs_auth
++ * or disabled; not pending, not missing). An unattended PROMPT waits for it, as for AROSTOOLS. */
++static int servers_settled(void)
++{
++    const json_t *mcp;
++    int k;
++    if (!S.cfg.count) return 1;
++    if (!G.oc || S.dirty) return 0;
++    mcp = json_object_get(oc_app_info(G.oc), "mcp");
++    if (!json_is_array(mcp)) return 0;
++    for (k = 0; k < S.cfg.count; k++) {
++        const char *st = engine_status(mcp, S.cfg.e[k].name);
++        if (!st || !strcmp(st, "pending")) return 0;
++    }
++    return 1;
++}
++
 +/* Called on every turn of the main loop: never waits. */
 +static void servers_tick(void)
 +{
@@ -384,7 +401,7 @@ MCPADDFOUND/K with MCPTOKEN/K, and MCPREMOVE/K. The new strings are English only
  static void aros_attach(void)
  {
      oca_cfg c;
-@@ -1453,6 +1662,7 @@
+@@ -1453,6 +1679,7 @@
      pages[1] = T(MSG_PAGE_PROVIDERS);
      pages[2] = T(MSG_PAGE_PLUGINS);
      pages[3] = T(MSG_PAGE_WORKTREES);
@@ -392,7 +409,7 @@ MCPADDFOUND/K with MCPTOKEN/K, and MCPREMOVE/K. The new strings are English only
      Object *bcon, *bdis, *bref, *bclose, *bkey, *bunkey, *bcheck, *bupd, *bwtc, *bwtr, *bwto;
      Object *w = WindowObject,
          MUIA_Window_Title, (IPTR)T(MSG_STATUS_TITLE),
-@@ -1471,6 +1681,17 @@
+@@ -1471,6 +1698,17 @@
                                  Child, (IPTR)(bcon = SimpleButton(T(MSG_CONNECT_BTN))),
                                  Child, (IPTR)(bdis = SimpleButton(T(MSG_DISCONNECT))),
                              End),
@@ -410,7 +427,7 @@ MCPADDFOUND/K with MCPTOKEN/K, and MCPREMOVE/K. The new strings are English only
                          End),
                          Child, (IPTR)BalanceObject, End,
                          Child, (IPTR)labelled(T(MSG_CHANGED_FILES), G.sfiles = string_list()),
-@@ -1536,10 +1757,11 @@
+@@ -1536,10 +1774,11 @@
      struct { Object *o; ULONG id; } b[] = { { bcon, ID_SCONNECT }, { bdis, ID_SDISCONNECT }, { bref, ID_SREFRESH },
          { bclose, ID_SCLOSE }, { bkey, ID_SETKEY }, { bunkey, ID_REMOVEKEY }, { bcheck, ID_PLUGCHECK },
          { bupd, ID_PLUGUPDATE }, { bwtc, ID_WTCREATE }, { bwtr, ID_WTREMOVE }, { bwto, ID_WTOPEN },
@@ -423,7 +440,7 @@ MCPADDFOUND/K with MCPTOKEN/K, and MCPREMOVE/K. The new strings are English only
      Object *lv = (Object *)XGET(G.sfiles, MUIA_Parent);
      if (lv) DoMethod(lv, MUIM_Notify, MUIA_Listview_DoubleClick, TRUE, (IPTR)G.app, 2, MUIM_Application_ReturnID, ID_SFILE);
      lv = (Object *)XGET(G.skeys, MUIA_Parent);
-@@ -2481,6 +2703,7 @@
+@@ -2481,6 +2720,7 @@
      case ID_STATUS: set(G.swin, MUIA_Window_Open, TRUE); oc_app_info_refresh(G.oc); break;
      case ID_SREFRESH: oc_app_info_refresh(G.oc); break;
      case ID_SCONNECT: case ID_SDISCONNECT: mcp_act(id == ID_SCONNECT); break;
@@ -431,7 +448,7 @@ MCPADDFOUND/K with MCPTOKEN/K, and MCPREMOVE/K. The new strings are English only
      case ID_AATTACH: aros_attach(); break;
      case ID_ADETACH: aros_detach(); break;
      case ID_SFILE:
-@@ -2679,10 +2902,12 @@
+@@ -2679,10 +2919,12 @@
      /* URL, PASSWORD, SECS, PROMPT, SAVE, AUTOFORM, FIND, TOGGLE, FOLDER, DIFF, REVERT, FILE, SEARCH, STATUS, MCP,
       * LANG (15), DROP (16), ALERTS (17), KEYTEST (18), WORKTREE (19), PLUGINS (20), TABS (21), UPDATE (22),
       * aros-mcp: AROSTOOLS (23), attach these tools once connected; AROSLOG (24), the bridge's event log;
@@ -447,7 +464,7 @@ MCPADDFOUND/K with MCPTOKEN/K, and MCPREMOVE/K. The new strings are English only
                                    (IPTR *)args, NULL);
      if (!rda) { PrintFault(IoErr(), "OpenCode"); return 10; }
      const char *url = (const char *)args[0], *pw = (const char *)args[1], *prompt = (const char *)args[3];
-@@ -2690,6 +2915,19 @@
+@@ -2690,6 +2932,19 @@
      const char *find = (const char *)args[6];
      G.autoform = args[5] != 0;
      if (args[26]) snprintf(S.log, sizeof S.log, "%s", (const char *)args[26]);   /* aros-mcp O7 */
@@ -467,3 +484,11 @@ MCPADDFOUND/K with MCPTOKEN/K, and MCPREMOVE/K. The new strings are English only
      G.notify_all = args[17] != 0;
      const char *drop = (const char *)args[16], *keytest = (const char *)args[18], *wtname = (const char *)args[19];
      int statusish = args[13] || args[14] || keytest || wtname || args[20];
+@@ -2963,6 +3218,7 @@
+         }
+         if (connected && prompt && !prompted && (!folder || folder_done) && (!drop || G.drops || *G.last_drop)
+             && (!args[23] || X.attached)                /* aros-mcp: AROSTOOLS, the prompt waits for them */
++            && servers_settled()                        /* aros-mcp O8: and for the managed servers */
+             && !strcmp(oc_app_connection(G.oc), "connected")) {
+             char *u = strdup(prompt);
+             if (u && oc_app_submit(G.oc, u) == 0) G.prompt_sent = 1;

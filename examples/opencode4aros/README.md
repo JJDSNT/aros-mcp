@@ -278,6 +278,12 @@ Then either front end.
 
 ![Managed servers: AROS-O8 merged with its announcement, lab in error](img/o8a-mcp-servers.png)
 
+ARDA's read-only diagnostics, added by hand as a lab entry (`arda`, `http://…:8780/mcp`), and a
+call to `arda_sysinfo` made by the engine:
+
+![ARDA connected in the list](img/o8a-arda-servers.png)
+![The arda_sysinfo call in the transcript](img/o8a-arda-call.png)
+
 ![mcpattach on hosted AROS during a call](img/mcpattach.png)
 
 The engine then offers the tools to its model as `tools.<name>.<tool>`.
