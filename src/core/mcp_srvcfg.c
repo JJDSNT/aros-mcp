@@ -174,6 +174,7 @@ int mcp_srvcfg_token(const char *path, char *buf, size_t n)
     if (!n) return -1;
     buf[0] = 0;
     if (!path || !*path || !(f = fopen(path, "rb"))) return -1;
+    setvbuf(f, NULL, _IONBF, 0);                        /* no copy of the token left in stdio's buffer */
     while ((ch = fgetc(f)) != EOF) {
         if (len + 1 >= n) { len = n; break; }           /* too long: refused, not cut */
         buf[len++] = (char)ch;

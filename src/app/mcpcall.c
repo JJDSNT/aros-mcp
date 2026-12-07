@@ -41,6 +41,7 @@ static int token_file(char *buf, size_t cap)
     size_t n;
     if (!p) return 0;
     if (!(f = fopen(p, "r"))) return -1;
+    setvbuf(f, NULL, _IONBF, 0);    /* no copy of the token left in stdio's buffer */
     if (!fgets(buf, (int)cap, f)) buf[0] = 0;
     fclose(f);
     n = strcspn(buf, "\r\n");
@@ -112,7 +113,7 @@ int main(int argc, char **argv)
         c = McpCallCreate(t);
     }
     free(ca);                       /* copied into the call, the token too */
-    memset(token, 0, sizeof token);
+    { volatile char *p = token; size_t k; for (k = 0; k < sizeof token; k++) p[k] = 0; }   /* not elided */
     if (!c) { printf("FAILED: %s\n", err ? err : "no call"); CloseLibrary(McpLibBase); return 20; }
     rc = McpCallRun(c, argv[4], argc > 5 ? argv[5] : NULL, argc > 6 ? argv[6] : NULL);
     if (getenv("MCP_ELAPSED")) printf("ELAPSED %lu\n", (unsigned long)McpCallQuery(c, MCPQC_ELAPSED));

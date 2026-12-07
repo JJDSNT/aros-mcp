@@ -136,6 +136,7 @@ int oca_cred_read(const char *path, char *buf, size_t cap, char *why, size_t why
     size_t n, i;
     *buf = 0;
     if (!f) { snprintf(why, whycap, "credential file: not readable"); return -1; }
+    setvbuf(f, NULL, _IONBF, 0);                /* no copy of the credential left in stdio's buffer */
     if (!fgets(buf, (int)cap, f)) buf[0] = 0;
     fclose(f);
     n = strcspn(buf, "\r\n");
@@ -155,6 +156,7 @@ int oca_cred_write(const char *path, const char *value, char *why, size_t whycap
 #ifdef __AROS__
     FILE *f = fopen(path, "w");
     if (!f) { snprintf(why, whycap, "credential file: cannot write it"); return -1; }
+    setvbuf(f, NULL, _IONBF, 0);
     ok = fwrite(value, 1, n, f) == n && fputc('\n', f) != EOF;
     ok = fclose(f) == 0 && ok;
     SetProtection((CONST_STRPTR)path, FIBF_EXECUTE);    /* owner RWD, no group or other bits */

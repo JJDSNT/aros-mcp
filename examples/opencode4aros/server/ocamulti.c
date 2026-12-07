@@ -116,7 +116,7 @@ static void add(char *line)
     a.server.token = token;
     a.server.tls_ca = ca;
     if (oca_multi_add(&M, &a)) say("error", "add not taken");
-    if (token) { memset(token, 0, strlen(token)); free(token); }
+    if (token) { volatile char *p = token; size_t k, n = strlen(token); for (k = 0; k < n; k++) p[k] = 0; free(token); }
     free(ca);
 }
 
