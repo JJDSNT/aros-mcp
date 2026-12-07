@@ -1,6 +1,6 @@
 # Current state — aros-mcp
 
-Updated: 2026-12-06
+Updated: 2026-12-07
 
 ## Now (2026-12-06)
 
@@ -67,7 +67,11 @@ superseded in part):
   run), screenshots, benches.
 - **O5.1** ([ISSUE-0025](issues/ISSUE-0025.md), [note](research/2026-12-06-opencode-o51.md)),
   **closed 2026-12-06 with the maintainer's approval** (remaining limitations kept in the issue);
-  Phase 2 planned (ISSUE-0024), under review, not started:
+  Phase 2 approved 2026-12-06 (ISSUE-0024, decisions recorded there), in sequence. **O6 done
+  2026-12-07**, reported and awaiting review ([note](research/2026-12-07-opencode-o6.md)):
+  `mcp_disc` (host, 29 checks), `mcp_watch` and `mcpdiscover WATCH` (hosted 19/19, m68k 17/17
+  with memory); `McpFind`'s fixed 16 instances per run fixed. O7 is next after review. O5.1's
+  results:
   - the patched app unattended (`SECS`, `PROMPT`, `AROSTOOLS`): 7 checks;
   - the native era independent of the engine's, read from endpoint counters; two clients in one
     location; cancel at both pre-send points made deterministic by bench-only gates; WSS on the

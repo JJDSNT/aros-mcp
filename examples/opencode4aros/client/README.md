@@ -1,6 +1,9 @@
 # client/: phase 2, AROS as an MCP client front end for the engine (O6 to O10)
 
-Nothing is built here yet. Phase 2 is assessed and not started:
+Phase 2 is approved and runs in sequence. O6 is done, and nothing of it lives here: discovery is
+generic ([`src/core/mcp_disc`](../../../src/core/mcp_disc.h),
+[`src/app/mcp_watch`](../../../src/app/mcp_watch.h), `mcpdiscover WATCH`) and is what this front
+end will use from O7. Issue and plan:
 [ISSUE-0024](../../../AI_context/issues/ISSUE-0024.md), plan in
 [opencode-interoperability.md](../../../docs/opencode-interoperability.md).
 

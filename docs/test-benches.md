@@ -372,3 +372,26 @@ with `-j1`.
       left by a run killed before its trap had answered in place of the new one.
 - `run_hosted.py` now waits up to 30 s for the host command after the AROS script ends: its rc was
   read as None when the host side finished a moment later.
+
+## Phase 2 benches (ISSUE-0024)
+
+### O6: discovery followed over time
+
+- **Host:** `make test` runs `build/test_disc` (the `mcp_disc` directory, 29 checks).
+- **Hosted AROS:** `tests/aros/o6watch.script` with `run_hosted.py ... --no-gate --trigger aros-done
+  -- python3 -u tests/aros/o6watch_host.py`, with `AROS_HOST_TAP=1` and Avahi on the host
+  (`avahi-publish`). The bench directory holds `mcp.library`, `mcpserver` and `mcpdiscover`
+  through the library, `mcptls.bin`, and a certificate and key as `authn.crt` and `authn.key`
+  (from `tests/opencode/aros51_certs.py`).
+  - The host publishes, aliases and withdraws instances, 40 of them beyond the bound of 32.
+  - It reads `SYS:out/watch.log` as it grows, complete lines only.
+  - It drives the script with `stop-server` and `stop-watch`.
+- **m68k:** `tests/aros/o6m68k.script` with `run_amiga.py ... --boot-timeout 150 --stall 60
+  --trigger aros-done -- python3 -u tests/aros/o6watch_host.py` and `O6_M68K=1`.
+  - The bench directory holds the m68k `mcp.library` and `mcpdiscover`.
+  - There is no endpoint and no TLS. Waits are scaled by `O6_SCALE` (default 3).
+  - `Avail FLUSH` runs at four points, and `WATCH mem` gives the process's own figures.
+- Run the hosted and m68k benches one after the other, never together: both publish the same
+  instance names on the host's Avahi.
+- Results: [the O6 note](../AI_context/research/2026-12-07-opencode-o6.md).
+

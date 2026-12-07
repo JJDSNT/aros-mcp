@@ -1,7 +1,7 @@
 ---
 id: ISSUE-0024
 title: "OpenCode pilot phase 2: AROS as an MCP client front end for the engine (O6 to O10)"
-status: review
+status: in-progress
 priority: medium
 type: feature
 owner: jaime
@@ -68,7 +68,22 @@ In short:
 
 Nothing here waits for aros-websockets or for the TLS consolidation.
 
-# Updated plan after O5.1 (2026-12-06, proposed, under the maintainer's review)
+# Maintainer's decisions (2026-12-06)
+
+Phase 2 approved, steps in sequence, each validated and reported before the next; O6 first.
+
+1. DNS-SD follows the draft: a discovered endpoint is https. Plaintext endpoints only by manual
+   configuration, in a lab.
+2. The app's "MCP servers" list is extended (through `patches/`).
+3. The front end's settings persist in `ENVARC:`, without secrets.
+4. `McpFind` is polled periodically; no change-notification ABI.
+5. Bounds: 32 discovery entries; 4 bridged servers by default, configurable up to 8.
+6. O9: mcp.library stays the generic infrastructure for consuming remote capabilities; reusable
+   function goes there or in generic modules, not into the OpenCode bridge. OpenCode4Aros stays a
+   reference implementation.
+7. m68k: discovery and memory measurement only; the entropy investigation is not resumed here.
+
+# Updated plan after O5.1 (2026-12-06, approved with the decisions above)
 
 Nothing starts before the maintainer approves this plan. It revises the assessment above with
 what phase 1 and O5.1 settled.
@@ -117,6 +132,20 @@ what phase 1 and O5.1 settled.
 ## Steps
 
 ### O6: discovery in the front end (read-only)
+
+**Done 2026-12-07, awaiting the maintainer's review** ([note](../research/2026-12-07-opencode-o6.md)).
+Built generic, not in the bridge:
+
+- `src/core/mcp_disc`: the directory, keyed by endpoint;
+- `src/app/mcp_watch`: the AROS process polling `McpFindRun`;
+- `mcpdiscover WATCH`.
+
+mcp.library: `McpFind` followed at most 16 instances per run whatever `MCPD_Max` said. It now
+follows as many as it keeps, with no ABI change.
+
+Results: host 29 checks; hosted AROS 19/19; m68k 17/17 with memory figures.
+
+The plan as approved, for reference:
 
 - **Deliverable:** `client/oca_disc` runs `McpFindRun` periodically with a bound, in the front
   end's own process, never in the window's task. It keeps a fixed table (16 to 32 entries) and
@@ -243,5 +272,6 @@ None of these blocks the hosted work.
   servers" list (O7 must show them from the bridge).
 - The bridge's layers (`oca_core`, `oca_bridge`, a caller, `oca_link`, `oca_front`) are the base
   for O9.
-- 2026-12-06: O5.1 closed (approved). Phase 2 not started: the updated plan above awaits review.
+- 2026-12-06: O5.1 closed (approved). Phase 2 approved with the decisions above.
+- 2026-12-07: O6 done and reported; O7 waits for the maintainer's review of O6.
 
