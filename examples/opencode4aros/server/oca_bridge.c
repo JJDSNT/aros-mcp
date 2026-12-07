@@ -31,6 +31,7 @@ static void worker(void *arg, int i)
     oca_caller *c = oca_caller_new(&b->cfg, i, &why);
     LOCK(b);
     w->caller = c;
+    w->why = c ? NULL : why;                    /* kept: the catalog names it when no worker can call */
     w->dead = c == NULL;
     UNLOCK(b);
     b->net.ops.wake_owner(b->net.ops.ctx);
@@ -184,17 +185,29 @@ static int idle(oca_bridge *b, long ms)
     return QUIT(b) ? 1 : 0;
 }
 
-/* The catalog for the next connection, through a free worker. 0 kept some tools. */
+/* The catalog for the next connection, through a free worker. 0 kept some tools; -1 try again
+ * later; -2 the native endpoint refused the token; -3 no worker can make a native call (the
+ * configuration: a token the library refuses, no TLS library...); -4 the native certificate failed
+ * verification. -2 to -4 are not retried: a retry cannot mend them. */
 static int catalog(oca_bridge *b)
 {
     int i = -1, k;
     uint32_t end = plat_ms(&b->net) + (uint32_t)b->cfg.call_timeout_ms + 5000;
     while (i < 0) {
-        int j;
+        int j, dead = 0;
+        const char *why = NULL;
         LOCK(b);
-        for (j = 0; j < OCA_SLOTS; j++)
+        for (j = 0; j < OCA_SLOTS; j++) {
+            if (b->wk[j].dead) { dead++; if (!why) why = b->wk[j].why; }
             if (!b->wk[j].dead && b->wk[j].caller && b->core.slot[j].state == OCA_FREE && !b->wk[j].has_job && !b->wk[j].done) { i = j; break; }
+        }
         UNLOCK(b);
+        if (i < 0 && dead == OCA_SLOTS) {      /* every worker failed to make its caller: the same cause for all */
+            char t[300];
+            snprintf(t, sizeof t, "no native call can be made: %s", why ? why : "the caller was refused");
+            note(b, OCA_EV_NOTE, t);
+            return -3;
+        }
         if (i < 0 && wait_once(b, 1000)) return -1;    /* a completion frees a worker and wakes this */
         if ((int32_t)(end - plat_ms(&b->net)) <= 0) { note(b, OCA_EV_NOTE, "no free worker for the catalog"); return -1; }
     }
@@ -210,9 +223,14 @@ static int catalog(oca_bridge *b)
             b->wk[i].done = 0;
             UNLOCK(b);
             if (r.outcome != OCA_R_OK || r.kind != OCA_K_RESULT) {
-                char t[120];
-                snprintf(t, sizeof t, "the native endpoint did not list its tools (%s)", oca_outcome_name(r.outcome));
+                char t[300];
+                if (r.outcome == OCA_R_TLS)     /* the reason, and whether the certificate itself failed */
+                    snprintf(t, sizeof t, "the native endpoint did not list its tools (tls: %s%s)", r.why ? r.why : "handshake failed",
+                             r.tls_flags ? "; the certificate failed verification" : "");
+                else
+                    snprintf(t, sizeof t, "the native endpoint did not list its tools (%s)", oca_outcome_name(r.outcome));
                 note(b, OCA_EV_NOTE, t);
+                if (r.outcome == OCA_R_TLS && r.tls_flags) return -4;
                 return r.outcome == OCA_R_AUTH ? -2 : -1;   /* ADR 015: its token refused: not retried */
             }
             k = oca_set_catalog(&b->core, b->wk[i].answer, r.len, b->cfg.tools);
@@ -242,6 +260,7 @@ int oca_bridge_run(oca_bridge *b, const oca_cfg *cfg)
     int i, k0;
     char t[300];
     b->cfg = *cfg;
+    b->stop = OCA_STOP_NONE;
     if (!plat_init(&b->net)) return -1;
     ops.ctx = b;
     oca_init(&b->core, &ops, "aros-mcp-bridge", "0.1");
@@ -259,7 +278,13 @@ int oca_bridge_run(oca_bridge *b, const oca_cfg *cfg)
         note(b, OCA_EV_STATE, "listing the native tools");
         if ((k0 = catalog(b)) != 0) {
             if (QUIT(b)) break;
-            if (k0 == -2) { note(b, OCA_EV_STATE, "stopped: the native endpoint refused its token (HTTP 401); not retried"); break; }
+            if (k0 == -2) { b->stop = OCA_STOP_NATIVE_AUTH; note(b, OCA_EV_STATE, "stopped: the native endpoint refused its token (HTTP 401); not retried"); break; }
+            if (k0 == -3) { b->stop = OCA_STOP_NATIVE_CALLER; note(b, OCA_EV_STATE, "stopped: no native call can be made (see the note); not retried"); break; }
+            if (k0 == -4) {
+                b->stop = OCA_STOP_NATIVE_CERT;
+                note(b, OCA_EV_STATE, "stopped: the native endpoint's certificate failed verification (check NATIVECA and NATIVENAME); not retried");
+                break;
+            }
             snprintf(t, sizeof t, "retrying in %ld ms", delay);
             note(b, OCA_EV_STATE, t);
             if (idle(b, delay)) break;
@@ -271,6 +296,7 @@ int oca_bridge_run(oca_bridge *b, const oca_cfg *cfg)
         b->dropped = 0;
         if (oca_link_open(&b->link, cfg->engine, cfg->name, cfg->dir, cfg->password, cfg->engine_ca, LINK_MAX, LINK_QUEUE, wake, b)) {
             snprintf(t, sizeof t, "not attached: %s", b->link.why);
+            b->stop = OCA_STOP_ENGINE_LINK;
             note(b, OCA_EV_STATE, t);
             break;
         }
@@ -296,6 +322,7 @@ int oca_bridge_run(oca_bridge *b, const oca_cfg *cfg)
             snprintf(t, sizeof t, "disconnected: %s", b->link.ws && !b->dropped && !QUIT(b) && b->link.why[0] ? b->link.why : "closed here");
         } else if (b->link.status == 401) {        /* ADR 015: credentials refused; a retry cannot help */
             oca_link_close(&b->link);
+            b->stop = OCA_STOP_ENGINE_AUTH;
             note(b, OCA_EV_STATE, "not attached: HTTP 401, the engine refused the credentials (pair again, or check the password); not retried");
             break;
         } else if (b->link.status)

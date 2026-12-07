@@ -185,13 +185,13 @@ int main(int argc, char **argv)
     rc = oca_bridge_run(B, &cfg);
     __atomic_store_n(&stop_poll, 1, __ATOMIC_RELEASE);
     pthread_join(th, NULL);
-    printf("{\"ev\":\"exit\",\"rc\":%d,\"calls\":%lu,\"answered\":%lu,\"cancelled\":%lu,\"undeliverable\":%lu,\"busy\":%lu,\"malformed\":%lu,\"connects\":%lu}\n",
-           rc, B->core.calls, B->core.answered, B->core.cancelled, B->core.undeliverable, B->core.busy, B->core.malformed, B->connects);
-    rc = rc ? 1 : 0;
+    printf("{\"ev\":\"exit\",\"rc\":%d,\"stop\":%d,\"calls\":%lu,\"answered\":%lu,\"cancelled\":%lu,\"undeliverable\":%lu,\"busy\":%lu,\"malformed\":%lu,\"connects\":%lu}\n",
+           rc, B->stop, B->core.calls, B->core.answered, B->core.cancelled, B->core.undeliverable, B->core.busy, B->core.malformed, B->connects);
+    rc = rc ? 1 : B->stop != OCA_STOP_NONE ? 10 : 0;   /* a stop the bridge made by itself: 10, as mcpattach */
 end:
     free(B);
     free(native_ca);
-    memset(session, 0, sizeof session);
-    memset(ntoken, 0, sizeof ntoken);
+    { volatile char *p = session; size_t k; for (k = 0; k < sizeof session; k++) p[k] = 0; }   /* not elided */
+    { volatile char *p = ntoken; size_t k; for (k = 0; k < sizeof ntoken; k++) p[k] = 0; }
     return rc;
 }

@@ -22,7 +22,12 @@
  *   O5.1: ENGINECA: a PEM file of authorities for a wss:// engine (https:// in ENGINE), checked by
  *   curl. NATIVECA: a PEM file; the native endpoint is then spoken to only over TLS, verified
  *   (mcptls.library), against NATIVENAME (default its address). GATE: benches only, each call
- *   waits at the bridge's two gates until "release" in CMD. */
+ *   waits at the bridge's two gates until "release" in CMD.
+ *
+ * Exit status: 0 when it ended as asked (SECONDS, the window, Ctrl-C, "quit"); RETURN_ERROR (10)
+ * when the bridge stopped by itself for a cause a retry cannot mend (the engine or the native
+ * endpoint refused the credentials, a native token or certificate that cannot work, the engine's
+ * link that could not be opened); RETURN_FAIL (20) when it could not start. */
 #define MCP_VIA_LIB
 #include "../../../src/app/mcp_build.h"
 #include "oca_front.h"
@@ -280,6 +285,12 @@ int main(void)
                  (unsigned long)ticks, (unsigned long)maxgap, oca_front_lost(f), b->core.calls, b->core.answered, b->core.cancelled,
                  b->core.undeliverable, b->core.busy, b->connects);
         oca_front_log(f, line);
+        /* a stop the bridge made by itself, which a retry cannot mend: an error for scripts (Ash, 410340a) */
+        if (b->stop != OCA_STOP_NONE && !quitting) {
+            rc = RETURN_ERROR;
+            snprintf(line, sizeof line, "{\"ev\":\"exit\",\"stop\":%d,\"rc\":%d}", b->stop, rc);
+            oca_front_log(f, line);
+        }
     }
 out:
     oca_front_stop(f);                          /* quits and waits if still running */

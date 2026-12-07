@@ -8,6 +8,7 @@
 #endif
 #include "oca_bridge.h"
 #include "../../../src/net/mcp_call.h"
+#include "../../../src/core/mcp_http.h"
 #ifdef MCP_TLS
 #include "../../../src/net/mcp_tls.h"
 #endif
@@ -37,6 +38,11 @@ oca_caller *oca_caller_new(const oca_cfg *cfg, int index, const char **why)
     oca_caller *c = calloc(1, sizeof *c);
     (void)index;
     if (!c) { *why = "no memory"; return NULL; }
+    if (cfg->native_token && !mcp_http_token_ok(cfg->native_token)) {    /* as McpCallCreate refuses it */
+        *why = "invalid token: 16 to 256 characters of letters, digits, -._~+/ (and = at the end)";
+        free(c);
+        return NULL;
+    }
     snprintf(c->host, sizeof c->host, "%u.%u.%u.%u:%u", (unsigned)(cfg->native_ip >> 24), (unsigned)(cfg->native_ip >> 16 & 255),
              (unsigned)(cfg->native_ip >> 8 & 255), (unsigned)(cfg->native_ip & 255), (unsigned)cfg->native_port);
     snprintf(c->path, sizeof c->path, "%s", cfg->native_path ? cfg->native_path : "/mcp");
@@ -113,13 +119,25 @@ void oca_caller_run(oca_caller *c, const char *method, const char *tool, const c
     r.lst = c->lst; r.lstcap = sizeof c->lst; r.lnodes = c->lnodes; r.lncap = 4096;
 #ifdef MCP_TLS
     if (c->tls) {
-        if (mcp_tls_client_name(c->tls, c->tname)) { res->outcome = OCA_R_TLS; res->effect = OCA_F_NONE; res->kind = OCA_K_NONE; res->len = 0; return; }
+        if (mcp_tls_client_name(c->tls, c->tname)) {
+            res->outcome = OCA_R_TLS; res->effect = OCA_F_NONE; res->kind = OCA_K_NONE; res->len = 0;
+            res->why = "TLS: the name to verify was refused"; res->tls_flags = 0;
+            return;
+        }
         r.tls = mcp_tls_transport(c->tls);
     }
 #endif
     rc = mcp_run_call(&r, method, tool, args);
     res->len = 0;
     res->kind = OCA_K_NONE;
+    res->why = NULL;
+    res->tls_flags = 0;
+#ifdef MCP_TLS
+    if (rc == MCP_CALL_TLS && c->tls) {         /* as mcp.library: the reason and the verification flags */
+        res->why = mcp_tls_client_why(c->tls);
+        res->tls_flags = mcp_tls_client_flags(c->tls);
+    }
+#endif
     if (rc == MCP_CALL_REJECTED || rc == MCP_CALL_BADARGS || rc == MCP_CALL_STALE || rc == MCP_CALL_ERA || rc == MCP_CALL_AUTH) {
         res->outcome = outcome(rc); res->effect = OCA_F_NONE;
     } else if (rc == MCP_CALL_OK && r.kind == MCP_C_INVALID) {

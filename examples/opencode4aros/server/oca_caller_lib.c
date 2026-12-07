@@ -66,6 +66,12 @@ void oca_caller_run(oca_caller *c, const char *method, const char *tool, const c
     r->effect = (int)McpCallQuery(c->call, MCPQC_EFFECT);
     r->kind = OCA_K_NONE;
     r->len = 0;
+    r->why = NULL;
+    r->tls_flags = 0;
+    if (rc == MCPR_TLS) {                       /* the library keeps the run's reason and verification flags */
+        r->why = (const char *)McpCallQuery(c->call, MCPQC_TLS_WHY);
+        r->tls_flags = (unsigned long)McpCallQuery(c->call, MCPQC_TLS_FLAGS);
+    }
     if (rc == MCPR_OK && McpCallAnswer(c->call, &text, &len)) {
         if (len < cap) {
             memcpy(buf, text, len);

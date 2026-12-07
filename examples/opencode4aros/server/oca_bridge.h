@@ -63,6 +63,11 @@ enum { OCA_GATE_HANDED, OCA_GATE_ARMED };   /* taken by its worker, not armed; a
 typedef struct {
     int outcome, kind, effect;
     size_t len;
+    /* OCA_R_TLS: why (static, or NULL) and the certificate's verification flags (MBEDTLS_X509_BADCERT_*):
+     * non-zero is a verification failure, which a retry cannot mend; zero is a handshake that failed
+     * otherwise (the network, the peer), which may pass next time */
+    const char *why;
+    unsigned long tls_flags;
 } oca_result;
 
 /* The platform's caller, made in the worker's own task. arm, disarm and cancel run under the
@@ -79,6 +84,7 @@ void oca_caller_run(oca_caller *c, const char *method, const char *tool, const c
 
 typedef struct {
     oca_caller *caller;
+    const char *why;                /* why the caller could not be made (static), when dead */
     int has_job, running, armed, cancel, done, dead;
     const char *method, *tool, *args;
     oca_result res;
@@ -95,7 +101,12 @@ typedef struct {
     oca_link link;
     oca_worker wk[OCA_SLOTS];
     unsigned long connects;
+    int stop;                       /* why the bridge stopped by itself: OCA_STOP_*; 0 when asked to */
 } oca_bridge;
+
+/* A stop a retry cannot mend; programs report it in their exit code (mcpattach: RETURN_ERROR). */
+enum { OCA_STOP_NONE, OCA_STOP_ENGINE_AUTH, OCA_STOP_ENGINE_LINK, OCA_STOP_NATIVE_AUTH, OCA_STOP_NATIVE_CALLER,
+       OCA_STOP_NATIVE_CERT };
 
 /* Runs until quit or max_connects; in the net task. 0 normal end, -1 could not start. */
 int oca_bridge_run(oca_bridge *b, const oca_cfg *cfg);
