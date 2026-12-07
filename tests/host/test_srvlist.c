@@ -107,11 +107,24 @@ int main(void)
         mcp_srvlist_add(&l, ENGINE, "n", k, "");
     }
     CHECK(l.count == 8 && l.dropped == 2);
-    /* the same endpoint twice from one origin: the first name kept */
+    /* the same endpoint twice from one origin: under one name, one row; under two names (two
+     * registrations, two credentials), two rows with their own states; another origin joins the first */
     mcp_srvlist_clear(&l);
     mcp_srvlist_add(&l, ENGINE, "first", "https://h/mcp", "a");
-    mcp_srvlist_add(&l, ENGINE, "second", "https://H:443/mcp", "b");
+    mcp_srvlist_add(&l, ENGINE, "first", "https://H:443/mcp", "a");
     CHECK(l.count == 1 && !strcmp(l.rows[0].name[ENGINE], "first"));
+    mcp_srvlist_add(&l, ENGINE, "second", "https://H:443/mcp", "b");
+    CHECK(l.count == 2 && !strcmp(l.rows[1].name[ENGINE], "second") && !strcmp(l.rows[1].status[ENGINE], "b"));
+    mcp_srvlist_add(&l, FOUND, "inst", "https://h/mcp", "");
+    mcp_srvlist_finish(&l);
+    {
+        int fa = -1, b2 = -1;
+        for (int q = 0; q < l.count; q++) {
+            if (!strcmp(l.rows[q].name[ENGINE], "first")) fa = q;
+            if (!strcmp(l.rows[q].name[ENGINE], "second")) b2 = q;
+        }
+        CHECK(l.count == 2 && fa >= 0 && b2 >= 0 && (l.rows[fa].origins & 1u << FOUND) && !(l.rows[b2].origins & 1u << FOUND));
+    }
     /* no rows at all */
     mcp_srvlist_init(&l, NULL, 4, tags, 3);
     CHECK(mcp_srvlist_add(&l, ENGINE, "x", "https://h/mcp", "") == 1);

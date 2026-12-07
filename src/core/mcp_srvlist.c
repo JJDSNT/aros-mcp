@@ -98,11 +98,20 @@ static void addkey(mcp_sl_row *r, const char *k)
     if (k && *k && strcmp(r->key, k) && !*r->key2) copy(r->key2, sizeof r->key2, k);
 }
 
+/* A row this origin's entry may join: the origin is not on it yet, or under the same name. One
+ * origin's two names for one URL are two registrations (two credentials, say): two rows, so that
+ * neither's state hides the other's. */
+static int open_to(const mcp_sl_row *r, int origin, const char *name)
+{
+    return !(r->origins & 1u << origin) || !strcmp(r->name[origin], name ? name : "");
+}
+
 static int put(mcp_srvlist *l, int origin, const char *name, const char *k1, const char *k2, int url, const char *status)
 {
     mcp_sl_row *r = NULL, *r2 = NULL;
     int i;
     for (i = 0; i < l->count; i++) {
+        if (!open_to(&l->rows[i], origin, name)) continue;
         if (!r && same(&l->rows[i], k1)) r = &l->rows[i];
         else if (k2 && !r2 && same(&l->rows[i], k2)) r2 = &l->rows[i];
     }

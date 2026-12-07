@@ -16,7 +16,9 @@
  * discovered 192.168.166.2 announcing arosbox.local are one row. An entry without a URL (a local
  * stdio server, an attachment known only by name) is keyed by origin and name and merges with
  * nothing else. Names are never used to merge: two origins that use one name for two endpoints
- * are both shown, flagged MCP_SL_CLASH, never resolved silently.
+ * are both shown, flagged MCP_SL_CLASH, never resolved silently. One origin's two names for one
+ * URL (two registrations of an endpoint, with two credentials say) are two rows; another origin's
+ * entry for that URL joins the first of them.
  *
  * No field may hold a credential: the caller passes a URL without user info (one with user info is
  * refused) and never headers. */
