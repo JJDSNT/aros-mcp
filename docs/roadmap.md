@@ -11,6 +11,12 @@ The first goal is a small native, testable protocol implementation, not a comple
 | M4 | m68k validation plus modern architectures | Early footprint sampling in M0/M1; full stack/heap/binary/latency measurements, endian/alignment and low-memory tests, repeated lifecycle tests |
 | M5 | System MCP and application SDK; capability providers outside the library, in the form ADR 011 settles; see ADR 010 | Scoped OS tools, authorization; for providers, native CAMD ownership, real-time separation and tests with each side absent |
 
+Status (2026-12-07): the gates' internal work is closed in ISSUE-0001 (core), 0002 (ownership),
+0003 (hosted server) and 0012 (the internal mcp.library, L1 to L6). M3's DNS-SD is in ISSUE-0014, done. No conformance is claimed
+(ISSUE-0004, open). The public ABI is not stable ([ISSUE-0030](../AI_context/issues/ISSUE-0030.md),
+backlog). Tool security keeps plaintext off loopback as a recorded limitation
+([ISSUE-0010](../AI_context/issues/ISSUE-0010.md), open).
+
 Each gate records reproducible commands, versions, outcomes and known limitations. Test lifecycle properties as soon as the relevant mechanism exists; do not defer them to M4. Abnormal local task death is not a leak-free acceptance promise. Review public ABI only after prototype evidence. Prototypes exist for M0 to M3; no gate is closed and no conformance is claimed. State and evidence: AI_context/current_state.md.
 
 ## OpenCode interoperability (a parallel workstream)

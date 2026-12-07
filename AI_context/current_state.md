@@ -27,8 +27,13 @@ The remaining backlog. These issues stay open with their limitations; none is in
   - [ISSUE-0008](issues/ISSUE-0008.md): m68k run-time cost;
   - [ISSUE-0007](issues/ISSUE-0007.md): comparison with cMCP;
   - [ISSUE-0016](issues/ISSUE-0016.md): application.library;
-  - [ISSUE-0004](issues/ISSUE-0004.md): the official conformance tool.
-- **In review, awaiting the maintainer:** ISSUE-0001, 0002, 0003, 0009, 0010 and 0012.
+  - [ISSUE-0004](issues/ISSUE-0004.md): the official conformance tool;
+  - [ISSUE-0010](issues/ISSUE-0010.md): tool security, kept open. Plaintext off loopback should
+    later need an explicit lab option, distinct from `LISTEN`; not implemented;
+  - [ISSUE-0030](issues/ISSUE-0030.md): the public ABI of mcp.library (modularization,
+    asynchronous calls, the L6 points), with no decision taken in advance.
+- **Closed 2026-12-07 after the maintainer's review**, their limitations kept in each issue:
+  ISSUE-0001, 0002, 0003, 0009 (superseded) and 0012 (the internal library).
 
 ## Before (2026-12-06)
 
@@ -229,18 +234,18 @@ what was learned, apart from MCP: [principles](../docs/operation-lifecycle.md).
 
 | ID | Title | Milestone | Status | Priority |
 |---|---|---|---|---|
-| [0001](issues/ISSUE-0001.md) | Portable protocol core | M0a | review | critical |
-| [0002](issues/ISSUE-0002.md) | Request ownership state machine | M0b | review | critical |
-| [0003](issues/ISSUE-0003.md) | Read-only server on hosted AROS | M1 | review | critical |
+| [0001](issues/ISSUE-0001.md) | Portable protocol core | M0a | done (2026-12-07) | critical |
+| [0002](issues/ISSUE-0002.md) | Request ownership state machine | M0b | done (2026-12-07) | critical |
+| [0003](issues/ISSUE-0003.md) | Read-only server on hosted AROS | M1 | done (2026-12-07) | critical |
 | [0004](issues/ISSUE-0004.md) | Official conformance tool and Inspector | M0a | doing | high |
 | [0005](issues/ISSUE-0005.md) | subscriptions/listen versus ADR 004 | M1 | ready | high |
 | [0006](issues/ISSUE-0006.md) | Choose a project license | none | done | high |
 | [0007](issues/ISSUE-0007.md) | Compare with cMCP modules | M0 | backlog | medium |
 | [0008](issues/ISSUE-0008.md) | m68k run-time cost | M1 | backlog | medium |
-| [0009](issues/ISSUE-0009.md) | CAMD proof of concept | none | review | low |
-| [0010](issues/ISSUE-0010.md) | Tool security MUSTs | M1 | review | high |
+| [0009](issues/ISSUE-0009.md) | CAMD proof of concept | none | done (2026-12-07, superseded by ARDA and the ADR 011 trial) | low |
+| [0010](issues/ISSUE-0010.md) | Tool security MUSTs | M1 | open (plaintext off loopback: limitation recorded) | high |
 | [0011](issues/ISSUE-0011.md) | Client multi round-trip requests | M2 | ready | medium |
-| [0012](issues/ISSUE-0012.md) | Shared mcp.library and expunge | M2 | review (L1 to L6 done) | critical |
+| [0012](issues/ISSUE-0012.md) | Shared mcp.library and expunge | M2 | done (2026-12-07, internal library; ABI in 0030) | critical |
 | [0013](issues/ISSUE-0013.md) | TLS for advertised endpoints | M3 | done (2026-12-06, hosted; limitations recorded) | critical |
 | [0014](issues/ISSUE-0014.md) | DNS-SD gaps; publication and discovery through mcp.library | M3 | done (IPv6, several links, expiry left) | medium |
 | [0015](issues/ISSUE-0015.md) | Architectural exercises for the provider contracts | none | done | high |
@@ -251,6 +256,14 @@ what was learned, apart from MCP: [principles](../docs/operation-lifecycle.md).
 | [0020](issues/ISSUE-0020.md) | TLS follow-ups: m68k, blocking, provisioning, packaging | none | backlog (after dual-era) | medium |
 | [0021](issues/ISSUE-0021.md) | Dual-era MCP: 2025-11-25 and 2026-07-28, client and server | none | done (D0 to D3) | critical |
 | [0022](issues/ISSUE-0022.md) | Dual-era follow-ups: deferred protocol limitations | none | backlog | medium |
+| [0023](issues/ISSUE-0023.md) | OpenCode pilot phase 1 (O1 to O5) | none | done | high |
+| [0024](issues/ISSUE-0024.md) | OpenCode pilot phase 2 (O6 to O10) | none | done (2026-12-07; limits recorded) | medium |
+| [0025](issues/ISSUE-0025.md) | OpenCode pilot O5.1 | none | done | high |
+| [0026](issues/ISSUE-0026.md) | OpenCode4Aros app: a second launch in one hosted boot | none | open | medium |
+| [0027](issues/ISSUE-0027.md) | ardamcp: TLS, authentication, DNS-SD publication | none | open | medium |
+| [0028](issues/ISSUE-0028.md) | Hosted AROS: "Insufficient randomness" once on a WebSocket mask | none | open (observation) | low |
+| [0029](issues/ISSUE-0029.md) | Corrective step on Ash's validation of 410340a | none | done | high |
+| [0030](issues/ISSUE-0030.md) | mcp.library: evolution and stabilization of the public ABI | none | backlog | medium |
 
 ## Pinned revisions
 

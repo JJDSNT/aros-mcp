@@ -1,13 +1,13 @@
 ---
 id: ISSUE-0009
 title: "CAMD proof of concept"
-status: review
+status: done
 priority: low
 type: feature
 owner: jaime
 milestone: none
 created_at: 2026-11-30
-updated_at: 2026-11-30
+updated_at: 2026-12-07
 blockers: []
 depends_on: [ISSUE-0003]
 ---
@@ -53,3 +53,9 @@ MidiHub. Where it lives (own repository or an examples directory) is open.
   regression mcp.library needs: `camdprov` in the trial of ADR 011 (`trial.py`, drivers removed on
   m68k). No further MIDI-specific tests; the m68k crash of `camd.library` with the network MIDI
   drivers (2026-11-30) is not pursued here.
+- 2026-12-07: **closed as superseded, with the maintainer's approval.**
+  - ARDA is the demonstrator ([ISSUE-0018](ISSUE-0018.md), done), and the ADR 011 trial is the
+    regression (`camdprov`, C, D, A `--lib` 28 of 28, hosted and m68k).
+  - **Not verified here, and not blocking:** the two MidiHub-side steps (no mcp.library reference
+    in MidiHub; MidiHub runs without mcp.library) belong to aros-midihub.
+  - The log already records that the proof of concept did not validate provider independence.

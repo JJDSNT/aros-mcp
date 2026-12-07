@@ -1,13 +1,13 @@
 ---
 id: ISSUE-0012
 title: "Shared mcp.library and expunge"
-status: review
+status: done
 priority: critical
 type: feature
 owner: jaime
 milestone: M2
 created_at: 2026-11-30
-updated_at: 2026-12-05
+updated_at: 2026-12-07
 blockers: []
 depends_on: [ISSUE-0015, ISSUE-0017]
 ---
@@ -178,3 +178,17 @@ included; the library must refuse expunge then, and not guess.
   question for the ABI, recorded, not solved. [Evidence](../research/2026-12-05-l6-cost.md).
   **L1 to L6 done; to review.** Open for the ABI: the split of the library, async calls,
   publication through the library (ISSUE-0014, next).
+- 2026-12-07: **closed with the maintainer's approval, as the internal library done.** No stable ABI
+  is claimed.
+  - **Later use:** the library carried publication and discovery (ISSUE-0014), ARDA,
+    `mcptls.library` (T3), both protocol eras (D1 to D3), phase 1's bridge (`oca_caller_lib`),
+    `mcp_hub` and the app in phases 1 and 2. Ash built it with Clang on two SDKs (the ABI checks
+    passed) and ran it on real SMP hardware.
+  - **Limitations kept:**
+    - the ABI is provisional, with no public header;
+    - the library is monolithic, so a plain program pays more code than linked (principle 22);
+    - the client costs 2 to 4 ms more per call on m68k (per-run `plat_init`);
+    - there are no asynchronous calls;
+    - the two cases L5 states as not recoverable: a shell whose process lives on, and a plain
+      tool's code unloaded before its endpoint stops.
+  - **The public ABI's evolution** goes to [ISSUE-0030](ISSUE-0030.md) (backlog).
