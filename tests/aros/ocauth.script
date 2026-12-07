@@ -1,0 +1,60 @@
+; ADR 015 on hosted AROS: Bearer over TLS on mcpserver (mcptls.library) and the bridge paired with
+; the engine. The host side is tests/opencode/run_aros_host.sh with CHECK=aros_auth_check.py and
+; CERTS (tests/opencode/aros51_certs.py: authn.crt/.key, ntoken, nwrong, in C:).
+;   1. a token over plaintext without PLAINAUTH: refused at start (plain.log);
+;   2. endpoints: 8443 TLS with TOKENFILE (0.0.0.0, for the engine too); 8791 plaintext with
+;      PLAINAUTH (lab);
+;   3. mcpcall through mcp.library: the right token, a wrong one, none, over TLS; the right one on 8791;
+;   4. then the host drives the bridges: it writes SYS:out/next.script (mcpattach with PAIR, TOKENFILE,
+;      NATIVETOKEN...), which this script runs, one at a time, until SYS:out/bridges-done. Each step runs
+;      in a process of its own (Run Execute): an Execute nested here lost this script's loop.
+Copy C:mcp.library LIBS:
+Copy C:mcptls.bin LIBS:mcptls.library
+Execute SYS:System/Network/AROSTCP/S/startnet
+Wait 12
+C:mcpserver EXPOSE list_volumes PORT 8790 TOKENFILE C:ntoken RUNMS 3000 >SYS:out/plain.log
+Copy C:mcpserver RAM:ms8443
+Copy C:mcpserver RAM:ms8791
+Run >SYS:out/n8443.log RAM:ms8443 EXPOSE list_volumes LISTEN 0.0.0.0 PORT 8443 HOST 192.168.166.2 TLSCERT C:authn.crt TLSKEY C:authn.key TOKENFILE C:ntoken RUNMS 900000
+Run >SYS:out/n8791.log RAM:ms8791 EXPOSE list_volumes PORT 8791 TOKENFILE C:ntoken PLAINAUTH RUNMS 900000
+Wait 4
+SetEnv MCP_TLSCA C:authn.crt
+SetEnv MCP_TOKENFILE C:ntoken
+C:mcpcall 127.0.0.1 8443 /mcp tools/list >SYS:out/call_ok.txt
+SetEnv MCP_TOKENFILE C:nwrong
+C:mcpcall 127.0.0.1 8443 /mcp tools/list >SYS:out/call_wrong.txt
+UnSetEnv MCP_TOKENFILE
+C:mcpcall 127.0.0.1 8443 /mcp tools/list >SYS:out/call_none.txt
+UnSetEnv MCP_TLSCA
+SetEnv MCP_TOKENFILE C:ntoken
+C:mcpcall 127.0.0.1 8791 /mcp tools/list >SYS:out/call_plain.txt
+UnSetEnv MCP_TOKENFILE
+Echo >SYS:out/aros-done x
+Lab step
+If EXISTS SYS:out/next.script
+  Delete SYS:out/cur.script QUIET
+  Rename SYS:out/next.script SYS:out/cur.script
+  Run >NIL: Execute SYS:out/cur.script
+  Wait 2
+  Echo >SYS:out/step-done x
+EndIf
+If EXISTS SYS:out/bridges-done
+  Skip done
+EndIf
+Wait 1
+Skip step BACK
+Lab done
+Wait 4
+Status >ENV:pid COMMAND=RAM:ms8443
+Break $pid C
+Status >ENV:pid COMMAND=RAM:ms8791
+Break $pid C
+Wait 6
+Echo >SYS:out/all-done x
+Lab hold
+If EXISTS SYS:out/host-done
+  Skip end
+EndIf
+Wait 1
+Skip hold BACK
+Lab end

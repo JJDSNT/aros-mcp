@@ -24,6 +24,11 @@ cat > "$W/work/opencode.json" <<'J'
 }
 J
 PW=pilot-aros-lab
+# An engine left by an earlier run (killed before its trap) would answer in place of this one, with
+# another working directory: refuse to start rather than test against it.
+if curl -s -o /dev/null --max-time 2 http://192.168.166.1:4096/; then
+  echo "FAIL 192.168.166.1:4096 already answers: an engine from an earlier run? Stop it by its PID."; touch "$AROS_OUT/host-done"; exit 2
+fi
 (cd "$W/work" && HOME=$W/home XDG_CONFIG_HOME=$W/home/config XDG_DATA_HOME=$W/home/data \
   XDG_CACHE_HOME=$W/home/cache XDG_STATE_HOME=$W/home/state OPENCODE_SERVER_PASSWORD=$PW \
   exec "$BIN" serve --hostname 192.168.166.1 --port 4096 --print-logs --log-level info) > "$AROS_OUT/serve.log" 2>&1 &
