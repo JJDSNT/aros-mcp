@@ -1,7 +1,10 @@
 /* mcpdiscover [SECONDS] - MCP servers announced on the link, by
  * _mcp._sub._agents._tcp. Discovery is not trust: nothing is contacted.
  * Built with MCP_VIA_LIB, the discovery is mcp.library's (ISSUE-0014): the same lines, given at
- * the end of the time instead of as they come. */
+ * the end of the time instead of as they come. Also:
+ *   mcpdiscover WATCH SECONDS [MAX n] [RUN ms] [EVERY ms] [MISSES n]
+ * follows discovery over time (mcp_watch, ISSUE-0024 O6): ADDED, CHANGED, REMOVED and DROPPED
+ * lines as they happen, until SECONDS pass or Ctrl-C, then the table and a WATCH summary line. */
 #include "mcp_build.h"
 #ifdef MCP_VIA_LIB
 #include "../lib/mcplib_priv.h"
@@ -9,7 +12,80 @@
 #include <proto/exec.h>
 #include <stdio.h>
 #include <stdlib.h>
+#include "mcp_watch.h"
+#include <dos/dos.h>
+#include <proto/dos.h>
+#include <string.h>
 struct Library *McpLibBase;
+
+static void show_item(const char *what, const mcp_disc_item *it)
+{
+    printf("%s %s \"%s\" host %s", what, it->key, it->name, it->host);
+    if (it->version[0]) printf(" proto-ver %s", it->version);
+    printf("\n");
+    fflush(stdout);
+}
+
+static long arg(int argc, char **argv, const char *key, long d)
+{
+    int i;
+    for (i = 1; i + 1 < argc; i++) if (!strcasecmp(argv[i], key)) return atol(argv[i + 1]);
+    return d;
+}
+
+static int watch(int argc, char **argv)
+{
+    static const char *const kinds[] = { "", "ADDED", "CHANGED", "REMOVED", "DROPPED" };
+    mcp_watch_cfg cfg;
+    mcp_watch_stats st;
+    mcp_watch_ev ev;
+    mcp_watch *w;
+    const char *why = "";
+    long secs = argc > 2 ? atol(argv[2]) : 30, t;
+    mcp_disc_item *table;
+    int n, i, broke = 0;
+    memset(&cfg, 0, sizeof cfg);
+    cfg.cap = (int)arg(argc, argv, "MAX", 32);
+    cfg.run_ms = (ULONG)arg(argc, argv, "RUN", 3000);
+    cfg.every_ms = (ULONG)arg(argc, argv, "EVERY", 5000);
+    cfg.misses = (int)arg(argc, argv, "MISSES", 2);
+    printf("WATCH starting max %d run %lu every %lu misses %d\n", cfg.cap, (unsigned long)cfg.run_ms, (unsigned long)cfg.every_ms, cfg.misses);
+    fflush(stdout);
+    ULONG m0 = AvailMem(MEMF_ANY), m1, mmin, m2;     /* after the first output: stdout's buffer is not the watch's */
+    if (!(w = mcp_watch_start(&cfg, &why))) { printf("WATCH refused: %s\n", why); return 20; }
+    m1 = mmin = AvailMem(MEMF_ANY);
+    printf("WATCH started\n");
+    fflush(stdout);
+    for (t = 0; t < secs * 50 && !broke; t += 5) {
+        ULONG got = SetSignal(0, mcp_watch_mask(w) | SIGBREAKF_CTRL_C);
+        if (got & SIGBREAKF_CTRL_C) broke = 1;
+        while (mcp_watch_take(w, &ev)) show_item(kinds[ev.kind], &ev.it);
+        { ULONG m = AvailMem(MEMF_ANY); if (m < mmin) mmin = m; }
+        if (!broke) Delay(5);
+    }
+    while (mcp_watch_take(w, &ev)) show_item(kinds[ev.kind], &ev.it);
+    mcp_watch_stats_get(w, &st);
+    table = AllocVec((ULONG)st.cap * sizeof *table, MEMF_ANY);
+    n = table ? mcp_watch_snapshot(w, table, st.cap) : 0;
+    {
+        struct DateStamp a, b;
+        DateStamp(&a);
+        mcp_watch_stop(w);
+        DateStamp(&b);
+        for (i = 0; i < n; i++) show_item("TABLE", &table[i]);
+        if (table) FreeVec(table);
+        printf("WATCH runs %lu failed %lu count %d cap %d dropped %lu lost %lu last %ld stop_ms %ld%s\n", st.runs_ok, st.runs_failed,
+               st.count, st.cap, st.dropped, st.lost_events, (long)st.last_rc,
+               (long)(((b.ds_Minute - a.ds_Minute) * 60 * 50 + (b.ds_Tick - a.ds_Tick)) * 20), broke ? " (break)" : "");
+        /* What the watch took, as AvailMem saw it in this process: at start (its block, the find's
+         * block, its process), at the lowest while it ran (dnssd sessions and resolves included), and
+         * what was not back after it stopped. Other tasks' allocations show too: a quiet system only. */
+        m2 = AvailMem(MEMF_ANY);                    /* after the snapshot's copy is freed */
+        printf("WATCH mem start %ld peak %ld kept_after_stop %ld\n", (long)(m0 - m1), (long)(m0 - mmin), (long)(m0 - m2));
+    }
+    return 0;
+}
+
 int main(int argc, char **argv)
 {
     struct TagItem t[] = { { MCPD_Max, 32 }, { TAG_DONE, 0 } };
@@ -17,6 +93,7 @@ int main(int argc, char **argv)
     APTR f;
     LONG rc, n, i;
     if (!(McpLibBase = OpenLibrary("mcp.library", 0))) { printf("no mcp.library\n"); return 20; }
+    if (argc > 1 && !strcasecmp(argv[1], "WATCH")) { rc = watch(argc, argv); CloseLibrary(McpLibBase); return (int)rc; }
     if (!(f = McpFindCreate(t))) { printf("no memory\n"); CloseLibrary(McpLibBase); return 20; }
     rc = McpFindRun(f, (ULONG)(argc > 1 ? atol(argv[1]) : 5) * 1000);
     if (rc == MCPR_NODNSSD) printf("no dnssd.library\n");

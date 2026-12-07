@@ -1,0 +1,47 @@
+; ISSUE-0024 O6 on emulated m68k (run_amiga.py, staged): discovery and memory only. No TLS and no
+; endpoint here (no entropy on this image; the entropy front is not resumed by phase 2). The host
+; (o6watch_host.py with O6_M68K=1) publishes and withdraws instances with its Avahi. Each step leaves
+; a marker in SYS:out; every wait on the host is bounded and recorded as hung if it runs out.
+Copy C:mcp.library LIBS:
+Echo >SYS:out/stage.libs x
+Execute SYS:System/Network/AROSTCP/S/startnet
+Wait 15
+Echo >SYS:out/stage.net x
+Avail >SYS:out/mem-base.txt FLUSH
+Run >SYS:out/watch.log C:mcpdiscover WATCH 900 MAX 32 RUN 6000 EVERY 2000 MISSES 2
+Wait 5
+Avail >SYS:out/mem-watch.txt FLUSH
+Echo >SYS:out/aros-done go
+Set n 0
+Lab w1
+If EXISTS SYS:out/measure-full
+  Skip d1
+EndIf
+If VAL $n GT 400
+  Echo >SYS:out/stage.full-hung x
+  Skip d1
+EndIf
+Wait 1
+Set n `Eval $n + 1`
+Skip w1 BACK
+Lab d1
+Avail >SYS:out/mem-full.txt FLUSH
+Echo >SYS:out/stage.full-measured x
+Set n 0
+Lab w2
+If EXISTS SYS:out/stop-watch
+  Skip d2
+EndIf
+If VAL $n GT 400
+  Echo >SYS:out/stage.stop-hung x
+  Skip d2
+EndIf
+Wait 1
+Set n `Eval $n + 1`
+Skip w2 BACK
+Lab d2
+Status >ENV:wpid COMMAND=C:mcpdiscover
+Break $wpid C
+Wait 6
+Avail >SYS:out/mem-after.txt FLUSH
+Echo >SYS:out/all-done x

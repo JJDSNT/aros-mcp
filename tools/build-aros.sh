@@ -77,6 +77,6 @@ $cc -DMCP_VIA_LIB -o "$lib/provhost" $pv/provhost.c $pv/camdprov.c $pv/rexxprov.
 $mod -DMCP_VIA_LIB -o "$lib/camdprov" $pv/camdprov.c $rt
 $mod -DMCP_VIA_LIB -o "$lib/rexxprov" $pv/rexxprov.c $rt
 cp "$out/rexxhost" "$out/sendmidi" "$lib/"
-[ "$nodnssd" = 1 ] || $cc -DMCP_VIA_LIB -o "$lib/mcpdiscover" src/app/mcpdiscover.c
+[ "$nodnssd" = 1 ] || $cc -DMCP_VIA_LIB -o "$lib/mcpdiscover" src/app/mcpdiscover.c src/app/mcp_watch.c src/core/mcp_disc.c
 rm -rf "$obj"
 ls -l "$out" "$lib"

@@ -139,6 +139,9 @@ while time.time() - t0 < timeout and p.poll() is None and not os.path.exists(out
     time.sleep(.3)
 progress()
 done = os.path.exists(out + "/done.log")
+if hp and hostrc is None and done:  # the host may finish a moment after the script (as run_hosted.py)
+    try: hostrc = hp.wait(30)
+    except subprocess.TimeoutExpired: pass
 if tboot: print(f"boot took {tboot - t0:.1f} s; the script ran {time.time() - tboot:.1f} s", flush=True)
 time.sleep(1)
 subprocess.run(["pkill", "-KILL", "-s", str(p.pid)])

@@ -1,0 +1,29 @@
+; ISSUE-0024 O6: discovery followed over time on AROS (mcpdiscover WATCH, mcp_watch over McpFindRun).
+; A TLS endpoint published here; the host (o6watch_host.py) publishes and withdraws instances with its
+; Avahi, beyond the table's bound too. Nothing discovered is contacted. Needs AROS_HOST_TAP=1.
+Copy C:mcp.library LIBS:
+Copy C:mcptls.bin LIBS:mcptls.library
+Execute SYS:System/Network/AROSTCP/S/startnet
+Wait 12
+Run >SYS:out/server.log C:mcpserver EXPOSE list_volumes LISTEN 0.0.0.0 PORT 8765 HOST 192.168.166.2 PUBLISH "AROS O6" TLSCERT C:authn.crt TLSKEY C:authn.key
+Wait 4
+Run >SYS:out/watch.log C:mcpdiscover WATCH 600 MAX 32 RUN 4000 EVERY 1000 MISSES 2
+Echo >SYS:out/aros-done go
+; the host withdraws its instances, then asks for the AROS endpoint to go
+Lab wait1
+If NOT EXISTS SYS:out/stop-server
+  Wait 1
+  Skip wait1 BACK
+EndIf
+Status >ENV:pid COMMAND=C:mcpserver
+Break $pid C
+Echo >SYS:out/server-stopped x
+Lab wait2
+If NOT EXISTS SYS:out/stop-watch
+  Wait 1
+  Skip wait2 BACK
+EndIf
+Status >ENV:wpid COMMAND=C:mcpdiscover
+Break $wpid C
+Wait 4
+Echo >SYS:out/all-done x
