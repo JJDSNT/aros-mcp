@@ -12,10 +12,10 @@ An application should not need its own MCP stack to take part. It describes what
 do; the protocol, the limits, the network and the life of each request are the
 infrastructure's business.
 
-> Experimental. There is working code, and no stable API or ABI. Endpoints do not authenticate
-> clients yet: a static Bearer token, which the OpenCode engine was verified to send, is proposed in
-> [ADR 015](docs/adr-015.md). TLS is optional and needs an entropy source (not on m68k today). Use
-> it on a trusted test bench only. No claim of protocol conformance is made.
+> Experimental. There is working code, and no stable API or ABI. An endpoint can require a Bearer
+> token over TLS ([ADR 015](docs/adr-015.md)); without one it is protected only by where it
+> listens. TLS needs an entropy source (not on m68k today). Use it on a trusted test bench only.
+> No claim of protocol conformance is made.
 
 ## What it is for
 
@@ -92,17 +92,48 @@ never a reason to trust it.
 | Consume | native client in both eras (auto, modern, legacy), with why an era was chosen; Claude Code, the Python and TypeScript SDKs and the OpenCode engine as clients of AROS | multi round-trip requests |
 | Discover | publish, browse and follow changes over DNS-SD; builds without DNS-SD for SDKs that lack it | several interfaces |
 | Providers | plain callbacks, another task, loaded module with deferred answers; small CAMD and ARexx providers | registration and activation, providers with resources and bulk data |
-| Trust | per-tool exposure, test tools only with `TEST`, bounded resources, strict input checking, optional TLS (server and verified client, hosted AROS) | client authentication ([ADR 015](docs/adr-015.md)), TLS on m68k, policy by declared effects |
+| Trust | per-tool exposure, test tools only with `TEST`, bounded resources, strict input checking, optional TLS (server and verified client, hosted AROS), Bearer token over TLS on endpoints ([ADR 015](docs/adr-015.md)), the OpenCode bridge paired with the engine instead of holding its password | OAuth, several tokens per endpoint, TLS on m68k, policy by declared effects |
 | Form | `mcp.library` (internal, provisional), `mcptls.library`, programs | public SDK and ABI, system provider |
 | Applications | [OpenCode4Aros](examples/opencode4aros/README.md): AROS tools for the OpenCode engine through a bridge (the port's own WebSocket), in the port's Zune app; and the engine dialling AROS directly | phase 2: discovery and remote tools from the app |
 
 Evidence, limits and open work are in [AI_context](AI_context/current_state.md).
 
+## Authentication
+
+An endpoint can require a static Bearer token, over TLS ([ADR 015](docs/adr-015.md)):
+
+```
+mcpserver EXPOSE list_volumes LISTEN 0.0.0.0 HOST 192.168.1.20 TLSCERT ec.crt TLSKEY ec.key TOKENFILE ENVARC:mcp.token
+```
+
+- The token is the first line of `TOKENFILE` (16 to 256 characters of `A-Za-z0-9-._~+/`, `=` at
+  the end). It is never given on the command line, where `Status` would show it, and never printed.
+- A request without it gets `401` with `WWW-Authenticate: Bearer` before any tool, route or method
+  is considered.
+- A token over plaintext is refused at start; `PLAINAUTH` allows it for a lab.
+- Clients:
+  - the OpenCode engine: `"headers": {"Authorization": "Bearer ..."}, "oauth": false`, verified
+    in all three protocol settings;
+  - `mcpcall`: `MCP_TOKENFILE`;
+  - programs: `MCPC_AuthToken` on `mcp.library` (private).
+
+The OpenCode bridge does not need the engine's server password. Make a pairing code on the engine
+side (`opencode pair`) and run `mcpattach ... PAIR code TOKENFILE file`. The code is redeemed once
+for the engine's session token, stored with owner-only protection and used from then on.
+
+- The token lasts 30 days, survives engine restarts with the same password, and is revoked by
+  changing the password.
+- When the engine refuses it, the bridge stops and says to pair again. It does not retry.
+- `NATIVETOKEN file` gives the bridge the native endpoint's token.
+
+Full OAuth is not implemented.
+
 ## Known limitations
 
-- **No client authentication on endpoints.** Protection is placement (loopback unless `LISTEN`),
-  the `Host` allowlist and exposure by name. Bearer over `mcptls.library` is proposed
-  ([ADR 015](docs/adr-015.md)), not implemented.
+- **Authentication is one static token per endpoint,** rotated by hand (restart with a new file);
+  no OAuth, no client certificates. Without `TOKENFILE`, protection is placement (loopback unless
+  `LISTEN`), the `Host` allowlist and exposure by name. Claude Code and the SDKs were not yet run
+  against a protected endpoint.
 - **m68k has no entropy source** on the tested image: TLS refuses there, and so does the OpenCode
   bridge (libcurl's init never returns without one; the bridge checks first and says so).
 - **One plain tool at a time** per `mcp.library` endpoint by default (`max_sync = workers - 1`).
@@ -112,8 +143,9 @@ Evidence, limits and open work are in [AI_context](AI_context/current_state.md).
 - **The OpenCode example** pins engine v2.4.5 and uses its experimental routes:
   - its bridge carries two TLS stacks, curl/OpenSSL for the engine and `mcptls.library` for the
     native side ([evaluation](AI_context/research/2026-12-06-bridge-crypto-duplication.md));
-  - it authenticates to the engine with Basic and the server password; pairing tokens are the
-    verified alternative, not yet used.
+  - it authenticates to the engine with Basic: either the server password, or, with `PAIR`,
+    the engine's session token. The engine's pairing route takes the code in the URL path; the
+    engine logs a refused code (used or wrong) at info level.
 
 ## Documentation
 

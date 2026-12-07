@@ -76,15 +76,26 @@ superseded in part):
     entropy, 3 checks; without the check libcurl's init never returned there;
   - observation: an mcp.library endpoint runs one plain tool at a time by default
     (`max_sync = workers - 1`);
-  - **direct-mode authentication** ([ADR 015](../docs/adr-015.md), proposed; [evidence](research/2026-12-06-opencode-auth.md)):
-    - the engine v2.4.5 sends a configured `Authorization: Bearer` (`headers`, `oauth: false`) on
-      every request, in all three protocol settings;
-    - `{env:}` is substituted only in `opencode.json`;
-    - a 401 stops it with `needs_auth` and no OAuth discovery;
-    - recommendation: a static Bearer token, TLS-only through `mcptls.library`. Not implemented;
-  - **the bridge's alternative to Basic** (verified, not implemented): a pairing session token used
-    as the Basic password (the server password never reaches AROS), optionally a 60 s single-use
-    ticket per connection. `auth_token` repeats the password in a URL; Bearer is refused;
+  - **authentication, ADR 015, accepted and implemented (2026-12-06)** ([ADR 015](../docs/adr-015.md),
+    [evidence](research/2026-12-06-opencode-auth.md)):
+    - **endpoints:** a static Bearer token over TLS (`mcpserver TOKENFILE`, `MCPA_AuthToken`).
+      It is checked after Host/Origin and before path and method, compared in constant time; a
+      refusal is 401 with `WWW-Authenticate: Bearer`, counted, and reaches no tool. A token over
+      plaintext is refused unless `PLAINAUTH`. Clients: `mcp_peer.bearer`, `MCPC_AuthToken`,
+      `mcpcall MCP_TOKENFILE`; a 401 is `MCPR_AUTH`, with no era fallback;
+    - **bridge:** pairing (`PAIR`, `TOKENFILE`), so the server password never reaches AROS. A 401
+      from the engine or the native endpoint stops it ("pair again"), with no retry loop.
+      `NATIVETOKEN` serves the native leg;
+    - **the engine's session token, from its source:** HMAC of the password, 30 days, stateless.
+      It survives a restart with the same password, is invalidated by a new one and expires; all
+      three tested;
+    - **ticket:** evaluated, not adopted (minting needs the same credential; a credential in a URL
+      that the engine logs on refusal). No OAuth;
+    - **tests:** unit (`t_auth`); `make test-auth`; the engine against our endpoint 10/10;
+      `make test-auth-opencode` 27/27; hosted AROS `ocauth.script` 21/21 (mcpcall, the engine in
+      direct mode, `mcpattach` paired, expired token, wrong native token). No credential found in
+      the outputs of our programs. Not run: Claude Code and the SDKs against a protected
+      endpoint, m68k (no TLS);
   - **two TLS stacks in the bridge**, curl/OpenSSL and `mcptls.library`:
     [evaluation](research/2026-12-06-bridge-crypto-duplication.md), alternatives only (curl over
     mbedTLS first to measure; a curl backend over mcptls or a shared WebSocket service after the

@@ -109,16 +109,26 @@ Limitations:
   belongs to [aros-websockets](https://github.com/JJDSNT/aros-websockets).
 - **The route is experimental upstream** (`/api/experimental/client-mcp`). It speaks the legacy
   MCP era (2025-11-25). The bridge pins it and checks it against engine v2.4.5 only.
-- **Authentication to the engine:** Basic with the server password. `mcpattach` reads it from
-  `PASSWORD` or `ENV:OPENCODE_PASSWORD`; the patched app uses the password it connected with. The
-  engine also accepts, as verified on v2.4.5 ([note](../../AI_context/research/2026-12-06-opencode-auth.md)):
-  - a **pairing** session token used as the Basic password: a code made on the engine side,
-    redeemed once without the password, valid about 30 days;
-  - a single-use **ticket** (60 s, bound to the name) for the WebSocket alone. Minting it needs a
-    credential.
+- **Authentication to the engine ([ADR 015](../../docs/adr-015.md)):** Basic, with one of two
+  secrets:
+  - **pairing** (`mcpattach PAIR code TOKENFILE file`; host `OCA_PAIR`, `OCA_TOKEN_FILE`). Someone
+    with the password runs `opencode pair` (or `POST /api/pair`) on the engine's side. The bridge
+    redeems the code once for the engine's session token, keeps it in `TOKENFILE` (owner-only) and
+    uses it as the Basic password from then on. The server password never reaches AROS.
+    - The token lasts 30 days. It survives an engine restart with the same password and is revoked
+      by a new password.
+    - A 401 stops the bridge: "pair again"; there is no retry loop.
+    - The code travels in the engine's URL path by its design: single use, 300 s. The engine logs
+      a refused code.
+  - **the server password** (`PASSWORD`, else `ENV:OPENCODE_PASSWORD`). `PASSWORD` cannot be given
+    together with `PAIR` or `TOKENFILE`. The patched app uses the password it connected with.
 
-  Neither is implemented in the bridge yet; pairing is the proposed next step. Authentication of
-  clients on the AROS endpoint (direct mode) is [ADR 015](../../docs/adr-015.md).
+  The client-MCP single-use ticket was evaluated and not adopted (the
+  [note](../../AI_context/research/2026-12-06-opencode-auth.md) explains why). No credential is
+  shown or logged by the bridge.
+- **Native endpoint protected by a token:** `NATIVETOKEN file` (host `OCA_NATIVE_TOKEN_FILE`) for
+  an endpoint started with `TOKENFILE`, normally together with `NATIVECA`. A refusal stops the
+  bridge.
 - **Two TLS stacks.** curl/OpenSSL for the engine, `mcptls.library` for a TLS native endpoint. On
   m68k curl and OpenSSL are 3.9 MB of the 3.94 MB loaded. Alternatives, from curl over mbedTLS to
   a shared WebSocket service, are evaluated in

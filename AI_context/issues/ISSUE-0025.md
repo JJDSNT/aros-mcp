@@ -30,17 +30,20 @@ approval of this closure.
 | WSS on the engine leg | Right CA attaches and calls; wrong CA refused (curl, OpenSSL) |
 | TLS on the native leg | Host mbedTLS client, AROS `mcptls.library`: right attaches, wrong refused |
 | m68k | Builds; staged run 6/6 in 116 s: probes, then refuses at start for want of entropy; native endpoint unaffected |
-| Token authentication, direct mode | Engine verified to send `Authorization: Bearer` on every request (`auth_check.py`); design in [ADR 015](../../docs/adr-015.md), proposed; **not implemented** |
-| Alternative to Basic on the bridge's link | Verified on the engine: pairing session token (as Basic password), single-use ticket; **not implemented** ([note](../research/2026-12-06-opencode-auth.md)) |
+| Token authentication, direct mode | [ADR 015](../../docs/adr-015.md) accepted and **implemented**: Bearer over TLS on endpoints (`TOKENFILE`, `MCPA_AuthToken`), refused over plaintext without `PLAINAUTH`. Host `test-auth`; the engine against our endpoint 10/10; hosted AROS 21/21, including the engine in direct mode against `mcpserver` |
+| Alternative to Basic on the bridge's link | Pairing **implemented** (`PAIR`, `TOKENFILE`): the server password never reaches AROS; a 401 stops the bridge. `pair_check.py` 27/27 (reconnection, expiry, invalidation, refusals); on AROS `mcpattach` paired. Ticket evaluated, not adopted ([note](../research/2026-12-06-opencode-auth.md)) |
 | m68k bench method | Staged runs, progress markers, boot apart, early stop; probes `st_*` |
 | Crypto duplication in the bridge | Evaluated, alternatives only ([note](../research/2026-12-06-bridge-crypto-duplication.md)) |
 
-Final regressions (2026-12-06, after the last code change):
+Final regressions (2026-12-06, after the ADR 015 implementation, binaries rebuilt):
 
-- **Host:** `make test` rc 0, after the `test_clock` fix; `test-era` 0 failures; bridge 24/24;
-  O5.1 27/27 under ASan/UBSan and under TSAN; auth 26/26.
-- **Hosted AROS:** `oc51` 24/24; O3 13/13; app 6/6; app headless 7/7; O4 37/37.
-- **m68k:** 6/6.
+- **Host:**
+  - `make test` rc 0; `test-era` 0 failures;
+  - bridge 24/24; O5.1 27/27 under ASan/UBSan and under TSAN;
+  - auth evidence 26/26; `test-auth` 29/29; the engine against our endpoint 10/10; pairing
+    27/27.
+- **Hosted AROS:** ADR 015 21/21; `oc51` 24/24; O3 13/13; app 6/6; app headless 7/7; O4 37/37.
+- **m68k:** 6/6 (boot 35 s, script 145 s).
 
 # Limitations remaining
 
@@ -51,8 +54,8 @@ Final regressions (2026-12-06, after the last code change):
 - The engine's routes are experimental upstream; pinned to v2.4.5.
 - The patched app builds for x86_64 only.
 - Hosted AROS keeps local time: certificates must be backdated on benches.
-- No client authentication on endpoints (ADR 015 proposed); the bridge still uses Basic with
-  the server password (pairing proposed).
+- One static token per endpoint, rotated by restart; no OAuth. Claude Code and the SDKs not yet
+  run against a protected endpoint. The engine logs a refused pairing code (its URL).
 - Two TLS stacks in the bridge (evaluated, unchanged).
 - curl's init never returns on m68k without entropy (the bridge checks first).
 

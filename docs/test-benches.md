@@ -347,5 +347,28 @@ with `-j1`.
   - **Engine:** Basic, `auth_token`, Bearer, the client-MCP ticket, pairing.
   - Notes: [opencode-auth](../AI_context/research/2026-12-06-opencode-auth.md),
     [ADR 015](adr-015.md).
+- **ADR 015, implemented (2026-12-06):**
+  - `make test-auth`: `auth_endpoint_check.py`. Our TLS server (ASan/UBSan) with `TOKEN_FILE`; our
+    client with `ERA_TOKEN_FILE` in each mode; raw TLS requests; rotation; the start-up rules; no
+    token in any output.
+  - The engine against our endpoint: `PARTS=native CHECK=auth_check.py` with
+    `AUTH_CERTS=build/auth-certs` (from `tls_stub.make_set`), `POSIX_SERVER_TLS` and
+    `NODE_EXTRA_CA_CERTS=$AUTH_CERTS/ca.crt` (the engine must trust the test authority at start).
+  - `make test-auth-opencode OPENCODE=...`: `pair_check.py`. It starts and restarts the engine
+    itself (127.0.0.1:4096), with `posix_server_tls` and a token as the native endpoint and
+    `ocabridge` paired. Covered: pairing, a code refused, the stored token reused, reconnection
+    after a restart, invalidation by a new password, an expired token, pairing again, the native
+    token wrong or missing, and no credential in any output. `PAIR_EXPIRY=1` adds the 300 s code
+    expiry.
+  - Hosted AROS: `tests/aros/ocauth.script` with `CHECK=aros_auth_check.py CERTS=DIR
+    NODE_EXTRA_CA_CERTS=DIR/authn.crt` (`run_aros_host.sh`, `AROS_HOST_TAP=1`, `--trigger
+    aros-done`).
+    - DIR: the lib build's `mcp.library`, `mcpserver` and `mcpcall`, `mcpattach`,
+      `mcptls.bin`, and `aros51_certs.py DIR` (`authn.crt/.key` for 127.0.0.1 and 192.168.166.2,
+      and `ntoken`, `nwrong`).
+    - The host drives the bridges by writing `SYS:out/next.script`; the script runs each step in
+      a process of its own. A nested `Execute` lost the script's loop.
+    - `run_aros_host.sh` now refuses to start when 192.168.166.1:4096 already answers. An engine
+      left by a run killed before its trap had answered in place of the new one.
 - `run_hosted.py` now waits up to 30 s for the host command after the AROS script ends: its rc was
   read as None when the host side finished a moment later.

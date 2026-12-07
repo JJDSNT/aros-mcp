@@ -25,14 +25,31 @@ Summary: the engine sends a static `Authorization: Bearer` header, configured in
 | Client-MCP ticket: `POST /api/experimental/client-mcp/token?name=&location[directory]=` with `x-opencode-ticket: 1` | Minting needs the normal credential (401 without; 403 without the header). Answer `{ticket, expires_in: 60}`. The WebSocket opens with `&ticket=` alone (101). Single use (403 again), bound to the name (403 for another) | the credential that mints, Basic or a session token | The upgrade carries no credential. The mint request still does, so this alone keeps no secret off AROS. Useful with a session token, and to keep long-lived credentials out of the WebSocket URL and headers |
 | Pairing: `POST /api/pair` (with a credential) gives `{code, expires_in: 300}`; `GET /auth/connect/CODE` with `Accept: application/json` gives `{token}` without any credential | Redeemed once (401 "expired or already used" again). The token works **as the Basic password**, including for the client-MCP WebSocket (101). As Bearer: 401 | a session token, not the server password | The real alternative. Someone on the engine side makes a code, AROS redeems it once and keeps only the token |
 
-Session token observations:
+Session token, from the engine's bundled source (v2.4.5, read from the binary, functions around
+`server.connect`), and confirmed by `pair_check.py`:
 
-- Its form is `EXPIRY.SIGNATURE`. The prefix 1799192362 is 2027-01-05, 30 days after issue.
-  That expiry is inferred from the form, not from documentation.
-- Revocation was not tested; changing the server password probably invalidates it, as for file
-  tickets (documented in summaries only).
+- **Form:** `EXP.SIG`, where `EXP` is the issue time plus `2592000` s (30 days) and
+  `SIG = base64url(HMAC-SHA256(HMAC-SHA256(password, "opencode-session-v1"), EXP))`.
+- **Verification is stateless:** the signature must match and `EXP` must be in the future.
+- **Consequences, all tested:**
+  - it survives an engine restart with the same password;
+  - a new password invalidates it (401);
+  - a token past its `EXP` is refused (401; made by the harness from the password, as the engine
+    makes them).
+  - There is no other revocation.
+- **The engine's log:** it records refused requests with their URL at info level
+  (`http.url=/auth/connect/CODE http.status=401`), so a used or wrong code appears there. A
+  successful redemption was not logged. The same would apply to a refused `ticket=` in a
+  WebSocket URL.
 
-### Proposed for the bridge (not implemented)
+### Implemented (2026-12-06, ADR 015)
+
+Pairing as below, without the ticket: `oca_link_pair`, `mcpattach PAIR/TOKENFILE`, `ocabridge
+OCA_PAIR/OCA_TOKEN_FILE`; a 401 stops the bridge. The ticket stays an option for a deployment with
+a proxy that logs headers; it was not adopted because minting needs the same credential, it adds a
+request per connection, and it puts a credential in a URL that the engine logs on refusal.
+
+### As proposed before implementation
 
 1. **Pairing first.**
    - `mcpattach PAIR code` (or a field in the app's Status window) redeems the code once.
