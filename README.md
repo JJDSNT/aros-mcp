@@ -111,6 +111,11 @@ mcpserver EXPOSE list_volumes LISTEN 0.0.0.0 HOST 192.168.1.20 TLSCERT ec.crt TL
 - A request without it gets `401` with `WWW-Authenticate: Bearer` before any tool, route or method
   is considered.
 - A token over plaintext is refused at start; `PLAINAUTH` allows it for a lab.
+- **Plaintext HTTP stays on loopback.** Off loopback a server needs TLS, or `LABPLAIN`, an
+  explicit lab option distinct from `LISTEN`; without either it does not start (ISSUE-0010).
+- `ardamcp` (ARDA's diagnostics) takes the same options from the same module (`src/app/mcp_secopt`):
+  with TLS, a token and `PUBLISH`, it is discovered as https and can be added from the app's
+  discovery with its token file (ISSUE-0027).
 - Clients:
   - the OpenCode engine: `"headers": {"Authorization": "Bearer ..."}, "oauth": false`, verified
     in all three protocol settings;
@@ -131,8 +136,8 @@ Full OAuth is not implemented.
 ## Known limitations
 
 - **Authentication is one static token per endpoint,** rotated by hand (restart with a new file);
-  no OAuth, no client certificates. Without `TOKENFILE`, protection is placement (loopback unless
-  `LISTEN`), the `Host` allowlist and exposure by name. Claude Code and the SDKs were not yet run
+  no OAuth, no client certificates. Without `TOKENFILE`, protection is placement (loopback, or off
+  it only with TLS or the lab's `LABPLAIN`), the `Host` allowlist and exposure by name. Claude Code and the SDKs were not yet run
   against a protected endpoint.
 - **m68k has no entropy source** on the tested image: TLS refuses there, and so does the OpenCode
   bridge (libcurl's init never returns without one; the bridge checks first and says so). The m68k

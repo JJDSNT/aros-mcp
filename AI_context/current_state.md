@@ -11,7 +11,6 @@ The remaining backlog. These issues stay open with their limitations; none is in
 
 - **OpenCode pilot:**
   - [ISSUE-0026](issues/ISSUE-0026.md): a second app launch in one boot;
-  - [ISSUE-0027](issues/ISSUE-0027.md): ardamcp's TLS, authentication and publication;
   - [ISSUE-0028](issues/ISSUE-0028.md): the "Insufficient randomness" seen once, for aros-matter's
     entropy work;
   - phase 2's limits, listed in [ISSUE-0024](issues/ISSUE-0024.md).
@@ -28,8 +27,12 @@ The remaining backlog. These issues stay open with their limitations; none is in
   - [ISSUE-0007](issues/ISSUE-0007.md): comparison with cMCP;
   - [ISSUE-0016](issues/ISSUE-0016.md): application.library;
   - [ISSUE-0004](issues/ISSUE-0004.md): the official conformance tool;
-  - [ISSUE-0010](issues/ISSUE-0010.md): tool security, kept open. Plaintext off loopback should
-    later need an explicit lab option, distinct from `LISTEN`; not implemented;
+  - [ISSUE-0010](issues/ISSUE-0010.md) and [ISSUE-0027](issues/ISSUE-0027.md): **implemented
+    2026-12-07, awaiting approval** ([note](research/2026-12-07-i0010-i0027.md)):
+    - plaintext off loopback now needs TLS or `LABPLAIN`;
+    - `ardamcp` gained TLS, Bearer and https publication through `src/app/mcp_secopt`, shared
+      with `mcpserver`;
+    - hosted 16 passed, 1 failed (a check's pattern);
   - [ISSUE-0030](issues/ISSUE-0030.md): the public ABI of mcp.library (modularization,
     asynchronous calls, the L6 points), with no decision taken in advance.
 - **Closed 2026-12-07 after the maintainer's review**, their limitations kept in each issue:
@@ -243,7 +246,7 @@ what was learned, apart from MCP: [principles](../docs/operation-lifecycle.md).
 | [0007](issues/ISSUE-0007.md) | Compare with cMCP modules | M0 | backlog | medium |
 | [0008](issues/ISSUE-0008.md) | m68k run-time cost | M1 | backlog | medium |
 | [0009](issues/ISSUE-0009.md) | CAMD proof of concept | none | done (2026-12-07, superseded by ARDA and the ADR 011 trial) | low |
-| [0010](issues/ISSUE-0010.md) | Tool security MUSTs | M1 | open (plaintext off loopback: limitation recorded) | high |
+| [0010](issues/ISSUE-0010.md) | Tool security MUSTs | M1 | review (2026-12-07: LABPLAIN policy implemented) | high |
 | [0011](issues/ISSUE-0011.md) | Client multi round-trip requests | M2 | ready | medium |
 | [0012](issues/ISSUE-0012.md) | Shared mcp.library and expunge | M2 | done (2026-12-07, internal library; ABI in 0030) | critical |
 | [0013](issues/ISSUE-0013.md) | TLS for advertised endpoints | M3 | done (2026-12-06, hosted; limitations recorded) | critical |
@@ -260,7 +263,7 @@ what was learned, apart from MCP: [principles](../docs/operation-lifecycle.md).
 | [0024](issues/ISSUE-0024.md) | OpenCode pilot phase 2 (O6 to O10) | none | done (2026-12-07; limits recorded) | medium |
 | [0025](issues/ISSUE-0025.md) | OpenCode pilot O5.1 | none | done | high |
 | [0026](issues/ISSUE-0026.md) | OpenCode4Aros app: a second launch in one hosted boot | none | open | medium |
-| [0027](issues/ISSUE-0027.md) | ardamcp: TLS, authentication, DNS-SD publication | none | open | medium |
+| [0027](issues/ISSUE-0027.md) | ardamcp: TLS, authentication, DNS-SD publication | none | review (2026-12-07) | medium |
 | [0028](issues/ISSUE-0028.md) | Hosted AROS: "Insufficient randomness" once on a WebSocket mask | none | open (observation) | low |
 | [0029](issues/ISSUE-0029.md) | Corrective step on Ash's validation of 410340a | none | done | high |
 | [0030](issues/ISSUE-0030.md) | mcp.library: evolution and stabilization of the public ABI | none | backlog | medium |

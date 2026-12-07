@@ -1,7 +1,7 @@
 ---
 id: ISSUE-0027
 title: "ardamcp: TLS, authentication and automatic DNS-SD publication through mcp.library"
-status: open
+status: review
 priority: medium
 type: feature
 owner: jaime
@@ -71,3 +71,18 @@ nothing ARDA-specific to the library.
   run on one machine without isolation. It is outside `ardamcp`, and belongs to aros-matter.
 - The certificate's provisioning on AROS (who makes it, where it lives). The benches use
   `tests/opencode/aros51_certs.py`.
+- 2026-12-07: **implemented with ISSUE-0010, awaiting the maintainer's approval**
+  ([note](../research/2026-12-07-i0010-i0027.md)).
+  - **What `ardamcp` gained:** `TLSCERT`/`TLSKEY`, `TOKENFILE`, `PLAINAUTH`, `LABPLAIN`, and
+    `PUBLISH` as https with TLS, through the module it shares with `mcpserver` (`src/app/mcp_secopt`).
+  - **Unchanged:** exposure by name, `ALLOW`, ARDA's own controls, and ARDA on loopback.
+  - **Hosted (`oc0027.script`): 16 passed, 1 failed** (a check's pattern: `mcpdiscover` prints the
+    host name, `arosbox.local:8443`; corrected, not run again).
+    - It was discovered as https and added from discovery with its token file.
+    - The engine called `arda_sysinfo` over verified TLS with the Bearer token.
+    - A wrong token was refused: `needs_auth`, applied once.
+    - A token over plaintext without `PLAINAUTH` was refused at start.
+    - Plaintext `PUBLISH` without `PLAIN` was not announced.
+    - No secret was written.
+  - **m68k:** plaintext only, unannounced (no entropy, ISSUE-0020). Built, not run.
+  - **The open questions stay:** ARDA's agent port; certificate provisioning.

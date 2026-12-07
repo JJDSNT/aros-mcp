@@ -1,7 +1,7 @@
 ---
 id: ISSUE-0010
 title: "Tool security MUSTs"
-status: open
+status: review
 priority: high
 type: feature
 owner: jaime
@@ -24,7 +24,7 @@ Per-tool exposure policy (default deny), a call rate bound, and a written rule f
 
 - [x] denied tool is neither listed nor callable
 - [x] rate bound test
-- [ ] plaintext HTTP stays on loopback
+- [x] plaintext HTTP stays on loopback: off loopback it needs TLS or `LABPLAIN` (2026-12-07)
 
 # Success / failure criterion
 
@@ -44,4 +44,11 @@ Per-tool exposure policy (default deny), a call rate bound, and a written rule f
     HTTP stays on loopback" is therefore not met.
   - **The maintainer's preference, for later, not implemented now:** plaintext HTTP off loopback
     should need an explicit lab option, distinct from `LISTEN`.
-
+- 2026-12-07: **implemented, awaiting the maintainer's approval** ([note](../research/2026-12-07-i0010-i0027.md)).
+  - **The policy:** plaintext HTTP stays allowed on loopback. Off loopback a server needs TLS, or
+    `LABPLAIN`, an explicit lab option distinct from `LISTEN`; without either it refuses to start.
+  - **Authentication unchanged:** ADR 015, `PLAINAUTH`.
+  - **Where:** one module shared by `mcpserver` and `ardamcp` (`src/app/mcp_secopt`, host 18 checks).
+    The library is unchanged; moving the policy there is for ISSUE-0030.
+  - **The benches:** 24 hosted scripts pass `LABPLAIN`; they were not run again.
+  - **Hosted:** the policy's 7 checks passed in `oc0027.script`.

@@ -517,3 +517,14 @@ with `-j1`.
   detach that the scenario did not need. See the
   [results](../AI_context/research/2026-12-07-o10-results.md) before reusing that check.
 
+### ISSUE-0010 and ISSUE-0027: the plaintext policy and ardamcp over TLS
+
+- **Hosted AROS:** `tests/aros/oc0027.script` with `CHECK=app_0027_check.py`, `CERTS` (holding
+  `ntoken` and `nwrong`), `NODE_EXTRA_CA_CERTS=authn.crt` and `AROS_HOST_TAP=1`.
+  - The bench directory holds `mcp.library`, `mcptls.bin`, `mcpserver`, `ardamcp`, `mcpdiscover`
+    (the library builds), `OpenCode` 1.0.0, `authn.crt`, `authn.key`, `ntoken`, `nwrong`, and
+    `tests/aros/i0027-servers.cfg`.
+  - The ARDA agent is the image's `SYS:Developer/Debug/ARDA`.
+- **2026-12-07:** 16 passed, 1 failed: the discovery check's pattern, corrected since. See the
+  [note](../AI_context/research/2026-12-07-i0010-i0027.md).
+- **Since ISSUE-0010,** every bench that serves plaintext off loopback passes `LABPLAIN`.
