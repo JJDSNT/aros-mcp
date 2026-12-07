@@ -1,4 +1,4 @@
-OpenCode4Aros v0.8.2: bridged MCP servers and the token file's requester (aros-mcp examples/opencode4aros, ISSUE-0024 O8(b) with O9)
+OpenCode4Aros v1.0.0: bridged MCP servers and the token file's requester (aros-mcp examples/opencode4aros, ISSUE-0024 O8(b) with O9)
 
 On top of 0001 to 0003. A managed server now says how it is reached: Direct (the engine dials it,
 as in 0003) or Bridge. A bridged server is not given to the engine: the app's remote bridge
@@ -21,10 +21,10 @@ Source Bridge, Access Bridge and their state (Connected, Disconnected while wait
 refused); Remove takes them. An unattended PROMPT waits until every bridged server is attached or
 refused. SERVERSLOG gains BRIDGE, BRIDGESERVER, BRIDGECALL, BRIDGEREMOVED, BRIDGEEND and MEM lines
 (AvailMem before the bridge and at each first attachment); MCPREMOVE removes a bridged server once a
-call through it was answered (bench step). The new strings are English only.
+call through it was answered (bench step). Its strings are put in the catalog by 0005.
 
---- a/app/aros/opencode.c	2026-12-07 05:44:00.186140929 -0300
-+++ b/app/aros/opencode.c	2026-12-07 05:56:38.205489521 -0300
+--- a/app/aros/opencode.c
++++ b/app/aros/opencode.c
 @@ -46,6 +46,8 @@
  #include "oc_rexx.h"
  #include "strings.h"
@@ -34,7 +34,7 @@ call through it was answered (bench step). The new strings are English only.
  #include "mcp_watch.h"      /* aros-mcp O7: MCP servers discovered by DNS-SD (src/app/mcp_watch.c) */
  #include "mcp_srvlist.h"
  #include "mcp_srvcfg.h"    /* aros-mcp O7: one list from the engine, discovery and the bridge */
-@@ -1178,6 +1180,15 @@
+@@ -1178,6 +1180,15 @@ static struct {
      char addfound[64], addtoken[128], remove[32];   /* bench options, done once */
      Object *ename, *eurl, *etoken;
      char row_found[64][64], row_url[64][MCP_SL_URL];  /* per shown row: a discovered name, its URL */
@@ -50,7 +50,7 @@ call through it was answered (bench step). The new strings are English only.
  } S;
  
  static void servers_log(const char *text)
-@@ -1229,7 +1240,10 @@
+@@ -1229,7 +1240,10 @@ static const char *sl_state(const mcp_sl_row *r)
          if (!strcmp(s, "failed") || !strcmp(s, "needs sign-in")) return "Error";
          return "Disconnected";
      }
@@ -62,7 +62,7 @@ call through it was answered (bench step). The new strings are English only.
      return "Available";
  }
  
-@@ -1297,6 +1311,7 @@
+@@ -1297,6 +1311,7 @@ AROS_UFH3(IPTR, servers_display,
      AROS_USERFUNC_EXIT
  }
  static struct Hook servers_display_hook;
@@ -70,7 +70,7 @@ call through it was answered (bench step). The new strings are English only.
  
  static Object *servers_list(void)
  {
-@@ -1328,6 +1343,8 @@
+@@ -1328,6 +1343,8 @@ static int servers_rebuild(void)
      n = S.w ? mcp_watch_snapshot(S.w, S.found, (int)(sizeof S.found / sizeof S.found[0])) : 0;
      for (k = 0; k < n; k++) mcp_srvlist_add_found(&S.l, SL_FOUND, &S.found[k], "");
      if (X.f) mcp_srvlist_add(&S.l, SL_ATTACHED, "aros", "http://127.0.0.1:8765/mcp", X.attached ? "attached" : "starting");
@@ -79,7 +79,7 @@ call through it was answered (bench step). The new strings are English only.
      mcp_srvlist_finish(&S.l);
      /* the rows as text first (the log's form); the list is touched only when that changed, and
       * then quietly (one redraw, not one per row): the app's task stays free */
-@@ -1356,6 +1373,10 @@
+@@ -1356,6 +1373,10 @@ static int servers_rebuild(void)
              if (G.nsmcp < 64) {         /* O8: what Add takes from a discovered row */
                  snprintf(S.row_found[G.nsmcp], sizeof S.row_found[0], "%s", (r->origins & 1u << SL_FOUND) ? r->name[SL_FOUND] : "");
                  snprintf(S.row_url[G.nsmcp], sizeof S.row_url[0], "%s", r->url ? r->key : "");
@@ -90,7 +90,7 @@ call through it was answered (bench step). The new strings are English only.
              }
              G.nsmcp++;
          }
-@@ -1436,9 +1457,11 @@
+@@ -1436,9 +1457,11 @@ static void cfg_save(void)
      servers_note(cfg_write(S.cfgpath) ? "SAVEFAILED" : "SAVED", S.cfgpath, NULL);
  }
  
@@ -102,7 +102,7 @@ call through it was answered (bench step). The new strings are English only.
      if (*e->tokenfile && mcp_srvcfg_token(e->tokenfile, tok, sizeof tok)) {
          servers_note("APPLYREFUSED", e->name, "(token file unreadable)");
          return;
-@@ -1471,9 +1494,19 @@
+@@ -1471,9 +1494,19 @@ static const char *engine_status(const json_t *mcp, const char *name)
  }
  
  /* Adds (or replaces) an entry, saves, and adds it to the engine. */
@@ -124,7 +124,7 @@ call through it was answered (bench step). The new strings are English only.
      if (rc) { servers_note(rc < 0 ? "ADDREFUSED" : "ADDFULL", name ? name : "", url); return -1; }
      cfg_save();
      servers_note("ADD", name, url);
-@@ -1481,10 +1514,16 @@
+@@ -1481,10 +1514,16 @@ static int servers_add(const char *name, const char *url, const char *tokenfile,
      return 0;
  }
  
@@ -143,7 +143,7 @@ call through it was answered (bench step). The new strings are English only.
      mcp_srvcfg_remove(&S.cfg, name);
      cfg_save();
      servers_note("REMOVE", name, NULL);
-@@ -1493,6 +1532,190 @@
+@@ -1493,6 +1532,190 @@ static int servers_remove(const char *name)
  
  static ULONG now_s(void);
  
@@ -284,7 +284,7 @@ call through it was answered (bench step). The new strings are English only.
 +    a.server.timeout_ms = 30000;
 +    a.server.callers = 1;
 +    rc = oca_mfront_add(S.mf, &a);
-+    memset(tok, 0, sizeof tok);
++    { volatile char *p = tok; size_t k; for (k = 0; k < sizeof tok; k++) p[k] = 0; }   /* not elided */
 +    if (ca) FreeVec(ca);
 +    if (!rc) S.batt[i].added = 1;
 +    else S.batt[i].refused = 1;
@@ -334,7 +334,7 @@ call through it was answered (bench step). The new strings are English only.
  /* The managed servers are applied and the engine has settled each (connected, failed, needs_auth
   * or disabled; not pending, not missing). An unattended PROMPT waits for it, as for AROSTOOLS. */
  static int servers_settled(void)
-@@ -1504,7 +1727,13 @@
+@@ -1504,7 +1727,13 @@ static int servers_settled(void)
      mcp = json_object_get(oc_app_info(G.oc), "mcp");
      if (!json_is_array(mcp)) return 0;
      for (k = 0; k < S.cfg.count; k++) {
@@ -349,7 +349,7 @@ call through it was answered (bench step). The new strings are English only.
          if (!st || !strcmp(st, "pending")) return 0;
      }
      return 1;
-@@ -1530,7 +1759,7 @@
+@@ -1530,7 +1759,7 @@ static void servers_tick(void)
          S.seq_seen = seq;
          if (S.dirty && conn) {
              for (k = 0; k < S.cfg.count; k++)
@@ -358,7 +358,7 @@ call through it was answered (bench step). The new strings are English only.
              S.dirty = 0;
          }
          if (*S.remove && engine_has(mcp, S.remove)) {      /* bench: MCPREMOVE, once it is there */
-@@ -1539,11 +1768,22 @@
+@@ -1539,11 +1768,22 @@ static void servers_tick(void)
          }
          servers_rebuild();
      }
@@ -382,7 +382,7 @@ call through it was answered (bench step). The new strings are English only.
              if (st && !strcmp(st, "pending")) pending = 1;
          }
          if (pending) { oc_app_mcp_refresh(G.oc); S.t_pending = now_s(); }
-@@ -1555,7 +1795,7 @@
+@@ -1555,7 +1795,7 @@ static void servers_tick(void)
              if ((r->origins & 1u << SL_FOUND) && !strcmp(r->name[SL_FOUND], S.addfound)) {
                  char name[MCP_SC_NAME];
                  mcp_sc_name_from(S.addfound, name, sizeof name);
@@ -391,7 +391,7 @@ call through it was answered (bench step). The new strings are English only.
                  S.addfound[0] = 0;
                  break;
              }
-@@ -1568,6 +1808,7 @@
+@@ -1568,6 +1808,7 @@ static void servers_events(void)
      mcp_watch_ev e;
      int any = 0;
      servers_tick();
@@ -399,7 +399,7 @@ call through it was answered (bench step). The new strings are English only.
      if (!S.w) return;
      while (mcp_watch_take(S.w, &e)) any = 1;      /* the table is read whole: the events only say when */
      if (any) servers_rebuild();
-@@ -1589,11 +1830,15 @@
+@@ -1589,11 +1830,15 @@ static void servers_act(ULONG id)
          const char *tf = (const char *)XGET(S.etoken, MUIA_String_Contents);
          /* typed by hand unless it is the URL of the discovered row picked */
          int found = i >= 0 && i < 64 && i < G.nsmcp && *S.row_found[i] && !strcmp(url, S.row_url[i]);
@@ -417,7 +417,7 @@ call through it was answered (bench step). The new strings are English only.
              set(G.status, MUIA_Text_Contents, (IPTR)"Remove: only a server this app added");
      }
  }
-@@ -1672,6 +1917,7 @@
+@@ -1672,6 +1917,7 @@ static Object *string_list(void)
          MUIA_List_DestructHook, MUIV_List_DestructHook_String, End;
  }
  
@@ -425,7 +425,7 @@ call through it was answered (bench step). The new strings are English only.
  static Object *make_status_window(void)
  {
      static const char *pages[5];
-@@ -1704,8 +1950,19 @@
+@@ -1704,8 +1950,19 @@ static Object *make_status_window(void)
                                  Child, (IPTR)(S.ename = StringObject, StringFrame, MUIA_String_MaxLen, MCP_SC_NAME, MUIA_HorizWeight, 60, End),
                                  Child, (IPTR)Label2("URL"),
                                  Child, (IPTR)(S.eurl = StringObject, StringFrame, MUIA_String_MaxLen, MCP_SC_URL, MUIA_HorizWeight, 200, End),
@@ -446,7 +446,7 @@ call through it was answered (bench step). The new strings are English only.
                                  Child, (IPTR)(badd = SimpleButton("Add")),
                                  Child, (IPTR)(brem = SimpleButton("Remove")),
                              End),
-@@ -2920,11 +3177,12 @@
+@@ -2921,11 +3178,12 @@ int main(void)
       * LANG (15), DROP (16), ALERTS (17), KEYTEST (18), WORKTREE (19), PLUGINS (20), TABS (21), UPDATE (22),
       * aros-mcp: AROSTOOLS (23), attach these tools once connected; AROSLOG (24), the bridge's event log;
       * NODISCOVER (25), no DNS-SD discovery for the MCP servers list; SERVERSLOG (26), that list logged (O7);
@@ -462,7 +462,7 @@ call through it was answered (bench step). The new strings are English only.
                                    (IPTR *)args, NULL);
      if (!rda) { PrintFault(IoErr(), "OpenCode"); return 10; }
      const char *url = (const char *)args[0], *pw = (const char *)args[1], *prompt = (const char *)args[3];
-@@ -2945,6 +3203,7 @@
+@@ -2946,6 +3204,7 @@ int main(void)
      if (args[28]) snprintf(S.addfound, sizeof S.addfound, "%s", (const char *)args[28]);
      if (args[29]) snprintf(S.addtoken, sizeof S.addtoken, "%s", (const char *)args[29]);
      if (args[30]) snprintf(S.remove, sizeof S.remove, "%s", (const char *)args[30]);
@@ -470,7 +470,7 @@ call through it was answered (bench step). The new strings are English only.
      G.notify_all = args[17] != 0;
      const char *drop = (const char *)args[16], *keytest = (const char *)args[18], *wtname = (const char *)args[19];
      int statusish = args[13] || args[14] || keytest || wtname || args[20];
-@@ -3238,7 +3497,8 @@
+@@ -3239,7 +3498,8 @@ int main(void)
          if (secs && now_s() - t0 >= (ULONG)secs) break;
          if (sigs) {
              ULONG appsig = G.appport ? 1UL << G.appport->mp_SigBit : 0;
@@ -480,7 +480,7 @@ call through it was answered (bench step). The new strings are English only.
              ULONG got = Wait(sigs | (1UL << G.sigbit) | SIGBREAKF_CTRL_C | appsig | asig);
              if (got & SIGBREAKF_CTRL_C) break;
              if ((got & appsig) && app_messages()) break;
-@@ -3340,6 +3600,12 @@
+@@ -3341,6 +3601,12 @@ out:
      json_decref(F.form);
      json_decref(G.toggled);
      json_decref(G.anchors);

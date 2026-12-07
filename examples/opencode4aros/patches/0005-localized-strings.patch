@@ -1,0 +1,606 @@
+OpenCode4Aros v1.0.0: the strings of 0001 to 0004 in the app's catalog (aros-mcp examples/opencode4aros, ISSUE-0029)
+
+On top of 0001 to 0004. The strings these patches show are added to app/aros/catalogs/OpenCode.cd
+as MSG_AROS_* and MSG_SRV_* (ids 141 to 170, after the port's own), with German and Dutch entries in
+deutsch.ct and nederlands.ct; app/aros/strings.h is made again with tools/catcomp.py header. The
+window's labels, buttons, the ASL requester's title, the Access cycle, the AROS tools state and the
+status messages go through T(). The MCP servers list keeps its words in English inside each entry,
+as SERVERSLOG records them and the benches read them; its display hook shows them in the user's
+language. Left in English on purpose: the bridge's own event texts (they come from the bridge
+process, aros-mcp's oca_* modules, and are logged), SERVERSLOG lines and the unattended summary line.
+The German and Dutch entries were written by aros-mcp, not by native speakers; they await review.
+
+--- a/app/aros/catalogs/OpenCode.cd
++++ b/app/aros/catalogs/OpenCode.cd
+@@ -421,3 +421,95 @@ The OpenCode server runs version %s.\nThis program was made for versions before
+ MSG_UPDATE_HOST (140//)
+ OpenCode %s is available, but it needs\nOpenCode %s or newer on the host, which runs %s.\n\nUpdate OpenCode on the host first.
+ ;
++; aros-mcp (patches 0001 to 0005): the AROS tools section and the MCP servers list
++;
++MSG_AROS_TOOLS (141//)
++AROS tools
++;
++MSG_AROS_NOT_ATTACHED (142//)
++not attached
++;
++MSG_AROS_ATTACH (143//)
++Attach
++;
++MSG_AROS_DETACH (144//)
++Detach
++;
++MSG_AROS_STARTING (145//)
++starting
++;
++MSG_AROS_DETACHING (146//)
++detaching
++;
++MSG_AROS_NO_ENGINE (147//)
++connect to an engine first
++;
++MSG_AROS_NO_DIR (148//)
++the engine's directory is not known yet
++;
++MSG_NO_MCP_LIBRARY (149//)
++no mcp.library
++;
++MSG_AROS_TOOLS_LISTED (150//)
++tools: %s
++;
++MSG_SRV_SOURCE (151//)
++Source
++;
++MSG_SRV_STATE (152//)
++State
++;
++MSG_SRV_ACCESS (153//)
++Access
++;
++MSG_SRV_URL (154//)
++URL
++;
++MSG_SRV_ENGINE (155//)
++Engine
++;
++MSG_SRV_BRIDGE (156//)
++Bridge
++;
++MSG_SRV_DIRECT (157//)
++Direct
++;
++MSG_SRV_CONNECTED (158//)
++Connected
++;
++MSG_SRV_DISCONNECTED (159//)
++Disconnected
++;
++MSG_SRV_ERROR (160//)
++Error
++;
++MSG_SRV_AVAILABLE (161//)
++Available
++;
++MSG_SRV_NO_URL (162//)
++(the engine gives no URL)
++;
++MSG_SRV_CLASH (163//)
++[name clash]
++;
++MSG_SRV_TOKEN_FILE (164//)
++Token file
++;
++MSG_SRV_PICK_TOKEN (165//)
++Select the token file
++;
++MSG_SRV_ADD (166//)
++Add
++;
++MSG_SRV_REMOVE (167//)
++Remove
++;
++MSG_SRV_NOT_CHANGED (168//)
++MCP server not changed: it is bridged under that name; Remove it first
++;
++MSG_SRV_NOT_ADDED (169//)
++MCP server not added: a name of A-Z 0-9 _ -, an http(s) URL without user info (http only typed by hand), a token file path
++;
++MSG_SRV_REMOVE_ONLY (170//)
++Remove: only a server this app added
++;
+--- a/app/aros/catalogs/deutsch.ct
++++ b/app/aros/catalogs/deutsch.ct
+@@ -422,3 +422,93 @@ Der OpenCode-Server l
+ MSG_UPDATE_HOST
+ OpenCode %s ist verfügbar, braucht aber\nOpenCode %s oder neuer auf dem Host; dort läuft %s.\n\nAktualisieren Sie zuerst OpenCode auf dem Host.
+ ;
++MSG_AROS_TOOLS
++AROS-Werkzeuge
++;
++MSG_AROS_NOT_ATTACHED
++nicht verbunden
++;
++MSG_AROS_ATTACH
++Verbinden
++;
++MSG_AROS_DETACH
++Trennen
++;
++MSG_AROS_STARTING
++startet
++;
++MSG_AROS_DETACHING
++wird getrennt
++;
++MSG_AROS_NO_ENGINE
++zuerst mit einem Server verbinden
++;
++MSG_AROS_NO_DIR
++das Verzeichnis des Servers ist noch nicht bekannt
++;
++MSG_NO_MCP_LIBRARY
++keine mcp.library
++;
++MSG_AROS_TOOLS_LISTED
++Werkzeuge: %s
++;
++MSG_SRV_SOURCE
++Quelle
++;
++MSG_SRV_STATE
++Zustand
++;
++MSG_SRV_ACCESS
++Zugang
++;
++MSG_SRV_URL
++URL
++;
++MSG_SRV_ENGINE
++Server
++;
++MSG_SRV_BRIDGE
++Brücke
++;
++MSG_SRV_DIRECT
++Direkt
++;
++MSG_SRV_CONNECTED
++Verbunden
++;
++MSG_SRV_DISCONNECTED
++Getrennt
++;
++MSG_SRV_ERROR
++Fehler
++;
++MSG_SRV_AVAILABLE
++Verfügbar
++;
++MSG_SRV_NO_URL
++(der Server nennt keine URL)
++;
++MSG_SRV_CLASH
++[Namenskonflikt]
++;
++MSG_SRV_TOKEN_FILE
++Token-Datei
++;
++MSG_SRV_PICK_TOKEN
++Token-Datei auswählen
++;
++MSG_SRV_ADD
++Hinzufügen
++;
++MSG_SRV_REMOVE
++Entfernen
++;
++MSG_SRV_NOT_CHANGED
++MCP-Server nicht geändert: unter diesem Namen läuft eine Brücke; zuerst entfernen
++;
++MSG_SRV_NOT_ADDED
++MCP-Server nicht hinzugefügt: ein Name aus A-Z 0-9 _ -, eine http(s)-URL ohne Benutzerangaben (http nur von Hand eingegeben), ein Pfad zur Token-Datei
++;
++MSG_SRV_REMOVE_ONLY
++Entfernen: nur ein von diesem Programm hinzugefügter Server
++;
+--- a/app/aros/catalogs/nederlands.ct
++++ b/app/aros/catalogs/nederlands.ct
+@@ -422,3 +422,93 @@ De OpenCode-server draait versie %s.\nDit programma is gemaakt voor versies v
+ MSG_UPDATE_HOST
+ OpenCode %s is beschikbaar, maar heeft\nOpenCode %s of nieuwer op de host nodig; daar draait %s.\n\nWerk eerst OpenCode op de host bij.
+ ;
++MSG_AROS_TOOLS
++AROS-gereedschappen
++;
++MSG_AROS_NOT_ATTACHED
++niet verbonden
++;
++MSG_AROS_ATTACH
++Verbinden
++;
++MSG_AROS_DETACH
++Loskoppelen
++;
++MSG_AROS_STARTING
++wordt gestart
++;
++MSG_AROS_DETACHING
++wordt losgekoppeld
++;
++MSG_AROS_NO_ENGINE
++verbind eerst met een server
++;
++MSG_AROS_NO_DIR
++de map van de server is nog niet bekend
++;
++MSG_NO_MCP_LIBRARY
++geen mcp.library
++;
++MSG_AROS_TOOLS_LISTED
++gereedschappen: %s
++;
++MSG_SRV_SOURCE
++Bron
++;
++MSG_SRV_STATE
++Toestand
++;
++MSG_SRV_ACCESS
++Toegang
++;
++MSG_SRV_URL
++URL
++;
++MSG_SRV_ENGINE
++Server
++;
++MSG_SRV_BRIDGE
++Brug
++;
++MSG_SRV_DIRECT
++Direct
++;
++MSG_SRV_CONNECTED
++Verbonden
++;
++MSG_SRV_DISCONNECTED
++Niet verbonden
++;
++MSG_SRV_ERROR
++Fout
++;
++MSG_SRV_AVAILABLE
++Beschikbaar
++;
++MSG_SRV_NO_URL
++(de server geeft geen URL)
++;
++MSG_SRV_CLASH
++[naamconflict]
++;
++MSG_SRV_TOKEN_FILE
++Tokenbestand
++;
++MSG_SRV_PICK_TOKEN
++Kies het tokenbestand
++;
++MSG_SRV_ADD
++Toevoegen
++;
++MSG_SRV_REMOVE
++Verwijderen
++;
++MSG_SRV_NOT_CHANGED
++MCP-server niet gewijzigd: onder die naam loopt een brug; verwijder die eerst
++;
++MSG_SRV_NOT_ADDED
++MCP-server niet toegevoegd: een naam van A-Z 0-9 _ -, een http(s)-URL zonder gebruikersgegevens (http alleen met de hand getypt), een pad naar het tokenbestand
++;
++MSG_SRV_REMOVE_ONLY
++Verwijderen: alleen een server die dit programma heeft toegevoegd
++;
+--- a/app/aros/opencode.c
++++ b/app/aros/opencode.c
+@@ -1247,6 +1247,33 @@ static const char *sl_state(const mcp_sl_row *r)
+     return "Available";
+ }
+ 
++/* The list's words are English in each entry, as SERVERSLOG records them; the display hook shows
++ * them in the user's language (aros-mcp patch 0005). */
++static const char *sl_word(const char *w, size_t len)
++{
++    static const struct { const char *en; long id; } map[] = {
++        { "Engine", MSG_SRV_ENGINE }, { "Bridge", MSG_SRV_BRIDGE }, { "Direct", MSG_SRV_DIRECT },
++        { "Connected", MSG_SRV_CONNECTED }, { "Disconnected", MSG_SRV_DISCONNECTED }, { "Error", MSG_SRV_ERROR },
++        { "Available", MSG_SRV_AVAILABLE }, { "(the engine gives no URL)", MSG_SRV_NO_URL } };
++    for (size_t i = 0; i < sizeof map / sizeof map[0]; i++)
++        if (strlen(map[i].en) == len && !strncmp(w, map[i].en, len)) return T(map[i].id);
++    return NULL;
++}
++
++/* "Direct+Bridge" and the like: each known word in the user's language */
++static void sl_words(char *out, size_t n, const char *in)
++{
++    size_t k = 0;
++    out[0] = 0;
++    for (const char *t = in; *t && k < n;) {
++        const char *e = strchr(t, '+');
++        size_t len = e ? (size_t)(e - t) : strlen(t);
++        const char *w = sl_word(t, len);
++        k += (size_t)snprintf(out + k, n - k, "%s%.*s", t == in ? "" : "+", (int)(w ? strlen(w) : len), w ? w : t);
++        t = e ? e + 1 : t + len;
++    }
++}
++
+ static void servers_columns(const mcp_sl_row *r, char *src, size_t ns, const char **acc, const char **state,
+                             char *names, size_t nn, char *url, size_t nu)
+ {
+@@ -1283,12 +1310,15 @@ AROS_UFH3(IPTR, servers_display,
+           AROS_UFHA(char *, entry, A1))
+ {
+     AROS_USERFUNC_INIT
+-    static char src[160], acc[32], st[48], name[200], url[MCP_SL_URL + 32];
+-    static const char *const titles[] = { "\33bSource", "\33bName", "\33bState", "\33bAccess", "\33bURL" };
++    static char src[160], acc[96], st[96], name[240], url[MCP_SL_URL + 32], titles[5][64];
++    static const long title_id[5] = { MSG_SRV_SOURCE, MSG_WT_NAME, MSG_SRV_STATE, MSG_SRV_ACCESS, MSG_SRV_URL };
+     char *f[5] = { 0 }, tmp[600];
+     int i, n = 0;
+     (void)h;
+-    if (!entry) { for (i = 0; i < 5; i++) col[i] = (char *)titles[i]; return 0; }
++    if (!entry) {
++        for (i = 0; i < 5; i++) { snprintf(titles[i], sizeof titles[i], "\33b%s", T(title_id[i])); col[i] = titles[i]; }
++        return 0;
++    }
+     /* the entry's order (as logged) is Source, Access, State, Name, URL */
+     snprintf(tmp, sizeof tmp, "%s", entry);
+     for (char *p = tmp; n < 5; n++) { f[n] = p; p = strchr(p, '\t'); if (!p) { n++; break; } *p++ = 0; }
+@@ -1298,14 +1328,27 @@ AROS_UFH3(IPTR, servers_display,
+         char *e = strchr(t, '+');
+         size_t k = strlen(src), len = e ? (size_t)(e - t) : strlen(t);
+         const char *img = !strncmp(t, "Engine", len) ? "6:25" : !strncmp(t, "DNS-SD", len) ? "6:26" : "6:29";
+-        snprintf(src + k, sizeof src - k, "%s\33I[%s] %.*s", k ? "  " : "", img, (int)len, t);
++        const char *w = sl_word(t, len);
++        snprintf(src + k, sizeof src - k, "%s\33I[%s] %.*s", k ? "  " : "", img, (int)(w ? strlen(w) : len), w ? w : t);
+         t = e ? e + 1 : t + len;
+     }
+-    snprintf(acc, sizeof acc, "%s", f[1]);
+-    snprintf(st, sizeof st, "%s%s", !strcmp(f[2], "Connected") ? "\33I[6:30] " : !strcmp(f[2], "Error") ? "\33I[6:34] \33b" :
+-             !strcmp(f[2], "Available") ? "\33I[6:38] " : *f[2] ? "\33I[6:33] " : "", f[2]);
+-    snprintf(name, sizeof name, "%s", f[3]);
+-    snprintf(url, sizeof url, "%s", f[4]);
++    sl_words(acc, sizeof acc, f[1]);
++    {
++        const char *w = sl_word(f[2], strlen(f[2]));
++        snprintf(st, sizeof st, "%s%s", !strcmp(f[2], "Connected") ? "\33I[6:30] " : !strcmp(f[2], "Error") ? "\33I[6:34] \33b" :
++                 !strcmp(f[2], "Available") ? "\33I[6:38] " : *f[2] ? "\33I[6:33] " : "", w ? w : f[2]);
++    }
++    {
++        static const char clash[] = " [name clash]";
++        size_t k = strlen(f[3]), c = sizeof clash - 1;
++        if (k >= c && !strcmp(f[3] + k - c, clash))
++            snprintf(name, sizeof name, "%.*s %s", (int)(k - c), f[3], T(MSG_SRV_CLASH));
++        else snprintf(name, sizeof name, "%s", f[3]);
++    }
++    {
++        const char *w = sl_word(f[4], strlen(f[4]));
++        snprintf(url, sizeof url, "%s", w ? w : f[4]);
++    }
+     col[0] = src; col[1] = name; col[2] = st; col[3] = acc; col[4] = url;
+     return 0;
+     AROS_USERFUNC_EXIT
+@@ -1832,14 +1875,13 @@ static void servers_act(ULONG id)
+         int found = i >= 0 && i < 64 && i < G.nsmcp && *S.row_found[i] && !strcmp(url, S.row_url[i]);
+         int access = XGET(S.eaccess, MUIA_Cycle_Active) == 1 ? MCP_SC_BRIDGE : MCP_SC_DIRECT;    /* O8(b) */
+         int rc = servers_add(name, url, tf, found ? MCP_SC_FOUND : MCP_SC_MANUAL, access);
+-        if (rc == -2) set(G.status, MUIA_Text_Contents, (IPTR)"MCP server not changed: it is bridged under that name; Remove it first");
++        if (rc == -2) set(G.status, MUIA_Text_Contents, (IPTR)T(MSG_SRV_NOT_CHANGED));
+         else if (rc)
+-            set(G.status, MUIA_Text_Contents, (IPTR)"MCP server not added: a name of A-Z 0-9 _ -, an http(s) URL without user info "
+-                                                    "(http only typed by hand), a token file path");
++            set(G.status, MUIA_Text_Contents, (IPTR)T(MSG_SRV_NOT_ADDED));
+     } else if (id == ID_SREMOVE) {
+         const char *rn = i >= 0 && i < G.nsmcp ? (*G.smcp_ids[i] ? G.smcp_ids[i] : i < 64 ? S.row_bridged[i] : "") : "";
+         if (!*rn || servers_remove(rn))
+-            set(G.status, MUIA_Text_Contents, (IPTR)"Remove: only a server this app added");
++            set(G.status, MUIA_Text_Contents, (IPTR)T(MSG_SRV_REMOVE_ONLY));
+     }
+ }
+ 
+@@ -1848,9 +1890,9 @@ static void aros_attach(void)
+     oca_cfg c;
+     const char *why = NULL;
+     if (X.f) return;
+-    if (!G.oc || !*G.base) { aros_state("connect to an engine first"); return; }
+-    if (!oc_app_work_directory(G.oc)) { aros_state("the engine's directory is not known yet"); return; }
+-    if (!McpLibBase && !(McpLibBase = OpenLibrary((CONST_STRPTR)"mcp.library", 0))) { aros_state("no mcp.library"); return; }
++    if (!G.oc || !*G.base) { aros_state(T(MSG_AROS_NO_ENGINE)); return; }
++    if (!oc_app_work_directory(G.oc)) { aros_state(T(MSG_AROS_NO_DIR)); return; }
++    if (!McpLibBase && !(McpLibBase = OpenLibrary((CONST_STRPTR)"mcp.library", 0))) { aros_state(T(MSG_NO_MCP_LIBRARY)); return; }
+     memset(&c, 0, sizeof c);
+     c.engine = G.base;
+     c.password = *X.pw ? X.pw : NULL;
+@@ -1864,13 +1906,13 @@ static void aros_attach(void)
+     c.call_timeout_ms = 35000;
+     for (int i = 0; i < OCA_SLOTS; i++) X.pos_of[i] = -1;
+     X.f = oca_front_start(&c, *X.log ? X.log : "T:OpenCode-aros-tools.log", &why);
+-    aros_state(X.f ? "starting" : why);
++    aros_state(X.f ? T(MSG_AROS_STARTING) : why);
+ }
+ 
+ static void aros_detach(void)
+ {
+     if (!X.f) return;
+-    aros_state("detaching");
++    aros_state(T(MSG_AROS_DETACHING));
+     oca_front_quit(X.f);                /* aros_events frees it once the bridge has ended */
+ }
+ 
+@@ -1888,7 +1930,8 @@ static void aros_events(void)
+             X.pos_of[e.slot] = -1;
+         } else if (e.kind == OCA_EV_CALL || e.kind == OCA_EV_CATALOG || e.kind == OCA_EV_REFUSED || e.kind == OCA_EV_NOTE) {
+             if (X.ncalls >= 200) { DoMethod(X.calls, MUIM_List_Clear); X.ncalls = 0; for (int i = 0; i < OCA_SLOTS; i++) X.pos_of[i] = -1; }
+-            snprintf(line, sizeof line, "%s%s", e.kind == OCA_EV_CATALOG ? "tools: " : "", e.text);
++            if (e.kind == OCA_EV_CATALOG) snprintf(line, sizeof line, T(MSG_AROS_TOOLS_LISTED), e.text);
++            else snprintf(line, sizeof line, "%s", e.text);
+             DoMethod(X.calls, MUIM_List_InsertSingle, (IPTR)line, MUIV_List_Insert_Bottom);
+             if (e.kind == OCA_EV_CALL && e.slot >= 0 && e.slot < OCA_SLOTS) X.pos_of[e.slot] = X.ncalls;
+             X.ncalls++;
+@@ -1898,7 +1941,7 @@ static void aros_events(void)
+         oca_front_stop(X.f);
+         X.f = NULL;
+         X.attached = 0;
+-        aros_state("not attached");
++        aros_state(T(MSG_AROS_NOT_ATTACHED));
+         servers_rebuild();
+     }
+ }
+@@ -1917,7 +1960,7 @@ static Object *string_list(void)
+         MUIA_List_DestructHook, MUIV_List_DestructHook_String, End;
+ }
+ 
+-static const char *access_names[] = { "Direct", "Bridge", NULL };     /* aros-mcp O8(b) */
++static const char *access_names[] = { "Direct", "Bridge", NULL };     /* aros-mcp O8(b); in the user's language at the window */
+ static Object *make_status_window(void)
+ {
+     static const char *pages[5];
+@@ -1925,6 +1968,8 @@ static Object *make_status_window(void)
+     pages[1] = T(MSG_PAGE_PROVIDERS);
+     pages[2] = T(MSG_PAGE_PLUGINS);
+     pages[3] = T(MSG_PAGE_WORKTREES);
++    access_names[0] = T(MSG_SRV_DIRECT);  /* aros-mcp: the Access cycle in the user's language */
++    access_names[1] = T(MSG_SRV_BRIDGE);
+     Object *badd, *brem;                /* aros-mcp O8(a) */
+     Object *bcon, *bdis, *bref, *bclose, *bkey, *bunkey, *bcheck, *bupd, *bwtc, *bwtr, *bwto;
+     Object *w = WindowObject,
+@@ -1946,25 +1991,25 @@ static Object *make_status_window(void)
+                             End),
+                             /* aros-mcp O8(a): add a server to the engine (picked or typed), remove one added here */
+                             Child, (IPTR)(HGroup,
+-                                Child, (IPTR)Label2("Name"),
++                                Child, (IPTR)Label2(T(MSG_WT_NAME)),
+                                 Child, (IPTR)(S.ename = StringObject, StringFrame, MUIA_String_MaxLen, MCP_SC_NAME, MUIA_HorizWeight, 60, End),
+-                                Child, (IPTR)Label2("URL"),
++                                Child, (IPTR)Label2(T(MSG_SRV_URL)),
+                                 Child, (IPTR)(S.eurl = StringObject, StringFrame, MUIA_String_MaxLen, MCP_SC_URL, MUIA_HorizWeight, 200, End),
+                             End),
+                             Child, (IPTR)(HGroup,               /* O8(b): a line of its own, readable in a narrow window */
+-                                Child, (IPTR)Label2("Token file"),
++                                Child, (IPTR)Label2(T(MSG_SRV_TOKEN_FILE)),
+                                 /* O8(b): a path typed, or picked with ASL (MUII_PopFile, as Bluetooth Preferences
+                                  * does); only the path is shown, never what the file holds */
+                                 Child, (IPTR)(PopaslObject,
+                                     MUIA_Popstring_String, (IPTR)(S.etoken = StringObject, StringFrame, MUIA_String_MaxLen, MCP_SC_PATH, End),
+                                     MUIA_Popstring_Button, (IPTR)PopButton(MUII_PopFile),
+-                                    ASLFR_TitleText, (IPTR)"Select the token file",
++                                    ASLFR_TitleText, (IPTR)T(MSG_SRV_PICK_TOKEN),
+                                     MUIA_HorizWeight, 80,
+                                 End),
+-                                Child, (IPTR)Label2("Access"),
++                                Child, (IPTR)Label2(T(MSG_SRV_ACCESS)),
+                                 Child, (IPTR)(S.eaccess = CycleObject, MUIA_Cycle_Entries, (IPTR)access_names, End),
+-                                Child, (IPTR)(badd = SimpleButton("Add")),
+-                                Child, (IPTR)(brem = SimpleButton("Remove")),
++                                Child, (IPTR)(badd = SimpleButton(T(MSG_SRV_ADD))),
++                                Child, (IPTR)(brem = SimpleButton(T(MSG_SRV_REMOVE))),
+                             End),
+                         End),
+                         Child, (IPTR)BalanceObject, End,
+@@ -1975,14 +2020,14 @@ static Object *make_status_window(void)
+                     /* aros-mcp: tools of this AROS system for the engine */
+                     Child, (IPTR)(VGroup,
+                         Child, (IPTR)(HGroup,
+-                            Child, (IPTR)(TextObject, MUIA_Text_Contents, (IPTR)"AROS tools", MUIA_Text_PreParse, (IPTR)"\33b", MUIA_HorizWeight, 0, End),
+-                            Child, (IPTR)(X.state = TextObject, TextFrame, MUIA_Background, MUII_TextBack, MUIA_Text_Contents, (IPTR)"not attached", End),
++                            Child, (IPTR)(TextObject, MUIA_Text_Contents, (IPTR)T(MSG_AROS_TOOLS), MUIA_Text_PreParse, (IPTR)"\33b", MUIA_HorizWeight, 0, End),
++                            Child, (IPTR)(X.state = TextObject, TextFrame, MUIA_Background, MUII_TextBack, MUIA_Text_Contents, (IPTR)T(MSG_AROS_NOT_ATTACHED), End),
+                         End),
+                         Child, (IPTR)(HGroup,
+                             Child, (IPTR)(X.tools = StringObject, StringFrame, MUIA_String_MaxLen, 380, MUIA_String_Contents, (IPTR)"list_volumes",
+                                           MUIA_CycleChain, 1, End),
+-                            Child, (IPTR)(X.battach = SimpleButton("Attach")),
+-                            Child, (IPTR)(X.bdetach = SimpleButton("Detach")),
++                            Child, (IPTR)(X.battach = SimpleButton(T(MSG_AROS_ATTACH))),
++                            Child, (IPTR)(X.bdetach = SimpleButton(T(MSG_AROS_DETACH))),
+                         End),
+                         Child, (IPTR)(ListviewObject, MUIA_CycleChain, 1, MUIA_Listview_List, (IPTR)(X.calls = string_list()), End),
+                     End),
+--- a/app/aros/strings.h
++++ b/app/aros/strings.h
+@@ -142,8 +142,38 @@
+ #define MSG_HOST_OLD 138
+ #define MSG_HOST_NEW 139
+ #define MSG_UPDATE_HOST 140
++#define MSG_AROS_TOOLS 141
++#define MSG_AROS_NOT_ATTACHED 142
++#define MSG_AROS_ATTACH 143
++#define MSG_AROS_DETACH 144
++#define MSG_AROS_STARTING 145
++#define MSG_AROS_DETACHING 146
++#define MSG_AROS_NO_ENGINE 147
++#define MSG_AROS_NO_DIR 148
++#define MSG_NO_MCP_LIBRARY 149
++#define MSG_AROS_TOOLS_LISTED 150
++#define MSG_SRV_SOURCE 151
++#define MSG_SRV_STATE 152
++#define MSG_SRV_ACCESS 153
++#define MSG_SRV_URL 154
++#define MSG_SRV_ENGINE 155
++#define MSG_SRV_BRIDGE 156
++#define MSG_SRV_DIRECT 157
++#define MSG_SRV_CONNECTED 158
++#define MSG_SRV_DISCONNECTED 159
++#define MSG_SRV_ERROR 160
++#define MSG_SRV_AVAILABLE 161
++#define MSG_SRV_NO_URL 162
++#define MSG_SRV_CLASH 163
++#define MSG_SRV_TOKEN_FILE 164
++#define MSG_SRV_PICK_TOKEN 165
++#define MSG_SRV_ADD 166
++#define MSG_SRV_REMOVE 167
++#define MSG_SRV_NOT_CHANGED 168
++#define MSG_SRV_NOT_ADDED 169
++#define MSG_SRV_REMOVE_ONLY 170
+ 
+-#define OC_STRINGS_COUNT 140
++#define OC_STRINGS_COUNT 170
+ 
+ /* the built-in (English) text of each id, in id order */
+ static const struct { long id; const char *text; } oc_strings[] = {
+@@ -287,6 +317,36 @@ static const struct { long id; const char *text; } oc_strings[] = {
+     { MSG_HOST_OLD, "The OpenCode server runs version %s.\nThis program needs %s or newer.\n\nUpdate OpenCode on the host." },
+     { MSG_HOST_NEW, "The OpenCode server runs version %s.\nThis program was made for versions before %s,\nso some parts may not work.\n\nLook for an update with \"Check for updates...\" in the Project menu." },
+     { MSG_UPDATE_HOST, "OpenCode %s is available, but it needs\nOpenCode %s or newer on the host, which runs %s.\n\nUpdate OpenCode on the host first." },
++    { MSG_AROS_TOOLS, "AROS tools" },
++    { MSG_AROS_NOT_ATTACHED, "not attached" },
++    { MSG_AROS_ATTACH, "Attach" },
++    { MSG_AROS_DETACH, "Detach" },
++    { MSG_AROS_STARTING, "starting" },
++    { MSG_AROS_DETACHING, "detaching" },
++    { MSG_AROS_NO_ENGINE, "connect to an engine first" },
++    { MSG_AROS_NO_DIR, "the engine's directory is not known yet" },
++    { MSG_NO_MCP_LIBRARY, "no mcp.library" },
++    { MSG_AROS_TOOLS_LISTED, "tools: %s" },
++    { MSG_SRV_SOURCE, "Source" },
++    { MSG_SRV_STATE, "State" },
++    { MSG_SRV_ACCESS, "Access" },
++    { MSG_SRV_URL, "URL" },
++    { MSG_SRV_ENGINE, "Engine" },
++    { MSG_SRV_BRIDGE, "Bridge" },
++    { MSG_SRV_DIRECT, "Direct" },
++    { MSG_SRV_CONNECTED, "Connected" },
++    { MSG_SRV_DISCONNECTED, "Disconnected" },
++    { MSG_SRV_ERROR, "Error" },
++    { MSG_SRV_AVAILABLE, "Available" },
++    { MSG_SRV_NO_URL, "(the engine gives no URL)" },
++    { MSG_SRV_CLASH, "[name clash]" },
++    { MSG_SRV_TOKEN_FILE, "Token file" },
++    { MSG_SRV_PICK_TOKEN, "Select the token file" },
++    { MSG_SRV_ADD, "Add" },
++    { MSG_SRV_REMOVE, "Remove" },
++    { MSG_SRV_NOT_CHANGED, "MCP server not changed: it is bridged under that name; Remove it first" },
++    { MSG_SRV_NOT_ADDED, "MCP server not added: a name of A-Z 0-9 _ -, an http(s) URL without user info (http only typed by hand), a token file path" },
++    { MSG_SRV_REMOVE_ONLY, "Remove: only a server this app added" },
+ };
+ 
+ #endif

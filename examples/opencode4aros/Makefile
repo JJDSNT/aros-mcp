@@ -8,7 +8,7 @@
 #   make deps-aros          OpenSSL and libcurl for AROS x86_64, as the port builds them, and jansson
 #   make aros               mcpattach for AROS x86_64 (with mcp.library and mcpserver of this tree)
 #   make port               the port's source, patched (patches/), in build/oc4a/port-patched
-#   make port-aros          the patched OpenCode app for AROS x86_64
+#   make port-aros          the patched OpenCode app for AROS x86_64, and its catalogs
 #
 # AROS_CC (the x86_64 cross gcc) and AROS_SDK (the matching .../AROS/Developer) for the AROS targets.
 ROOT   := $(abspath ../..)
@@ -41,7 +41,7 @@ MBEDT  := $(ROOT)/build/mbed-host-tsan
 TLSF   := -DMCP_TLS -DMCP_TLS_HOST '-DMBEDTLS_CONFIG_FILE="mcp_tls_config.h"' -D_DEFAULT_SOURCE
 TLSSRC := $(ROOT)/src/net/mcp_tls.c $(ROOT)/src/net/mcp_arena.c
 
-.PHONY: deps-host deps-aros host test check check-multi aros port port-aros clean
+.PHONY: deps-host deps-aros host test check check-multi aros port port-aros port-catalogs clean
 deps-host:
 	$(DEPS) fetch host port
 deps-aros:
@@ -111,8 +111,9 @@ ACC     = $(AROS_CC) --sysroot=$(AROS_SDK) -I$(AROS_SDK)/include -L$(AROS_SDK)/l
 AROS_BUILD_ID ?= $(shell sh $(ROOT)/tools/aros-build-id.sh "$(AROS_CC)" "$(AROS_SDK)" 2>/dev/null)
 AINC    = -I$(PORT)/ocore/include -I$(CURLA)/include
 # oc_aros_tls.c (the port's): SocketBase for OpenSSL and the pthread keys contrib curl needs, without
-# libpthread, as the port links it.
-PORTA   = $(PORTW) $(PORT)/ocore/src/oc_aros_tls.c
+# libpthread, as the port links it. oc_aros_crash.c (the port's, since 1.0.0): oc_sys.c's tasks call
+# oc_crash_task(), a no-op unless the program installed the crash report (mcpattach does not).
+PORTA   = $(PORTW) $(PORT)/ocore/src/oc_aros_tls.c $(PORT)/ocore/src/oc_aros_crash.c
 ALIBS   = -L$(CURLA)/lib -L$(CURLA)/lib64 -lcurl -lssl -lcrypto -lz -latomic
 aros: $(OUT)/aros-$(AROS_ARCH)/mcpattach
 $(OUT)/aros-$(AROS_ARCH)/mcpattach: server/mcpattach.c server/oca_front.c server/oca_caller_lib.c $(BRIDGE) $(HDRS)
@@ -130,14 +131,19 @@ port:
 
 # The patched OpenCode app for AROS x86_64, with the file lists of the port's own Makefile
 # (LIBOCORE_SRC, GEN_SRC, APP_SRC), built with the cross gcc and the libraries of deps-aros.
-POCORE  = oc_rt oc_noise oc_mfs oc_mproc oc_aros_tls oc_update oc_store oc_sse oc_net oc_ws oc_sys oc_local ocore
+POCORE  = oc_rt oc_noise oc_mfs oc_mproc oc_aros_tls oc_aros_crash oc_update oc_store oc_sse oc_net oc_ws oc_sys oc_local ocore
 PSRC    = $(POCORE:%=ocore/src/%.c) ocore/gen/oc_types.c ocore/gen/oc_api.c \
           app/aros/opencode.c app/aros/transcript.c app/aros/diffview.c app/aros/cs.c \
           app/oc_app.c app/oc_view.c app/oc_form.c app/oc_diff.c app/oc_rexx.c
 PBRIDGE = $(addprefix $(CURDIR)/,server/oca_front.c server/oca_caller_lib.c $(BRIDGE)) $(ROOT)/src/net/plat_aros.c $(ROOT)/src/core/mcp_json.c \
           $(ROOT)/src/app/mcp_watch.c $(ROOT)/src/core/mcp_disc.c $(ROOT)/src/core/mcp_srvlist.c $(ROOT)/src/core/mcp_srvcfg.c \
           $(CURDIR)/server/oca_multi.c $(CURDIR)/server/oca_mfront.c $(ROOT)/src/net/mcp_hub.c $(ROOT)/src/app/mcp_hub_lib.c
-port-aros: $(OUT)/aros-x86_64/OpenCode
+port-aros: $(OUT)/aros-x86_64/OpenCode port-catalogs
+# The app's catalogs (patch 0005 adds its strings), made by the port's own tools/catcomp.py, which
+# checks every translation first: $(OUT)/aros-x86_64/Catalogs/<language>/OpenCode.catalog.
+port-catalogs:
+	for ct in $(PPORT)/app/aros/catalogs/*.ct; do l=$$(basename $$ct .ct); mkdir -p $(OUT)/aros-x86_64/Catalogs/$$l; \
+	  python3 -I $(PPORT)/tools/catcomp.py catalog $(PPORT)/app/aros/catalogs/OpenCode.cd $$ct $(OUT)/aros-x86_64/Catalogs/$$l/OpenCode.catalog || exit 1; done
 $(OUT)/aros-x86_64/OpenCode: $(PPORT)/app/aros/opencode.c server/oca_front.c server/oca_caller_lib.c $(BRIDGE) $(HDRS) \
                              $(ROOT)/src/app/mcp_watch.c $(ROOT)/src/core/mcp_disc.c $(ROOT)/src/core/mcp_srvlist.c $(ROOT)/src/core/mcp_srvcfg.c \
                              server/oca_multi.c server/oca_mfront.c $(ROOT)/src/net/mcp_hub.c $(ROOT)/src/app/mcp_hub_lib.c

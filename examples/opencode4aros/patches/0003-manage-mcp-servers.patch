@@ -1,4 +1,4 @@
-OpenCode4Aros v0.8.2: managing MCP servers on the engine, direct path (aros-mcp examples/opencode4aros, ISSUE-0024 O8(a))
+OpenCode4Aros v1.0.0: managing MCP servers on the engine, direct path (aros-mcp examples/opencode4aros, ISSUE-0024 O8(a))
 
 On top of 0001 and 0002. The app adds servers to the engine itself (PUT /api/experimental/mcp/{name}:
 type remote, oauth off, a Bearer header when the entry names a token file) and removes the ones it
@@ -15,102 +15,13 @@ Engine rows of the servers it added carry their URL, so they merge with their DN
 (Source Engine+DNS-SD). Under the list: Name, URL and Token file fields, Add and Remove; picking a
 discovered row fills Name and URL. oc_app gains oc_app_mcp_add, oc_app_mcp_remove,
 oc_app_mcp_refresh and oc_app_mcp_seq. Options: SERVERSCFG/K (another file); bench steps
-MCPADDFOUND/K with MCPTOKEN/K, and MCPREMOVE/K. The new strings are English only. An unattended PROMPT waits until every managed server is settled on the engine.
+MCPADDFOUND/K with MCPTOKEN/K, and MCPREMOVE/K. Its strings are put in the catalog by 0005. An unattended PROMPT waits until every managed server is settled on the engine.
 
---- a/app/oc_app.h
-+++ b/app/oc_app.h
-@@ -113,6 +113,12 @@
- /* Connects (1) or disconnects (0) an MCP server until the server restarts; "mcp" is fetched
-  * again when it is done. */
- int           oc_app_mcp(oc_app *a, const char *server, int connect);
-+/* aros-mcp O8(a): PUT /api/experimental/mcp/{server} (type remote, oauth off, the token as a Bearer
-+ * header when given) and DELETE; the MCP status is refreshed after each. */
-+int           oc_app_mcp_add(oc_app *a, const char *server, const char *url, const char *token);
-+int           oc_app_mcp_remove(oc_app *a, const char *server);
-+int           oc_app_mcp_refresh(oc_app *a);            /* GET /api/mcp alone */
-+unsigned      oc_app_mcp_seq(oc_app *a);                /* counts its answers: a fresh list since */
- /* The status panel also holds "integration" [Integration.Info] (providers that can take a key,
-  * with their connections) and "worktree" [Worktree.Directory] of the work directory's project.
-  * Keys: stored on the server for an integration (label may be NULL); removing deletes one
---- a/app/oc_app.c
-+++ b/app/oc_app.c
-@@ -49,6 +49,7 @@
-     int64_t def_next;         /* oc_now_ms() of the next ask while the server has none yet */
-     json_t *info;             /* "mcp", "provider", ... -> data, or a string when it failed */
-     uint64_t info_gen;
-+    unsigned mcp_seq;         /* aros-mcp O8(a): GET /api/mcp answers seen (ok or not) */
-     json_t *tabs;             /* session ids, in order */
-     json_t *watch;            /* session id -> [running, permissions, pending forms] last seen */
-     json_t *alerts;           /* queued {session, kind, title, text} */
-@@ -365,6 +366,7 @@
-             if (ok && j) json_object_set(a->info, p->text, d ? d : json_null());
-             else json_object_set_new(a->info, p->text, json_string(ok ? "bad answer" : reply_error(r, why, sizeof why)));
-             json_decref(j);
-+            if (!strcmp(p->text, "mcp")) a->mcp_seq++;
-             a->extra |= OC_APP_INFO;
-         }
-     } else if (!ok) {
-@@ -870,6 +872,60 @@
-     return rc;
- }
- 
-+/* aros-mcp O8(a): a remote server added to the engine at runtime, or removed. The engine keeps it
-+ * only until it restarts; the front end owns the list and re-applies it. The token, when there is
-+ * one, goes only into this request's body (headers.Authorization), never into a notice: a failure
-+ * shows the engine's HTTP status and message. */
-+static int mcp_path(oc_app *a, oc_buf *q, const char *server)
-+{
-+    const char *dir = oc_app_work_directory(a);
-+    if (!dir || !server || !*server) return -1;
-+    oc_buf e = { 0 };
-+    int first = 1;
-+    oc_buf_put_escaped(&e, server);
-+    oc_buf_put(q, "/api/experimental/mcp/");
-+    oc_buf_put(q, e.p);
-+    oc_buf_query(q, &first, "location[directory]", dir);
-+    oc_buf_free(&e);
-+    return 0;
-+}
-+
-+int oc_app_mcp_add(oc_app *a, const char *server, const char *url, const char *token)
-+{
-+    oc_buf q = { 0 };
-+    if (!url || !*url || mcp_path(a, &q, server)) { oc_buf_free(&q); return -1; }
-+    json_t *cfg = json_pack("{s:s,s:s,s:b,s:b}", "type", "remote", "url", url, "oauth", 0, "enabled", 1);
-+    if (cfg && token && *token) {
-+        json_t *h = json_object();
-+        char *v = malloc(strlen(token) + 8);
-+        if (h && v) {
-+            sprintf(v, "Bearer %s", token);
-+            json_object_set_new(h, "Authorization", json_string(v));
-+            json_object_set_new(cfg, "headers", h);
-+            h = NULL;
-+        }
-+        if (v) { memset(v, 0, strlen(v)); free(v); }
-+        json_decref(h);
-+    }
-+    json_t *body = cfg ? json_pack("{s:o}", "config", cfg) : NULL;
-+    int rc = body ? enqueue(a, RQ_MCP, "PUT", q.p, body, NULL, NULL) : -1;
-+    json_decref(body);
-+    oc_buf_free(&q);
-+    return rc;
-+}
-+
-+int oc_app_mcp_refresh(oc_app *a) { return info_get(a, "mcp", "/api/mcp"); }
-+
-+unsigned oc_app_mcp_seq(oc_app *a) { return a->mcp_seq; }
-+
-+int oc_app_mcp_remove(oc_app *a, const char *server)
-+{
-+    oc_buf q = { 0 };
-+    int rc = mcp_path(a, &q, server) ? -1 : enqueue(a, RQ_MCP, "DELETE", q.p, NULL, NULL, NULL);
-+    oc_buf_free(&q);
-+    return rc;
-+}
-+
- /* ---------------------------------------------------------------- files */
- 
- int oc_app_list_dir(oc_app *a, const char *path)
+The Authorization value is built in a buffer of this patch, wiped after use, and jansson's
+string of it is wiped in place once the request is queued (Ash's validation of 410340a). The
+port's network layer (ocore/src/oc_net.c) serialises the body and frees its two copies without
+wiping them; that code is the port's and is left as it is (see aros-mcp ISSUE-0029).
+
 --- a/app/aros/opencode.c
 +++ b/app/aros/opencode.c
 @@ -47,7 +47,8 @@
@@ -123,7 +34,7 @@ MCPADDFOUND/K with MCPTOKEN/K, and MCPREMOVE/K. The new strings are English only
  
  /* application.library is optional (notifications): opened by hand, never auto-opened */
  struct Library *ApplicationBase;
-@@ -87,6 +88,7 @@
+@@ -87,6 +88,7 @@ enum { ID_CONNECT = 1, ID_SELECT, ID_NEW, ID_SEND, ID_ABORT, ID_ONCE, ID_ALWAYS,
         ID_TABCLOSE, ID_TABNEXT, ID_TABPREV, ID_SETKEY, ID_KEYSAVE, ID_KEYCANCEL, ID_REMOVEKEY,
         ID_PLUGCHECK, ID_PLUGUPDATE, ID_WTCREATE, ID_WTREMOVE, ID_WTOPEN, ID_UPDATE,
         ID_AATTACH, ID_ADETACH,
@@ -131,7 +42,7 @@ MCPADDFOUND/K with MCPTOKEN/K, and MCPREMOVE/K. The new strings are English only
         ID_TAB0 = 200 };   /* ID_TAB0 + i: the i-th tab */
  
  #define MAX_ROWS 200
-@@ -1165,6 +1167,17 @@
+@@ -1165,6 +1167,17 @@ static struct {
      LONG ticks_max, rebuilds, redraws;  /* the longest rebuild in 1/50 s, how many, how many redrew */
      char shown_text[4096];              /* what the list shows now, as text */
      int shown, shown_mcp;
@@ -149,7 +60,7 @@ MCPADDFOUND/K with MCPTOKEN/K, and MCPREMOVE/K. The new strings are English only
  } S;
  
  static void servers_log(const char *text)
-@@ -1180,6 +1193,16 @@
+@@ -1180,6 +1193,16 @@ static void servers_log(const char *text)
      Close(fh);
  }
  
@@ -166,7 +77,7 @@ MCPADDFOUND/K with MCPTOKEN/K, and MCPREMOVE/K. The new strings are English only
  /* At the end: every rebuild's cost, including those after the last change logged */
  static void servers_log_end(void)
  {
-@@ -1298,7 +1321,9 @@
+@@ -1298,7 +1321,9 @@ static int servers_rebuild(void)
      json_array_foreach(mcp, i, v) {
          const char *name = json_string_value(json_object_get(v, "name"));
          const char *st = json_string_value(json_object_get(json_object_get(v, "status"), "status"));
@@ -177,7 +88,7 @@ MCPADDFOUND/K with MCPTOKEN/K, and MCPREMOVE/K. The new strings are English only
      }
      n = S.w ? mcp_watch_snapshot(S.w, S.found, (int)(sizeof S.found / sizeof S.found[0])) : 0;
      for (k = 0; k < n; k++) mcp_srvlist_add_found(&S.l, SL_FOUND, &S.found[k], "");
-@@ -1328,6 +1353,10 @@
+@@ -1328,6 +1353,10 @@ static int servers_rebuild(void)
              DoMethod(G.smcp, MUIM_List_InsertSingle, (IPTR)line, MUIV_List_Insert_Bottom);
              /* the engine's name for it, when the engine knows it: Connect and Disconnect use it */
              snprintf(G.smcp_ids[G.nsmcp], sizeof G.smcp_ids[0], "%s", (r->origins & 1u << SL_ENGINE) ? r->name[SL_ENGINE] : "");
@@ -188,7 +99,7 @@ MCPADDFOUND/K with MCPTOKEN/K, and MCPREMOVE/K. The new strings are English only
              G.nsmcp++;
          }
          if (!S.l.count) {
-@@ -1363,15 +1392,212 @@
+@@ -1363,15 +1392,212 @@ static void servers_start(int discover)
      S.w = mcp_watch_start(&c, &why);
  }
  
@@ -244,7 +155,7 @@ MCPADDFOUND/K with MCPTOKEN/K, and MCPREMOVE/K. The new strings are English only
 +        return;
 +    }
 +    int rc = oc_app_mcp_add(G.oc, e->name, e->url, *e->tokenfile ? tok : NULL);
-+    memset(tok, 0, sizeof tok);
++    { volatile char *p = tok; size_t k; for (k = 0; k < sizeof tok; k++) p[k] = 0; }   /* not elided */
 +    servers_note(rc ? "APPLYFAILED" : "APPLY", e->name, e->url);
 +}
 +
@@ -401,7 +312,7 @@ MCPADDFOUND/K with MCPTOKEN/K, and MCPREMOVE/K. The new strings are English only
  static void aros_attach(void)
  {
      oca_cfg c;
-@@ -1453,6 +1679,7 @@
+@@ -1453,6 +1679,7 @@ static Object *make_status_window(void)
      pages[1] = T(MSG_PAGE_PROVIDERS);
      pages[2] = T(MSG_PAGE_PLUGINS);
      pages[3] = T(MSG_PAGE_WORKTREES);
@@ -409,7 +320,7 @@ MCPADDFOUND/K with MCPTOKEN/K, and MCPREMOVE/K. The new strings are English only
      Object *bcon, *bdis, *bref, *bclose, *bkey, *bunkey, *bcheck, *bupd, *bwtc, *bwtr, *bwto;
      Object *w = WindowObject,
          MUIA_Window_Title, (IPTR)T(MSG_STATUS_TITLE),
-@@ -1471,6 +1698,17 @@
+@@ -1471,6 +1698,17 @@ static Object *make_status_window(void)
                                  Child, (IPTR)(bcon = SimpleButton(T(MSG_CONNECT_BTN))),
                                  Child, (IPTR)(bdis = SimpleButton(T(MSG_DISCONNECT))),
                              End),
@@ -427,7 +338,7 @@ MCPADDFOUND/K with MCPTOKEN/K, and MCPREMOVE/K. The new strings are English only
                          End),
                          Child, (IPTR)BalanceObject, End,
                          Child, (IPTR)labelled(T(MSG_CHANGED_FILES), G.sfiles = string_list()),
-@@ -1536,10 +1774,11 @@
+@@ -1536,10 +1774,11 @@ static Object *make_status_window(void)
      struct { Object *o; ULONG id; } b[] = { { bcon, ID_SCONNECT }, { bdis, ID_SDISCONNECT }, { bref, ID_SREFRESH },
          { bclose, ID_SCLOSE }, { bkey, ID_SETKEY }, { bunkey, ID_REMOVEKEY }, { bcheck, ID_PLUGCHECK },
          { bupd, ID_PLUGUPDATE }, { bwtc, ID_WTCREATE }, { bwtr, ID_WTREMOVE }, { bwto, ID_WTOPEN },
@@ -440,7 +351,7 @@ MCPADDFOUND/K with MCPTOKEN/K, and MCPREMOVE/K. The new strings are English only
      Object *lv = (Object *)XGET(G.sfiles, MUIA_Parent);
      if (lv) DoMethod(lv, MUIM_Notify, MUIA_Listview_DoubleClick, TRUE, (IPTR)G.app, 2, MUIM_Application_ReturnID, ID_SFILE);
      lv = (Object *)XGET(G.skeys, MUIA_Parent);
-@@ -2481,6 +2720,7 @@
+@@ -2481,6 +2720,7 @@ static void act(ULONG id)
      case ID_STATUS: set(G.swin, MUIA_Window_Open, TRUE); oc_app_info_refresh(G.oc); break;
      case ID_SREFRESH: oc_app_info_refresh(G.oc); break;
      case ID_SCONNECT: case ID_SDISCONNECT: mcp_act(id == ID_SCONNECT); break;
@@ -448,7 +359,7 @@ MCPADDFOUND/K with MCPTOKEN/K, and MCPREMOVE/K. The new strings are English only
      case ID_AATTACH: aros_attach(); break;
      case ID_ADETACH: aros_detach(); break;
      case ID_SFILE:
-@@ -2679,10 +2919,12 @@
+@@ -2680,10 +2920,12 @@ int main(void)
      /* URL, PASSWORD, SECS, PROMPT, SAVE, AUTOFORM, FIND, TOGGLE, FOLDER, DIFF, REVERT, FILE, SEARCH, STATUS, MCP,
       * LANG (15), DROP (16), ALERTS (17), KEYTEST (18), WORKTREE (19), PLUGINS (20), TABS (21), UPDATE (22),
       * aros-mcp: AROSTOOLS (23), attach these tools once connected; AROSLOG (24), the bridge's event log;
@@ -464,7 +375,7 @@ MCPADDFOUND/K with MCPTOKEN/K, and MCPREMOVE/K. The new strings are English only
                                    (IPTR *)args, NULL);
      if (!rda) { PrintFault(IoErr(), "OpenCode"); return 10; }
      const char *url = (const char *)args[0], *pw = (const char *)args[1], *prompt = (const char *)args[3];
-@@ -2690,6 +2932,19 @@
+@@ -2691,6 +2933,19 @@ int main(void)
      const char *find = (const char *)args[6];
      G.autoform = args[5] != 0;
      if (args[26]) snprintf(S.log, sizeof S.log, "%s", (const char *)args[26]);   /* aros-mcp O7 */
@@ -484,7 +395,7 @@ MCPADDFOUND/K with MCPTOKEN/K, and MCPREMOVE/K. The new strings are English only
      G.notify_all = args[17] != 0;
      const char *drop = (const char *)args[16], *keytest = (const char *)args[18], *wtname = (const char *)args[19];
      int statusish = args[13] || args[14] || keytest || wtname || args[20];
-@@ -2963,6 +3218,7 @@
+@@ -2964,6 +3219,7 @@ int main(void)
          }
          if (connected && prompt && !prompted && (!folder || folder_done) && (!drop || G.drops || *G.last_drop)
              && (!args[23] || X.attached)                /* aros-mcp: AROSTOOLS, the prompt waits for them */
@@ -492,3 +403,114 @@ MCPADDFOUND/K with MCPTOKEN/K, and MCPREMOVE/K. The new strings are English only
              && !strcmp(oc_app_connection(G.oc), "connected")) {
              char *u = strdup(prompt);
              if (u && oc_app_submit(G.oc, u) == 0) G.prompt_sent = 1;
+--- a/app/oc_app.c
++++ b/app/oc_app.c
+@@ -49,6 +49,7 @@ struct oc_app {
+     int64_t def_next;         /* oc_now_ms() of the next ask while the server has none yet */
+     json_t *info;             /* "mcp", "provider", ... -> data, or a string when it failed */
+     uint64_t info_gen;
++    unsigned mcp_seq;         /* aros-mcp O8(a): GET /api/mcp answers seen (ok or not) */
+     json_t *tabs;             /* session ids, in order */
+     json_t *watch;            /* session id -> [running, permissions, pending forms] last seen */
+     json_t *alerts;           /* queued {session, kind, title, text} */
+@@ -374,6 +375,7 @@ static void done(void *ctx, const oc_net_reply *r)
+             if (ok && j) json_object_set(a->info, p->text, d ? d : json_null());
+             else json_object_set_new(a->info, p->text, json_string(ok ? "bad answer" : reply_error(r, why, sizeof why)));
+             json_decref(j);
++            if (!strcmp(p->text, "mcp")) a->mcp_seq++;
+             a->extra |= OC_APP_INFO;
+         }
+     } else if (!ok) {
+@@ -879,6 +881,77 @@ int oc_app_mcp(oc_app *a, const char *server, int connect)
+     return rc;
+ }
+ 
++/* aros-mcp O8(a): a remote server added to the engine at runtime, or removed. The engine keeps it
++ * only until it restarts; the front end owns the list and re-applies it. The token, when there is
++ * one, goes only into this request's body (headers.Authorization), never into a notice: a failure
++ * shows the engine's HTTP status and message. */
++static int mcp_path(oc_app *a, oc_buf *q, const char *server)
++{
++    const char *dir = oc_app_work_directory(a);
++    if (!dir || !server || !*server) return -1;
++    oc_buf e = { 0 };
++    int first = 1;
++    oc_buf_put_escaped(&e, server);
++    oc_buf_put(q, "/api/experimental/mcp/");
++    oc_buf_put(q, e.p);
++    oc_buf_query(q, &first, "location[directory]", dir);
++    oc_buf_free(&e);
++    return 0;
++}
++
++/* A secret's bytes cleared so that the compiler cannot drop the stores (aros-mcp) */
++static void wipe(char *p, size_t n)
++{
++    volatile char *v = p;
++    while (n--) *v++ = 0;
++}
++
++int oc_app_mcp_add(oc_app *a, const char *server, const char *url, const char *token)
++{
++    oc_buf q = { 0 };
++    if (!url || !*url || mcp_path(a, &q, server)) { oc_buf_free(&q); return -1; }
++    json_t *cfg = json_pack("{s:s,s:s,s:b,s:b}", "type", "remote", "url", url, "oauth", 0, "enabled", 1);
++    json_t *auth = NULL;                /* the header's value: wiped in place before it is freed */
++    if (cfg && token && *token) {
++        json_t *h = json_object();
++        size_t n = strlen(token) + 8;
++        char *v = malloc(n);
++        if (h && v) {
++            snprintf(v, n, "Bearer %s", token);
++            auth = json_string(v);
++            if (auth) {
++                json_object_set(h, "Authorization", auth);   /* a reference kept for the wipe */
++                json_object_set_new(cfg, "headers", h);
++                h = NULL;
++            }
++        }
++        if (v) wipe(v, n);
++        free(v);
++        json_decref(h);
++    }
++    json_t *body = cfg ? json_pack("{s:o}", "config", cfg) : NULL;
++    int rc = body ? enqueue(a, RQ_MCP, "PUT", q.p, body, NULL, NULL) : -1;
++    /* enqueue serialised the body (the port's request now owns that copy): the jansson copy of
++     * the header is wiped here, not left in freed memory (Ash, 410340a) */
++    if (auth) wipe((char *)json_string_value(auth), json_string_length(auth));
++    json_decref(auth);
++    json_decref(body);
++    oc_buf_free(&q);
++    return rc;
++}
++
++int oc_app_mcp_refresh(oc_app *a) { return info_get(a, "mcp", "/api/mcp"); }
++
++unsigned oc_app_mcp_seq(oc_app *a) { return a->mcp_seq; }
++
++int oc_app_mcp_remove(oc_app *a, const char *server)
++{
++    oc_buf q = { 0 };
++    int rc = mcp_path(a, &q, server) ? -1 : enqueue(a, RQ_MCP, "DELETE", q.p, NULL, NULL, NULL);
++    oc_buf_free(&q);
++    return rc;
++}
++
+ /* ---------------------------------------------------------------- files */
+ 
+ int oc_app_list_dir(oc_app *a, const char *path)
+--- a/app/oc_app.h
++++ b/app/oc_app.h
+@@ -113,6 +113,12 @@ const json_t *oc_app_info(oc_app *a);
+ /* Connects (1) or disconnects (0) an MCP server until the server restarts; "mcp" is fetched
+  * again when it is done. */
+ int           oc_app_mcp(oc_app *a, const char *server, int connect);
++/* aros-mcp O8(a): PUT /api/experimental/mcp/{server} (type remote, oauth off, the token as a Bearer
++ * header when given) and DELETE; the MCP status is refreshed after each. */
++int           oc_app_mcp_add(oc_app *a, const char *server, const char *url, const char *token);
++int           oc_app_mcp_remove(oc_app *a, const char *server);
++int           oc_app_mcp_refresh(oc_app *a);            /* GET /api/mcp alone */
++unsigned      oc_app_mcp_seq(oc_app *a);                /* counts its answers: a fresh list since */
+ /* The status panel also holds "integration" [Integration.Info] (providers that can take a key,
+  * with their connections) and "worktree" [Worktree.Directory] of the work directory's project.
+  * Keys: stored on the server for an integration (label may be NULL); removing deletes one

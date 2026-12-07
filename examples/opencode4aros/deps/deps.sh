@@ -32,7 +32,7 @@ curl-8.21.0.tar.xz aa1b66a70eace83dc624508745646c08ae561de512ab403adffb93ac87fc7
 openssl-4.0.1.tar.gz 2db3f3a0d6ea4b59e1f094ace2c8cd536dffb87cdc39084c5afa1e6f7f37dd09 https://github.com/openssl/openssl/releases/download/openssl-4.0.1/openssl-4.0.1.tar.gz
 curl-8.21.0-aros.diff 83db926a6100c38ce91848581f770904f6c35781e78cb90090e46a92a8946938 $RAW/development/libs/curl/curl-8.21.0-aros.diff
 openssl-4.0.1-aros.diff 31b1c9f2f654eef4d2b828cb58cd9517ea3936b65ae678d0fa8200d1ab69b578 $RAW/development/libs/openssl/openssl-4.0.1-aros.diff
-OpenCode-0.8.2-src.tar.gz b8c960abf11db73ad8e913d59740050a947be3613ee37527272f06358c7b2eeb https://github.com/Ashahell/Opencode4Aros/releases/download/v0.8.2/OpenCode-0.8.2-src.tar.gz
+OpenCode-1.0.0-src.tar.gz 777535d9b4ba205474715a84a657eaa4178ce59003f1eeac3796059ce8e1ede7 https://github.com/Ashahell/Opencode4Aros/releases/download/v1.0.0/OpenCode-1.0.0-src.tar.gz
 jansson-2.14.1.tar.gz 2521cd51a9641d7a4e457f7215a4cd5bb176f690bc11715ddeec483e85d9e2b3 https://github.com/akheron/jansson/releases/download/v2.14.1/jansson-2.14.1.tar.gz
 "
 
@@ -124,8 +124,8 @@ jansson() {
 }
 
 port() {
-    say "OpenCode4Aros 0.8.2 source"
-    unpack "$DL/OpenCode-0.8.2-src.tar.gz" "$OUT/port"
+    say "OpenCode4Aros 1.0.0 source"
+    unpack "$DL/OpenCode-1.0.0-src.tar.gz" "$OUT/port"
 }
 
 for t in "$@"; do "$t"; done
