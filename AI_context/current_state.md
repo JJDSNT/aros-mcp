@@ -70,7 +70,12 @@ superseded in part):
   Phase 2 approved 2026-12-06 (ISSUE-0024, decisions recorded there), in sequence. **O6 closed
   2026-12-07**, including the m68k start/stop cycle check (stable, no cumulative growth) ([note](research/2026-12-07-opencode-o6.md)):
   `mcp_disc` (host, 29 checks), `mcp_watch` and `mcpdiscover WATCH` (hosted 19/19, m68k 17/17
-  with memory); `McpFind`'s fixed 16 instances per run fixed. O7 in progress. O5.1's
+  with memory); `McpFind`'s fixed 16 instances per run fixed. **O7 done 2026-12-07, awaiting
+  review** ([note](research/2026-12-07-opencode-o7.md)): one "MCP servers" list with Source,
+  State and Access kept apart (generic `mcp_srvlist`, host 38 checks; patch 0002; hosted 11/0 and
+  the NODISCOVER boot). Engine rows have no URL (the engine gives none), so they never merge. A
+  second app launch in one boot is unreliable, already without O7 ([ISSUE-0026](issues/ISSUE-0026.md)).
+  O5.1's
   results:
   - the patched app unattended (`SECS`, `PROMPT`, `AROSTOOLS`): 7 checks;
   - the native era independent of the engine's, read from endpoint counters; two clients in one

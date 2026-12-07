@@ -403,4 +403,31 @@ with `-j1`.
   or SIGINT. Before that, a killed runner left the emulator writing into the next run's directory
   by path. Stop runners by PID, then check that no `AppRun`, `Xvfb` or `avahi-publish` is left.
 - Results: [the O6 note](../AI_context/research/2026-12-07-opencode-o6.md).
+- `run_hosted.py` also stops AROS's session and the host command on SIGTERM or SIGINT, and
+  `run_aros_host.sh` traps TERM and INT so that its EXIT trap stops the engine.
+
+### O7: one "MCP servers" list
+
+- **Host:** `make test` runs `build/test_srvlist` (`mcp_srvlist`, 38 checks).
+- **Hosted AROS:** build the app (`make -C examples/opencode4aros port-aros`). The bench directory
+  holds `mcp.library`, `mcpserver`, `OpenCode`, `mcptls.bin`, `authn.crt` and `authn.key`. Run with
+  `AROS_HOST_TAP=1`, `OPENCODE` set to the pinned engine, and Avahi on the host:
+
+  ```
+  CHECK=app_servers_check.py ... run_hosted.py WORK tests/aros/ocapp7.script BINDIR --no-gate \
+      --timeout 400 --trigger aros-done -- sh tests/opencode/run_aros_host.sh
+  O7_PART=nodiscover CHECK=app_servers_check.py ... run_hosted.py WORK2 tests/aros/ocapp7nd.script ...
+  ```
+
+  - The host adds `hostsrv` to the engine (with an `Authorization` header that must never show)
+    and publishes a `hostsrv` instance too, so that one name stands for two endpoints. It then
+    withdraws the instance.
+  - It reads the app's `SYS:out/servers.log` (`SERVERSLOG`) and takes the screenshot
+    `WORK/o7-servers.png`.
+- **One app launch per boot.** A second launch of the app in one boot hangs or crashes, with or
+  without 0002 ([ISSUE-0026](../AI_context/issues/ISSUE-0026.md)).
+  `tests/aros/ocapp7rep.script` (`CHECK=app_rep_check.py`) repeats launches for that issue.
+- **The app's summary without `PROMPT`** is FAIL with rc 5 (no session). Checks on such runs ask
+  that the app ended by itself, not for rc 0.
+- Results: [the O7 note](../AI_context/research/2026-12-07-opencode-o7.md).
 

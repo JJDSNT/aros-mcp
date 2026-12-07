@@ -7,7 +7,7 @@ type: feature
 owner: jaime
 milestone: none
 created_at: 2026-12-06
-updated_at: 2026-12-06
+updated_at: 2026-12-07
 blockers: []
 depends_on: [ISSUE-0023, ISSUE-0014]
 ---
@@ -279,4 +279,18 @@ None of these blocks the hosted work.
 - 2026-12-07: O6 done and reported, then closed after the m68k cycle check (stable). O7 started.
 - Principle (maintainer, 2026-12-07): a failure of the test infrastructure does not void evidence
   already obtained; only the tests whose validity it compromised are repeated.
+- 2026-12-07, maintainer's direction for O7:
+  - three attributes kept apart in the list: Source (Engine, DNS-SD, Bridge), Access (Direct or
+    Bridge, when known) and State (Available, Connected, Disconnected, Error);
+  - images or markers beside text;
+  - several sources merged only when the endpoint's identity is confirmed; never on a name alone;
+  - the engine's missing URLs documented, and the engine not changed;
+  - O7 limited to discovery and display.
+- 2026-12-07: **O7 done**, awaiting review ([note](../research/2026-12-07-opencode-o7.md)):
+  - `mcp_srvlist`, generic (host, 38 checks);
+  - patch 0002: Source, Name, State, Access and URL columns with distinct images;
+  - hosted 11/0, plus the NODISCOVER boot; screenshot in `examples/opencode4aros/img/`.
+  - The engine gives no server URLs, so engine rows stand apart and a coinciding name is marked.
+  - Found on the way and recorded separately: a second launch of the app in one boot is
+    unreliable, already without O7 ([ISSUE-0026](ISSUE-0026.md)).
 
