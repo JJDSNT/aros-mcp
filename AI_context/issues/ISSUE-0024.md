@@ -1,7 +1,7 @@
 ---
 id: ISSUE-0024
 title: "OpenCode pilot phase 2: AROS as an MCP client front end for the engine (O6 to O10)"
-status: backlog
+status: review
 priority: medium
 type: feature
 owner: jaime
@@ -68,6 +68,174 @@ In short:
 
 Nothing here waits for aros-websockets or for the TLS consolidation.
 
+# Updated plan after O5.1 (2026-12-06, proposed, under the maintainer's review)
+
+Nothing starts before the maintainer approves this plan. It revises the assessment above with
+what phase 1 and O5.1 settled.
+
+## What changed since the assessment
+
+- **Authentication is settled** (ADR 015):
+  - the engine's link uses pairing instead of the password (no tickets);
+  - a native or remote endpoint may require a Bearer token over TLS; the engine sends one from
+    `headers`, and mcp.library from `MCPC_AuthToken`;
+  - a 401 stops that connection, never retried.
+- **WSS on the engine leg works** behind a TLS front (curl verifying a CA). The engine itself
+  serves plain HTTP.
+- **The bridge's layers are proven** (`oca_core`, `oca_bridge`, the callers, `oca_link`,
+  `oca_front`), in `mcpattach` and in the port's app, headless or windowed.
+- **Small HTTP requests to the engine** can use the libcurl already linked (as `oca_link_pair`
+  does). The earlier plan to extend `oc_ws` is not needed.
+- **Discovery facts checked in the code:**
+  - the publisher registers `_agents._tcp` with subtype `_mcp` and TXT `proto=mcp`, `path`,
+    `proto-ver` (draft-jakab-dawn-agent-discovery-mdns-01), not `_mcp._tcp`;
+  - `McpFound` has no TLS field, and `mcpdiscover` prints every URL as `https://`. Under the
+    draft that is right, but an endpoint announced with `PLAIN` (lab) cannot be told apart.
+- **m68k:** no WebSocket without entropy, so no engine leg there. Phase 2 on m68k is limited to
+  discovery and memory measurement until the entropy front delivers.
+
+## Principles (unchanged, restated)
+
+- Ownership:
+  - DNS-SD: dnssd.library through `McpFind`;
+  - TCP and TLS: bsdsocket and `mcptls.library` through `Call*`;
+  - the engine's own remote client, OAuth and configuration: the engine;
+  - WebSocket: the port's `oc_ws` until aros-websockets offers a service (independent front).
+- mcp.library learns nothing of OpenCode. Library changes are generic and their ABI is
+  provisional.
+- **Two paths per server, chosen by reachability and trust, never both by default:**
+  - (a) direct: the engine dials;
+  - (b) bridged: an attachment through mcp.library.
+- **Discovery is never trust.** Nothing is contacted by being discovered, and no credential
+  comes from TXT.
+- **Runtime additions are owned by the front end and re-applied.** The engine's configuration
+  files are never written.
+- Only tools are proxied. Phase 1's call semantics hold: bounded slots, no replay, distinct
+  effects, cancellation into mcp.library.
+- No credential in URLs or logs. Bounded tables, no unbounded allocation.
+
+## Steps
+
+### O6: discovery in the front end (read-only)
+
+- **Deliverable:** `client/oca_disc` runs `McpFindRun` periodically with a bound, in the front
+  end's own process, never in the window's task. It keeps a fixed table (16 to 32 entries) and
+  emits added, changed and removed events.
+- **Identity:** a normalized endpoint (address, port, path, and the TLS expectation), plus the
+  instance name for display.
+- **Contract question (decision needed):** how a client tells TLS from plaintext. The options:
+  - (i) follow the draft: discovered means https; a `PLAIN` endpoint is lab-only and needs
+    explicit configuration;
+  - (ii) add a TXT key for plaintext lab endpoints and a field to `McpFound` (a provisional ABI
+    change).
+  - Recommendation: (i). Never fall back from TLS to plaintext.
+- **Tests:**
+  - hosted AROS: instances published by `mcpserver PUBLISH` (on AROS) and by the host's Avahi
+    (`AROS_HOST_TAP`), added and removed while browsing; the table's bound; cancel on quit;
+  - m68k: the same browse, staged (no TLS needed).
+
+### O7: one list (read-only)
+
+- **Sources:**
+  - the engine's `GET /api/mcp?location[directory]=` (status per name), through libcurl with
+    pairing's Basic;
+  - O6's table;
+  - the bridge's own attachments (which `GET /api/mcp` does not show).
+- **Merge** by normalized endpoint, each entry keeping every origin (engine, discovered,
+  attachment). Name collisions are shown, never resolved silently.
+- **UI (decision needed):**
+  - recommended: extend the port's existing "MCP servers" list in its Status window, in
+    `patches/` (the port's code is not changed upstream);
+  - `mcpattach` gets the same list in its log for benches (headless).
+- **Tests:** hosted, with the engine holding a remote server configured, a discovered AROS
+  endpoint and a host endpoint. The merged list read from the log, plus a screenshot; the
+  window's gap measured while the engine is slow.
+
+### O8: connect and manage
+
+- **(a) direct:** `PUT /api/experimental/mcp/{name}` with `protocol: auto`; `connect`,
+  `disconnect`, `DELETE`.
+  - A protected endpoint gets `headers: {Authorization: Bearer ...}`. The token comes from a file
+    the user names, never from TXT, and is never shown.
+  - TLS needs the engine's host to trust the authority. AROS cannot provide it, which is a reason
+    for (b).
+- **The front end's list** is persisted on AROS without secrets (token file paths only, a file
+  in `ENVARC:`). It is re-applied after the engine restarts, which the front end detects with
+  `GET /api/mcp`.
+- **(b) bridged:** an attachment per server (O9).
+- **Choice rule, shown to the user:**
+  - (a) when the engine's host can reach the server and verify it;
+  - otherwise (b): only AROS reaches it, an mDNS name only AROS resolves, or AROS's trust.
+- **Tests:**
+  - (a) against a host server and an AROS `mcpserver` with a token, as in `ocauth`;
+  - re-application after an engine restart;
+  - a wrong token: `needs_auth`, shown, not retried.
+
+### O9: the engine using remote tools through mcp.library (bridged, N servers)
+
+- **Deliverable:** `oca_bridge` generalized to N attachments (bounded, about 4 to 8) in one
+  process:
+  - each with its own name, link, catalog selection, generation and slot limit;
+  - one shared worker pool;
+  - pairing's session token shared by all;
+  - per server: era auto, `MCPC_TlsCA` and name, and `MCPC_AuthToken`.
+- **A refused server** (401 from it, or TLS) stops that attachment only.
+- **Memory:** measured per attachment, and the answer buffers sized per attachment. Phase 1's
+  1.2 MB per bridge is mostly per-slot buffers; the target is a measured figure, not a promise.
+- **Limits stated:**
+  - tools only;
+  - the catalog frozen per connection, no `list_changed`;
+  - an upstream legacy server's cancel semantics vary, so the effect is "unknown" and reported.
+- **Tests:** host (ASan, TSAN) with N `posix_server`s, legacy and modern, some with TLS and a
+  token; then hosted AROS with remote servers on the host.
+
+### O10: validation in both directions
+
+The benches grow at each step. O10 is the full matrix:
+
+- legacy and modern servers upstream;
+- TLS verified, and refused on a name mismatch;
+- tokens right, wrong and absent;
+- discovery add and remove while attached;
+- cancellation from either side;
+- recovery:
+  - after the engine restarts (re-application);
+  - after a server restarts;
+  - on a lost connection, with no replay;
+- the window's responsiveness throughout;
+- no credential in any output.
+- **m68k:** O6 and a memory figure, staged with the probes first.
+
+## Order
+
+1. O6, then O7 (read-only; settles identity).
+2. O8(a), mostly proven by O4 and `ocauth`.
+3. O8(b) and O9 together.
+4. O10's matrix closes the phase.
+
+Each step ends with its benches and a report before the next.
+
+## Decisions requested from the maintainer
+
+1. TLS versus plaintext in discovery: (i) the draft as is (recommended), or (ii) a TXT key and a
+   field in `McpFound`.
+2. UI: extend the port's Status list through `patches/` (recommended), or `mcpattach`'s window
+   only.
+3. Persisting the front end's server list in `ENVARC:` without secrets.
+4. Bounds: 16 to 32 discovered entries, 4 to 8 bridged attachments.
+5. m68k scope: discovery and memory only, until the entropy front delivers.
+6. `McpFind` change notification: polling now, no ABI change (recommended).
+
+## Risks
+
+- The engine's routes are experimental (pinned to v2.4.5); every bench checks the version.
+- Memory on m68k.
+- mDNS names the engine's host cannot resolve.
+- Name collisions across sources.
+- The engine leg is plaintext without a TLS front.
+
+None of these blocks the hosted work.
+
 # Notes from phase 1 (2026-12-06)
 
 - `examples/opencode4aros/client/` holds the scope; nothing is built.
@@ -75,6 +243,5 @@ Nothing here waits for aros-websockets or for the TLS consolidation.
   servers" list (O7 must show them from the bridge).
 - The bridge's layers (`oca_core`, `oca_bridge`, a caller, `oca_link`, `oca_front`) are the base
   for O9.
-- 2026-12-06: not started. Phase 2 waits for the maintainer's approval of the O5.1 closure
-  (ISSUE-0025).
+- 2026-12-06: O5.1 closed (approved). Phase 2 not started: the updated plan above awaits review.
 

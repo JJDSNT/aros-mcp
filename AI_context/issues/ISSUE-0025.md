@@ -1,7 +1,7 @@
 ---
 id: ISSUE-0025
 title: "OpenCode O5.1: follow-up of phase 1 (headless, eras, cancel, clients, m68k, TLS/WSS)"
-status: review
+status: done
 priority: high
 type: feature
 owner: jaime
@@ -45,7 +45,9 @@ Final regressions (2026-12-06, after the ADR 015 implementation, binaries rebuil
 - **Hosted AROS:** ADR 015 21/21; `oc51` 24/24; O3 13/13; app 6/6; app headless 7/7; O4 37/37.
 - **m68k:** 6/6 (boot 35 s, script 145 s).
 
-# Limitations remaining
+# Limitations remaining (kept explicitly at closure)
+
+These are not resolved by the closure. Each stays recorded here and where it belongs.
 
 - m68k without `entropy.resource`: no WebSocket (refused, loudly).
 - Native SMP and a `tc_SpinLock` SDK not run.
@@ -54,6 +56,15 @@ Final regressions (2026-12-06, after the ADR 015 implementation, binaries rebuil
 - The engine's routes are experimental upstream; pinned to v2.4.5.
 - The patched app builds for x86_64 only.
 - Hosted AROS keeps local time: certificates must be backdated on benches.
+- The engine leg is WSS only behind a TLS front: the engine itself serves plain HTTP. Over plain
+  `http://` the Basic credential (password or session token) travels in clear: lab or trusted
+  network only.
+- No bridge run on m68k is possible today (no entropy, so no WebSocket key). The m68k entropy,
+  the shared TLS and the WebSocket service stay independent fronts (ISSUE-0020,
+  `shared-tls-infrastructure.md`, aros-websockets); nothing of them is merged here.
+- The 300 s expiry of a pairing code was not run (optional, `PAIR_EXPIRY=1`).
+- What the downstream user meant by "token auth" is still unconfirmed; ADR 015 covers the endpoint
+  side and the bridge's side.
 - One static token per endpoint, rotated by restart; no OAuth. Claude Code and the SDKs not yet
   run against a protected endpoint. The engine logs a refused pairing code (its URL).
 - Two TLS stacks in the bridge (evaluated, unchanged).
@@ -61,4 +72,7 @@ Final regressions (2026-12-06, after the ADR 015 implementation, binaries rebuil
 
 # Closure
 
-Awaiting the maintainer's approval.
+**Approved by the maintainer on 2026-12-06**, after the ADR 015 implementation (commits 05c306c to
+1c430d6, published). The limitations above remain open and are carried forward: the engine's
+experimental routes and m68k into Phase 2 planning (ISSUE-0024); entropy, shared TLS and WebSocket
+in their own fronts. Phase 2 does not start until its plan is reviewed.

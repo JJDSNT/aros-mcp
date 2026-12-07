@@ -94,7 +94,7 @@ never a reason to trust it.
 | Providers | plain callbacks, another task, loaded module with deferred answers; small CAMD and ARexx providers | registration and activation, providers with resources and bulk data |
 | Trust | per-tool exposure, test tools only with `TEST`, bounded resources, strict input checking, optional TLS (server and verified client, hosted AROS), Bearer token over TLS on endpoints ([ADR 015](docs/adr-015.md)), the OpenCode bridge paired with the engine instead of holding its password | OAuth, several tokens per endpoint, TLS on m68k, policy by declared effects |
 | Form | `mcp.library` (internal, provisional), `mcptls.library`, programs | public SDK and ABI, system provider |
-| Applications | [OpenCode4Aros](examples/opencode4aros/README.md): AROS tools for the OpenCode engine through a bridge (the port's own WebSocket), in the port's Zune app; and the engine dialling AROS directly | phase 2: discovery and remote tools from the app |
+| Applications | [OpenCode4Aros](examples/opencode4aros/README.md), phase 1 closed (2026-12-06): AROS tools for the OpenCode engine through a bridge (the port's own WebSocket), in the port's Zune app, headless or windowed, paired with the engine; and the engine dialling AROS directly with a Bearer token | phase 2 (O6 to O10: discovery, one server list, remote tools from the app): planned, under review |
 
 Evidence, limits and open work are in [AI_context](AI_context/current_state.md).
 
@@ -135,17 +135,24 @@ Full OAuth is not implemented.
   `LISTEN`), the `Host` allowlist and exposure by name. Claude Code and the SDKs were not yet run
   against a protected endpoint.
 - **m68k has no entropy source** on the tested image: TLS refuses there, and so does the OpenCode
-  bridge (libcurl's init never returns without one; the bridge checks first and says so).
+  bridge (libcurl's init never returns without one; the bridge checks first and says so). The m68k
+  entropy, the shared TLS and the WebSocket service are independent fronts.
 - **One plain tool at a time** per `mcp.library` endpoint by default (`max_sync = workers - 1`).
 - **Legacy-era cancellation** (`notifications/cancelled`) is not acted on (ISSUE-0022).
 - **Native SMP** and an SDK with `tc_SpinLock` are not tested. Binaries are built per SDK and
   stamped; one built for another SDK is not expected to run.
-- **The OpenCode example** pins engine v2.4.5 and uses its experimental routes:
+- **The OpenCode example** (phase 1 closed, these limitations kept, see
+  [ISSUE-0025](AI_context/issues/ISSUE-0025.md)) pins engine v2.4.5 and uses its experimental
+  routes:
   - its bridge carries two TLS stacks, curl/OpenSSL for the engine and `mcptls.library` for the
     native side ([evaluation](AI_context/research/2026-12-06-bridge-crypto-duplication.md));
   - it authenticates to the engine with Basic: either the server password, or, with `PAIR`,
     the engine's session token. The engine's pairing route takes the code in the URL path; the
-    engine logs a refused code (used or wrong) at info level.
+    engine logs a refused code (used or wrong) at info level;
+  - the engine serves plain HTTP: WSS needs a TLS front, and over `http://` the Basic credential
+    travels in clear;
+  - the patched app builds for x86_64 only;
+  - hosted benches backdate certificates (hosted AROS keeps local time).
 
 ## Documentation
 

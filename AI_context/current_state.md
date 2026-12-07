@@ -66,7 +66,8 @@ superseded in part):
 - **O5.** Done: README, Makefile, server, patches, client scope, pinned deps (a clean `deps.sh`
   run), screenshots, benches.
 - **O5.1** ([ISSUE-0025](issues/ISSUE-0025.md), [note](research/2026-12-06-opencode-o51.md)),
-  done, closure awaiting the maintainer's approval; Phase 2 not started:
+  **closed 2026-12-06 with the maintainer's approval** (remaining limitations kept in the issue);
+  Phase 2 planned (ISSUE-0024), under review, not started:
   - the patched app unattended (`SECS`, `PROMPT`, `AROSTOOLS`): 7 checks;
   - the native era independent of the engine's, read from endpoint counters; two clients in one
     location; cancel at both pre-send points made deterministic by bench-only gates; WSS on the
