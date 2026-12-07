@@ -29,16 +29,36 @@ PW=pilot-aros-lab
 if curl -s -o /dev/null --max-time 2 http://192.168.166.1:4096/; then
   echo "FAIL 192.168.166.1:4096 already answers: an engine from an earlier run? Stop it by its PID."; touch "$AROS_OUT/host-done"; exit 2
 fi
-(cd "$W/work" && HOME=$W/home XDG_CONFIG_HOME=$W/home/config XDG_DATA_HOME=$W/home/data \
-  XDG_CACHE_HOME=$W/home/cache XDG_STATE_HOME=$W/home/state OPENCODE_SERVER_PASSWORD=$PW \
-  exec "$BIN" serve --hostname 192.168.166.1 --port 4096 --print-logs --log-level info) > "$AROS_OUT/serve.log" 2>&1 &
-PID=$!
-trap 'kill $PID 2>/dev/null; wait $PID 2>/dev/null || true; rm -rf "$W"; touch "$AROS_OUT/host-done"' EXIT
+start_engine() {
+  (cd "$W/work" && HOME=$W/home XDG_CONFIG_HOME=$W/home/config XDG_DATA_HOME=$W/home/data \
+    XDG_CACHE_HOME=$W/home/cache XDG_STATE_HOME=$W/home/state OPENCODE_SERVER_PASSWORD=$PW \
+    exec "$BIN" serve --hostname 192.168.166.1 --port 4096 --print-logs --log-level info) >> "$AROS_OUT/serve.log" 2>&1 &
+  PID=$!
+  i=0
+  until curl -s -o /dev/null -u "opencode:$PW" http://192.168.166.1:4096/api/info; do
+    i=$((i + 1)); [ $i -lt 60 ] || { echo "engine did not start"; exit 2; }
+    sleep 0.5
+  done
+}
+PID=
+CPID=
+trap 'kill $CPID 2>/dev/null || true; kill $PID 2>/dev/null || true; wait $PID 2>/dev/null || true; rm -rf "$W"; touch "$AROS_OUT/host-done"' EXIT
 trap 'exit 143' TERM INT     # a stopped runner: the EXIT trap still stops the engine
-i=0
-until curl -s -o /dev/null -u "opencode:$PW" http://192.168.166.1:4096/api/info; do
-  i=$((i + 1)); [ $i -lt 60 ] || { echo "engine did not start"; exit 2; }
+start_engine
+touch "$AROS_OUT/engine-up"     # ocapp.script starts the app only then: the port does not retry its first connect
+# The checker may ask for an engine restart (ISSUE-0024 O8: runtime servers are lost and re-applied)
+# by creating $AROS_OUT/engine-restart; the same engine, its work directory and config kept.
+"$PY" "$HERE/${CHECK:-aros_check.py}" http://192.168.166.1:4096 "$PW" "$W/work" "$AROS_OUT" &
+CPID=$!
+while kill -0 $CPID 2>/dev/null; do
+  if [ -f "$AROS_OUT/engine-restart" ]; then
+    rm -f "$AROS_OUT/engine-restart"
+    kill $PID 2>/dev/null; wait $PID 2>/dev/null || true
+    start_engine
+    touch "$AROS_OUT/engine-restarted"
+  fi
   sleep 0.5
 done
-touch "$AROS_OUT/engine-up"     # ocapp.script starts the app only then: the port does not retry its first connect
-"$PY" "$HERE/${CHECK:-aros_check.py}" http://192.168.166.1:4096 "$PW" "$W/work" "$AROS_OUT"
+RC=0
+wait $CPID || RC=$?
+exit $RC
