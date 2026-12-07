@@ -26,7 +26,12 @@ The remaining backlog. These issues stay open with their limitations; none is in
   - [ISSUE-0008](issues/ISSUE-0008.md): m68k run-time cost;
   - [ISSUE-0007](issues/ISSUE-0007.md): comparison with cMCP;
   - [ISSUE-0016](issues/ISSUE-0016.md): application.library;
-  - [ISSUE-0004](issues/ISSUE-0004.md): the official conformance tool;
+  - [ISSUE-0004](issues/ISSUE-0004.md): the official conformance tool. **In review 2026-12-07**
+    ([note](research/2026-12-07-i0004-conformance.md)):
+    - both revisions' requirement sets were run, and every failure classed;
+    - one client defect fixed (the era probe);
+    - the Inspector 2.18.0 was run;
+    - no conformance is claimed;
   - [ISSUE-0020](issues/ISSUE-0020.md) also holds, since ISSUE-0027, `ardamcp` on m68k and
     certificate provisioning;
   - [ISSUE-0030](issues/ISSUE-0030.md) also holds, since ISSUE-0010, whether the library should
@@ -241,7 +246,7 @@ what was learned, apart from MCP: [principles](../docs/operation-lifecycle.md).
 | [0001](issues/ISSUE-0001.md) | Portable protocol core | M0a | done (2026-12-07) | critical |
 | [0002](issues/ISSUE-0002.md) | Request ownership state machine | M0b | done (2026-12-07) | critical |
 | [0003](issues/ISSUE-0003.md) | Read-only server on hosted AROS | M1 | done (2026-12-07) | critical |
-| [0004](issues/ISSUE-0004.md) | Official conformance tool and Inspector | M0a | doing | high |
+| [0004](issues/ISSUE-0004.md) | Official conformance tool and Inspector | M0a | review (2026-12-07) | high |
 | [0005](issues/ISSUE-0005.md) | subscriptions/listen versus ADR 004 | M1 | ready | high |
 | [0006](issues/ISSUE-0006.md) | Choose a project license | none | done | high |
 | [0007](issues/ISSUE-0007.md) | Compare with cMCP modules | M0 | backlog | medium |

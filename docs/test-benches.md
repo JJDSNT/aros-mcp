@@ -528,3 +528,20 @@ with `-j1`.
 - **2026-12-07:** 16 passed, 1 failed: the discovery check's pattern, corrected since. See the
   [note](../AI_context/research/2026-12-07-i0010-i0027.md).
 - **Since ISSUE-0010,** every bench that serves plaintext off loopback passes `LABPLAIN`.
+
+## The official conformance tool and the Inspector (ISSUE-0004)
+
+- **Setup:** install `@modelcontextprotocol/conformance@0.2.0-alpha.12` and
+  `@modelcontextprotocol/inspector@2.18.0` with `npm install --ignore-scripts` in a scratch
+  directory.
+- **Server:** start `build/posix_server PORT`; add `NOLEGACY=1` for modern only. Then run
+  `conformance server --url http://127.0.0.1:PORT/mcp --requirements 2026-07-28` (or `2025-11-25`)
+  `-o DIR`.
+- **Client:** `conformance client --command "python3 tests/host/conformance_client.py
+  build/mcpcall" --requirements REV -o DIR`.
+- **Inspector:** `mcp-inspector --cli http://127.0.0.1:PORT/mcp --method tools/list`. Give it a
+  scratch `HOME`, since it keeps a catalog there.
+- **Results and their classes:** see the
+  [note](../AI_context/research/2026-12-07-i0004-conformance.md). Failures are expected for what we
+  do not offer: read the classes before taking a failure for a defect.
+

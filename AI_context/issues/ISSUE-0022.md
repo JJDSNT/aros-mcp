@@ -7,7 +7,7 @@ type: feature
 owner: jaime
 milestone: none
 created_at: 2026-12-06
-updated_at: 2026-12-06
+updated_at: 2026-12-07
 blockers: []
 depends_on: [ISSUE-0021]
 ---
@@ -64,3 +64,7 @@ Elsewhere:
 # Log
 
 - 2026-12-06: created at the close of ISSUE-0021 with its stated limitations.
+- 2026-12-07: from ISSUE-0004, recorded here: the official tool's `sse-retry` (2025-11-25 client) fails.
+  Our client does not reconnect by GET after a graceful SSE close; resumable legacy streams
+  (item 1) are missing on the client side too. Two server warnings about no session id belong to
+  items 1 and 3.

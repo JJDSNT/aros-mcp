@@ -1,13 +1,13 @@
 ---
 id: ISSUE-0004
 title: "Official conformance tool and Inspector"
-status: doing
+status: review
 priority: high
 type: test
 owner: jaime
 milestone: M0a
 created_at: 2026-11-30
-updated_at: 2026-11-30
+updated_at: 2026-12-07
 blockers: []
 depends_on: []
 ---
@@ -25,6 +25,8 @@ Run the official conformance tool and a pinned Inspector against `build/posix_se
 - [x] confirm 2026-07-28 coverage
 - [x] record versions and every failing scenario
 - [x] revisit HTTP status of application errors
+- [x] both revisions' requirement sets, every failure classed (2026-12-07)
+- [x] Inspector run (2.18.0 CLI, 2026-12-07)
 
 # Success / failure criterion
 
@@ -35,3 +37,17 @@ Run the official conformance tool and a pinned Inspector against `build/posix_se
 
 - 2026-11-30: created.
 - 2026-11-30: conformance 0.2.0-alpha.12 run for server and client; the Inspector has not been run.
+- 2026-12-07: **the requirement sets of both revisions, and the Inspector; awaiting the maintainer's
+  approval** ([note](../research/2026-12-07-i0004-conformance.md)).
+  - **Runs:** conformance 0.2.0-alpha.12 (still the newest), `--requirements 2026-07-28` and
+    `2025-11-25`, server and client, on the host.
+  - **Every failure classed:** a defect; optional and not announced; no fixture for a feature not
+    offered; recorded in another issue (0005, 0011, 0022); or not scored.
+  - **One defect, fixed:** in `auto` mode the client took any `server/discover` result for a modern
+    server. It is now modern only when `supportedVersions` names 2026-07-28. Found by the legacy
+    `initialize` scenario, which now passes 2 of 2.
+    - test_client 628 checks, `make test-era` and `make test`: all pass;
+    - AROS x86_64 and m68k built.
+  - **The Inspector** 2.18.0 (CLI): legacy only, correct against the dual-era server; refused
+    cleanly by a modern-only one.
+  - **No conformance claim:** many primitives are not offered, OAuth among them (ADR 015).
