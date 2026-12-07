@@ -79,7 +79,13 @@ superseded in part):
   (add/remove on the engine, re-applied after an engine restart, no secret persisted; hosted 14/0).
   Approved and published. ARDA demonstration: `arda_sysinfo` called by the engine through a
   manual `http://` lab entry (3/0). `ardamcp`'s TLS, authentication and DNS-SD publication:
-  [ISSUE-0027](issues/ISSUE-0027.md), open. **Next: O8(b) with O9.** O5.1's
+  [ISSUE-0027](issues/ISSUE-0027.md), open. **O8(b) with O9 built and benched 2026-12-07; closed only after the corrective step on Ash's findings**
+  ([note](research/2026-12-07-opencode-o8b-o9.md)): generic `mcp_hub` (several remote servers at
+  once, each isolated, its own token and TLS, bounded; host 65 checks under ASan and TSAN),
+  `oca_multi` (host 24/24 under ASan and TSAN), patch 0004 (bridged servers, Access, the Token
+  file's ASL button; hosted 18/0). `mcp_srvlist` no longer hides one origin's second name for one
+  URL. One "Insufficient randomness" on an engine link, recovered:
+  [ISSUE-0028](issues/ISSUE-0028.md). **Next: the corrective step on Ash's independent validation, then O10.** O5.1's
   results:
   - the patched app unattended (`SECS`, `PROMPT`, `AROSTOOLS`): 7 checks;
   - the native era independent of the engine's, read from endpoint counters; two clients in one

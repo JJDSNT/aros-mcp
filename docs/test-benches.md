@@ -451,3 +451,33 @@ with `-j1`.
   opened by `xdotool` on the bench's display.
 - Results: [the O8(a) note](../AI_context/research/2026-12-07-opencode-o8a.md).
 
+### O8(b) with O9: several remote servers bridged at once
+
+- **Host:**
+  - `make test-hub`: `mcp_hub`, 65 checks, under ASan and under TSAN;
+  - `make test` runs `build/test_srvcfg` (45 checks) and `build/test_srvlist` (40 checks);
+  - `make -C examples/opencode4aros check-multi OPENCODE=/absolute/path/opencode` runs
+    `multi_check.py` with `ocamulti` under ASan, then under TSAN. The engine's path must be
+    absolute, because the runner changes directory.
+- **Hosted AROS:** `tests/aros/ocapp8b.script` with `CHECK=app_bridge_check.py` and `CERTS` (for
+  `ntoken` and `nwrong`).
+  - The bench directory holds `mcp.library`, `mcptls.bin`, `mcpserver`, `ardamcp`, `OpenCode`,
+    `authn.crt`, `authn.key`, `ntoken` and `nwrong`.
+  - It also holds two files from `tests/aros/`: `o8b-mcp-servers.cfg`, copied as
+    `mcp-servers.cfg`, and `o8b-late.script`, copied as `late.script`.
+  - Every server listens on AROS's loopback.
+  - The checker starts the late server by creating `AROS_OUT/start-late`, and restarts the engine
+    as in O8(a).
+  - `UI_WAIT=N` adds an interactive phase of N seconds for the Token file's ASL button. Lines
+    appended to `AROS_OUT/ui-cmds` (`click X Y`, `type TEXT`, `key KEY`, `shot NAME`, `done`) are
+    carried out with `xdotool` on the bench's display. Typed keys do not reach the hosted window;
+    use the mouse.
+  - The checker saves the model's system text (`o8b-system.txt`) and its requests
+    (`o8b-llm.jsonl`) in the bench's directory.
+- **Watching a run:**
+  - follow the stage files, the app's `BRIDGE` and `MEM` lines in `servers.log`, and the serial
+    log;
+  - stop the runner by its PID on the first sign of a crash or a stuck stage;
+  - `--timeout 520` covers a run of about 345 s with `UI_WAIT=90`.
+- Results: [the O8(b) and O9 note](../AI_context/research/2026-12-07-opencode-o8b-o9.md).
+

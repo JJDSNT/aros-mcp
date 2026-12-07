@@ -308,4 +308,21 @@ None of these blocks the hosted work.
   lab entry, connected; `arda_sysinfo` called by the engine with ARDA's answer. `ardamcp` gained
   `HOST`; an unattended `PROMPT` waits for the managed servers (patch 0003). ardamcp's TLS,
   authentication and publication: [ISSUE-0027](ISSUE-0027.md). Next: O8(b) with O9.
+- 2026-12-07: **O8(b) with O9 built and benched**; closed only after the corrective step on Ash's independent validation ([note](../research/2026-12-07-opencode-o8b-o9.md)):
+  - `mcp_hub`, generic and reusable by aros-agents: up to 8 remote servers at once (default 4),
+    one bounded worker pool, a token, CA and era per server, a refused server stopped alone, an
+    unreachable one backing off alone, all memory fixed (13512 bytes); host 65 checks, ASan and
+    TSAN;
+  - `oca_multi`: one attachment per server (130472 bytes each) over one hub; host 24 under ASan
+    and 24 under TSAN with the engine v2.4.5 (`make check-multi`);
+  - `mcp_srvcfg`: an access field, direct or bridge (`mcp-servers 2` only when bridged), 45
+    checks; `mcp_srvlist`: one origin's two names for one URL are two rows (a hidden Error found
+    by the bench), 40 checks;
+  - patch 0004: bridged servers through `oca_mfront`, Access Direct/Bridge, the Token file's
+    `MUII_PopFile` button (native ASL requester, the path filled, editable, content never shown);
+  - hosted 18/0, with every server on AROS's loopback (only the bridge reaches them): TLS with
+    `BRIDGECA` and a token, a wrong token refused alone, a late server, three calls in one turn,
+    a removal, an engine restart with the attachments back by themselves, no secret written;
+  - one "Insufficient randomness" on an engine link, which recovered by itself:
+    [ISSUE-0028](ISSUE-0028.md). Bluetooth Preferences' LEDs evaluated, not adopted.
 

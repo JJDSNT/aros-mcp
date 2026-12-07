@@ -22,7 +22,7 @@ upstream; the work is pinned to engine v2.4.5.
 | Path | What |
 |---|---|
 | [server/](server/) | AROS as an MCP server for the engine: the bridge and its two programs |
-| [patches/](patches/) | Patches to the OpenCode4Aros v0.8.2 source, applied in order: 0001 an "AROS tools" section in its Status window; 0002 one "MCP servers" list (phase 2, O7); 0003 servers managed on the engine (O8(a)) |
+| [patches/](patches/) | Patches to the OpenCode4Aros v0.8.2 source, applied in order: 0001 an "AROS tools" section in its Status window; 0002 one "MCP servers" list (phase 2, O7); 0003 servers managed on the engine (O8(a)); 0004 servers bridged by the app, several at once (O8(b), O9) |
 | [client/](client/) | Phase 2 (O6 to O10): scope; O7's list is in patch 0002 over the generic `src/core/mcp_srvlist` |
 | [deps/deps.sh](deps/deps.sh) | Fetches and builds the pinned dependencies; nothing is vendored |
 | [Makefile](Makefile) | Builds, tests and benches |
@@ -284,6 +284,21 @@ call to `arda_sysinfo` made by the engine:
 ![ARDA connected in the list](img/o8a-arda-servers.png)
 ![The arda_sysinfo call in the transcript](img/o8a-arda-call.png)
 
+- **Bridged servers (O8(b) and O9, patch 0004).** A managed server whose Access is Bridge is not
+  given to the engine:
+  - the app's remote bridge reaches it through mcp.library and offers its tools to the engine
+    under its name. The bridge is `server/oca_mfront.c`, which runs `oca_multi` on the generic
+    `src/net/mcp_hub`;
+  - this is the path for what only AROS reaches, or a TLS server verified with a CA held on AROS
+    (`BRIDGECA file`);
+  - several servers at once, each with its own token and state; a refused or unreachable server
+    affects only itself.
+- **The Token file field** has the standard file button. It opens the native ASL requester, and
+  the path picked fills the field, which stays editable.
+
+![Bridged servers: arda and aros connected, wrong in error](img/o8b-bridged-servers.png)
+![The token file picked with the ASL requester](img/o8b-token-asl.png)
+
 ![mcpattach on hosted AROS during a call](img/mcpattach.png)
 
 The engine then offers the tools to its model as `tools.<name>.<tool>`.
@@ -301,6 +316,8 @@ All of them need the engine binary: `OPENCODE=path/to/opencode` (v2.4.5).
 | Hosted AROS: the patched app | `tests/aros/ocapp.script` + `CHECK=app_check.py run_aros_host.sh` | 6 passed |
 | Hosted AROS: the patched app unattended | `tests/aros/ocapphl.script` + `CHECK=app_headless_check.py` | 7 passed |
 | Hosted AROS O5.1: the same as on the host, through mcp.library, 12 bridges | `tests/aros/oc51.script` + `CHECK=aros51_check.py CERTS=...` | 24 passed |
+| Host O9: four remote servers at once through `ocamulti`, ASan/UBSan then TSAN | `make -C examples/opencode4aros check-multi OPENCODE=/abs/path` | 24 passed, 0 failed, each |
+| Hosted AROS O8(b): four bridged servers on AROS's loopback, TLS and tokens, an engine restart | `tests/aros/ocapp8b.script` + `CHECK=app_bridge_check.py CERTS=...` | 18 passed |
 | Hosted AROS O4: the engine's own client, no bridge | `tests/aros/ocdirect.script` + `tests/opencode/run_direct_host.sh` | 37 passed |
 | Emulated m68k (68030), staged | `tests/aros/ocm68k.script` + `CHECK=m68k_check.py`, `run_amiga.py` | 6 passed in 116 s (boot 27 s): probes, then refused at start for want of entropy |
 | Authentication (host) | `CHECK=auth_check.py ... run_bridge.sh` | direct mode with Bearer in three settings; Basic alternatives |
