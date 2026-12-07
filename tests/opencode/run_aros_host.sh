@@ -34,6 +34,7 @@ fi
   exec "$BIN" serve --hostname 192.168.166.1 --port 4096 --print-logs --log-level info) > "$AROS_OUT/serve.log" 2>&1 &
 PID=$!
 trap 'kill $PID 2>/dev/null; wait $PID 2>/dev/null || true; rm -rf "$W"; touch "$AROS_OUT/host-done"' EXIT
+trap 'exit 143' TERM INT     # a stopped runner: the EXIT trap still stops the engine
 i=0
 until curl -s -o /dev/null -u "opencode:$PW" http://192.168.166.1:4096/api/info; do
   i=$((i + 1)); [ $i -lt 60 ] || { echo "engine did not start"; exit 2; }

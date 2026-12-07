@@ -58,6 +58,19 @@ log = open(work + "/serial.log", "wb")
 p = subprocess.Popen(["xvfb-run", "-a", "boot/linux/AROSBootstrap"], cwd=sysd, stdout=log, stderr=log,
                      stdin=subprocess.DEVNULL, start_new_session=True)
 t0, hostrc, hp = time.time(), None, None
+
+def stop_all(signum, frame):
+    """SIGTERM or SIGINT: AROS's session and the host command go too (as run_amiga.py; a killed
+    runner once left AROS, the engine and the host checker running)."""
+    try: os.killpg(p.pid, signal.SIGKILL)
+    except ProcessLookupError: pass
+    if hp and hp.poll() is None:
+        hp.send_signal(signal.SIGTERM)
+        try: hp.wait(15)
+        except subprocess.TimeoutExpired: hp.kill()
+    sys.exit(128 + signum)
+signal.signal(signal.SIGTERM, stop_all)
+signal.signal(signal.SIGINT, stop_all)
 while time.time() - t0 < timeout and p.poll() is None and not os.path.exists(out + "/done.log"):
     if host and hp is None and os.path.exists(f"{out}/{trigger}"):
         hp = subprocess.Popen(host, env={**os.environ, "AROS_OUT": out}, stdout=open(work + "/host.log", "wb"), stderr=subprocess.STDOUT)
