@@ -179,6 +179,10 @@ def main():
     return 1 if fails else 0
 
 
+# SIGTERM ends like an exception, so that finally withdraws the announcements
+signal.signal(signal.SIGTERM, lambda n, f: sys.exit(128 + n))
+
+
 try:
     rc = main()
 finally:

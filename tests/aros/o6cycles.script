@@ -1,0 +1,54 @@
+; ISSUE-0024 O6, m68k: successive start and stop cycles of mcpdiscover WATCH with the same
+; announcements throughout (40 host instances, o6cycles_host.py), to tell a stable retention of
+; memory from cumulative growth. Avail FLUSH before the first cycle and after each; every cycle
+; leaves a marker. Discovery and memory only: no endpoint, no TLS.
+Copy C:mcp.library LIBS:
+Echo >SYS:out/stage.libs x
+Execute SYS:System/Network/AROSTCP/S/startnet
+Wait 15
+Echo >SYS:out/stage.net x
+Echo >SYS:out/aros-done go
+Set n 0
+Lab w1
+If EXISTS SYS:out/published
+  Skip d1
+EndIf
+If VAL $n GT 120
+  Echo >SYS:out/stage.publish-hung x
+  Skip d1
+EndIf
+Wait 1
+Set n `Eval $n + 1`
+Skip w1 BACK
+Lab d1
+; the announcements settle in mdnsd's cache before the base is taken
+Wait 20
+Avail >SYS:out/mem-c0.txt FLUSH
+Set c 1
+Lab cyc
+Echo >>SYS:out/watch.log "CYCLE $c"
+C:mcpdiscover >>SYS:out/watch.log WATCH 40 MAX 32 RUN 6000 EVERY 2000 MISSES 2
+Avail >SYS:out/mem-c$c.txt FLUSH
+Echo >SYS:out/stage.cycle-$c x
+; AROS If knows EQ, GT and GE, not LT (an LT test was taken as true and the loop never ended)
+If VAL $c GE 8
+  Skip cdone
+EndIf
+Set c `Eval $c + 1`
+Skip cyc BACK
+Lab cdone
+Echo >SYS:out/cycles-done x
+Set n 0
+Lab w2
+If EXISTS SYS:out/stop
+  Skip d2
+EndIf
+If VAL $n GT 120
+  Echo >SYS:out/stage.stop-hung x
+  Skip d2
+EndIf
+Wait 1
+Set n `Eval $n + 1`
+Skip w2 BACK
+Lab d2
+Echo >SYS:out/all-done x

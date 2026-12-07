@@ -1,0 +1,24 @@
+; The loop of o6cycles.script alone: eight passes, then out (AROS If has EQ, GT and GE, not LT).
+Set c 1
+Lab cyc
+Echo >>SYS:out/loop.log "CYCLE $c"
+If VAL $c GE 8
+  Skip cdone
+EndIf
+Set c `Eval $c + 1`
+Skip cyc BACK
+Lab cdone
+Echo >>SYS:out/loop.log "OUT $c"
+; and the form that failed, bounded at 12 passes so that it cannot run away
+Set c 1
+Lab lt
+Echo >>SYS:out/lt.log "LT $c"
+If VAL $c GT 11
+  Skip ltdone
+EndIf
+If VAL $c LT 8
+  Set c `Eval $c + 1`
+  Skip lt BACK
+EndIf
+Lab ltdone
+Echo >>SYS:out/lt.log "OUT $c"

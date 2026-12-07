@@ -94,6 +94,19 @@ home = os.path.abspath(work) + "/home"; os.makedirs(home)
 p = subprocess.Popen(cmd, stdout=open(work + "/amiberry.log", "wb"), stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL,
                      start_new_session=True, env={**os.environ, "HOME": home})
 t0, hostrc, hp = time.time(), None, None
+
+def stop_all(signum, frame):
+    """SIGTERM or SIGINT: Amiberry's session and the host command go too (a killed runner once left
+    both running, and the emulator wrote into the next run's directory by its path)."""
+    try: os.killpg(p.pid, signal.SIGKILL)
+    except ProcessLookupError: pass
+    if hp and hp.poll() is None:
+        hp.send_signal(signal.SIGTERM)     # the host command cleans up after itself (publishers)
+        try: hp.wait(15)
+        except subprocess.TimeoutExpired: hp.kill()
+    sys.exit(128 + signum)
+signal.signal(signal.SIGTERM, stop_all)
+signal.signal(signal.SIGINT, stop_all)
 halted = None
 seen, tboot, last, lastname, stalled = {}, None, None, None, None
 stages = open(work + "/stages.txt", "w")
