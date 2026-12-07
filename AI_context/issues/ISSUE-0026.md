@@ -51,6 +51,10 @@ boot, hangs or crashes on a later launch. Benches therefore launch the app once 
 - **Next step, when taken up:** list the system's tasks (`Status`) after the first launch ends,
   and run the control with a single launch per boot repeated, to tell the app from the boot.
 
+# Disposition
+
+Maintainer, 2026-12-07: kept as a pending item, to be evaluated before phase 2 is concluded.
+
 # Workaround in benches
 
 One app launch per boot: `ocapp7.script` and `ocapp7nd.script`.

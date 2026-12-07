@@ -293,4 +293,9 @@ None of these blocks the hosted work.
   - The engine gives no server URLs, so engine rows stand apart and a coinciding name is marked.
   - Found on the way and recorded separately: a second launch of the app in one boot is
     unreliable, already without O7 ([ISSUE-0026](ISSUE-0026.md)).
+- 2026-12-07: **O7 approved** and published. ISSUE-0026 is to be evaluated before phase 2 is
+  concluded. The Bluetooth Preferences' images are to be evaluated in O8. Why the ARDA endpoint
+  is not listed: it is plaintext only, unannounced without `PLAIN`, and was not run in the
+  benches; it belongs in O8(a) as a manual `http://` lab server (see the O7 note). O8(a)
+  started.
 
