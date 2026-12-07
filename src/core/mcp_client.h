@@ -22,8 +22,9 @@ typedef struct {
 size_t mcp_client_initialize(const mcp_peer *peer, int id, char *out, size_t cap);
 size_t mcp_client_initialized(const mcp_peer *peer, char *out, size_t cap);
 
-/* What a modern server/discover probe says of the server (2026-07-28 Versioning): a result, or
- * -32022 naming our version, is modern; -32022 naming only 2025-11-25 is legacy; -32020 and
+/* What a modern server/discover probe says of the server (2026-07-28 Versioning): a result whose
+ * supportedVersions names our version is modern, another result legacy (the handshake decides);
+ * -32022 naming our version is modern; -32022 naming only 2025-11-25 is legacy; -32020 and
  * -32021 are a modern server's complaint, neither era (-1); any other error, or an HTTP 4xx
  * without a JSON-RPC answer, is legacy; anything else -1. */
 enum { MCP_ERA_UNKNOWN, MCP_ERA_MODERN, MCP_ERA_LEGACY };

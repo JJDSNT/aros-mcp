@@ -243,8 +243,13 @@ static void t_era(void)
     /* the probe's rules */
 #define PR(status, json) (mcp_json_parse(json, strlen(json), en, 64, &ed) == 0 ? \
         mcp_client_probe(status, mcp_json_get(&ed, 0, "error") >= 0 ? MCP_C_ERROR : MCP_C_RESULT, &ed, \
-                         mcp_json_get(&ed, 0, "error") >= 0 ? mcp_json_get(&ed, 0, "error") : 0) : -9)
-    CHECK(PR(200, "{\"result\":{}}") == MCP_ERA_MODERN);
+                         mcp_json_get(&ed, 0, "error") >= 0 ? mcp_json_get(&ed, 0, "error") : mcp_json_get(&ed, 0, "result")) : -9)
+    CHECK(PR(200, "{\"result\":{\"supportedVersions\":[\"2026-07-28\"]}}") == MCP_ERA_MODERN);
+    CHECK(PR(200, "{\"result\":{\"supportedVersions\":[\"2025-11-25\",\"2026-07-28\"]}}") == MCP_ERA_MODERN);
+    /* ISSUE-0004: a lenient legacy server answers any method with a result; not a DiscoverResult */
+    CHECK(PR(200, "{\"result\":{}}") == MCP_ERA_LEGACY);
+    CHECK(PR(200, "{\"result\":{\"supportedVersions\":[\"2025-11-25\"]}}") == MCP_ERA_LEGACY);
+    CHECK(PR(200, "{\"result\":{\"supportedVersions\":\"2026-07-28\"}}") == MCP_ERA_LEGACY);
     CHECK(PR(400, "{\"error\":{\"code\":-32022,\"message\":\"x\",\"data\":{\"supported\":[\"2025-11-25\"]}}}") == MCP_ERA_LEGACY);
     CHECK(PR(400, "{\"error\":{\"code\":-32022,\"message\":\"x\",\"data\":{\"supported\":[\"2026-07-28\"]}}}") == -1);
     CHECK(PR(400, "{\"error\":{\"code\":-32022,\"message\":\"x\",\"data\":{\"supported\":[\"2027-01-01\"]}}}") == -1);

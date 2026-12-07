@@ -265,7 +265,11 @@ static int names(const mcp_doc *d, int arr, const char *v)
 int mcp_client_probe(int status, int kind, const mcp_doc *d, int node)
 {
     long code;
-    if (kind == MCP_C_RESULT) return MCP_ERA_MODERN;
+    /* A result is modern only when it is a DiscoverResult naming our version (supportedVersions is
+     * required there). Another result (a lenient 2025-11-25 server answering any method) goes to
+     * the legacy handshake, which validates itself (ISSUE-0004, the official tool's legacy mock). */
+    if (kind == MCP_C_RESULT)
+        return names(d, mcp_json_get(d, node, "supportedVersions"), MCP_PROTOCOL_VERSION) ? MCP_ERA_MODERN : MCP_ERA_LEGACY;
     if (kind == MCP_C_ERROR) {
         code = mcp_client_code(d, node);
         if (code == MCP_E_VERSION) {
