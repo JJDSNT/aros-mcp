@@ -120,6 +120,9 @@ $(B)/test_disc: tests/host/test_disc.c src/core/mcp_disc.c src/core/mcp_disc.h
 $(B)/test_srvlist: tests/host/test_srvlist.c src/core/mcp_srvlist.c src/core/mcp_srvlist.h src/core/mcp_disc.c src/core/mcp_disc.h
 	$(CC) $(WARN) $(SAN) -o $@ tests/host/test_srvlist.c src/core/mcp_srvlist.c src/core/mcp_disc.c
 
+$(B)/test_secopt: tests/host/test_secopt.c src/app/mcp_secopt.c src/app/mcp_secopt.h
+	$(CC) $(WARN) $(SAN) -o $@ tests/host/test_secopt.c src/app/mcp_secopt.c
+
 $(B)/test_srvcfg: tests/host/test_srvcfg.c src/core/mcp_srvcfg.c src/core/mcp_srvcfg.h src/core/mcp_srvlist.c src/core/mcp_disc.c
 	$(CC) $(WARN) $(SAN) -o $@ tests/host/test_srvcfg.c src/core/mcp_srvcfg.c src/core/mcp_srvlist.c src/core/mcp_disc.c
 
@@ -150,9 +153,10 @@ $(B)/%: tests/host/%.c $(DEPS)
 	@mkdir -p $(B)
 	$(CC) $(WARN) $(SAN) -o $@ $< $(CORE) -lpthread
 
-test: $(B)/test_disc $(B)/test_srvlist $(B)/test_srvcfg $(B)/test_oca $(B)/test_arena $(B)/test_arda $(B)/test_core $(B)/test_client $(B)/test_pool $(B)/test_prov $(B)/test_ledger $(B)/test_park $(B)/test_parity $(B)/test_start $(B)/test_clock $(B)/two_loops
+test: $(B)/test_secopt $(B)/test_disc $(B)/test_srvlist $(B)/test_srvcfg $(B)/test_oca $(B)/test_arena $(B)/test_arda $(B)/test_core $(B)/test_client $(B)/test_pool $(B)/test_prov $(B)/test_ledger $(B)/test_park $(B)/test_parity $(B)/test_start $(B)/test_clock $(B)/two_loops
 	$(B)/test_disc
 	$(B)/test_srvlist
+	$(B)/test_secopt
 	$(B)/test_srvcfg
 	$(B)/test_oca
 	$(B)/test_arda

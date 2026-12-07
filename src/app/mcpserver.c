@@ -1,5 +1,5 @@
 /* mcpserver - read-only MCP server for AROS (M1 prototype, plain HTTP).
- * Loopback unless LISTEN is given; no tool is exposed unless named. test_* tools (slow, for the
+ * Loopback unless LISTEN is given; off loopback, TLS or the lab's LABPLAIN (mcp_secopt). No tool is exposed unless named. test_* tools (slow, for the
  * cancellation benches) exist only with TEST, never in a production catalog.
  * Built with MCP_VIA_LIB, the same tools go through mcp.library (ISSUE-0012 L2): the
  * program links nothing of the core and owns no socket. */
@@ -10,6 +10,7 @@
 #include "../net/mcp_loop.h"
 #include "mcp_publish.h"
 #endif
+#include "mcp_secopt.h"
 #include <dos/dosextens.h>
 #include <exec/memory.h>
 #include <proto/exec.h>
@@ -73,25 +74,6 @@ static const char *check_expose(char **e, int test)
     return NULL;
 }
 
-/* ADR 015: TOKENFILE, the endpoint's Bearer token: the file's first line, its end of line and
- * trailing blanks dropped. Never printed. A file given and not readable stops the server rather
- * than running it open. 0, or -1. The endpoint checks the token itself (16 to 256 characters). */
-#define TOKEN_CAP 258
-static int token_file(const char *path, char out[TOKEN_CAP])
-{
-    BPTR f = Open((CONST_STRPTR)path, MODE_OLDFILE);
-    LONG n;
-    if (!f) return -1;
-    n = Read(f, out, TOKEN_CAP - 1);
-    Close(f);
-    if (n <= 0) return -1;
-    out[n] = 0;
-    for (n = 0; out[n] && out[n] != '\n' && out[n] != '\r'; n++) ;
-    out[n] = 0;
-    while (n > 0 && (out[n - 1] == ' ' || out[n - 1] == '\t')) out[--n] = 0;
-    return n > 0 ? 0 : -1;
-}
-static void token_wipe(char *t) { volatile char *v = t; int n = TOKEN_CAP; while (n--) *v++ = 0; }
 
 #ifdef MCP_VIA_LIB
 struct Library *McpLibBase;
@@ -103,80 +85,45 @@ static const struct { const char *name, *title, *description, *schema; mcp_tool_
       test_sleep },
 };
 
-/* TLS through mcp.library, which opens mcptls.library only for an endpoint that asks (T3). */
-#define TEMPLATE "EXPOSE/M,LISTEN/K,PORT/K/N,HOST/K,RUNMS/K/N,PUBLISH/K,SMALL/S,PLAIN/S,NOLEGACY/S,TEST/S,TOKENFILE/K,PLAINAUTH/S,TLSCERT/K,TLSKEY/K,HANDSHAKEMS/K/N"
-enum { A_EXPOSE, A_LISTEN, A_PORT, A_HOST, A_RUNMS, A_PUBLISH, A_SMALL, A_PLAIN, A_NOLEGACY, A_TEST, A_TOKENFILE, A_PLAINAUTH,
-       A_TLSCERT, A_TLSKEY, A_HANDSHAKEMS, A_COUNT };
-
-/* A PEM file, whole and NUL-terminated, at most 16 KB; FreeVec it. */
-static char *pem(const char *path)
-{
-    BPTR f = Open((CONST_STRPTR)path, MODE_OLDFILE);
-    char *b = NULL;
-    LONG n;
-    if (!f) return NULL;
-    if ((b = AllocVec(16385, MEMF_ANY)) && (n = Read(f, b, 16384)) > 0 && n < 16384) b[n] = 0;
-    else if (b) { FreeVec(b); b = NULL; }
-    Close(f);
-    return b;
-}
+/* TLS through mcp.library, which opens mcptls.library only for an endpoint that asks (T3). The
+ * security options (where it listens, TLS, the token, publication) are mcp_secopt's, shared with
+ * ardamcp. */
+#define TEMPLATE "EXPOSE/M,RUNMS/K/N,SMALL/S,NOLEGACY/S,TEST/S," MCP_SECOPT_TEMPLATE
+enum { A_EXPOSE, A_RUNMS, A_SMALL, A_NOLEGACY, A_TEST, A_SEC, A_COUNT = A_SEC + SO_COUNT };
 
 int main(void)
 {
     IPTR args[A_COUNT] = { 0 };
-    char *crt = NULL, *key = NULL, token[TOKEN_CAP];
     struct RDArgs *rd = ReadArgs(TEMPLATE, args, NULL);
+    struct mcp_secopt so;
     const char *err = NULL;
     APTR ep = NULL;
     unsigned long before, i;
-    unsigned ip[4] = { 127, 0, 0, 1 };
-    int rc = 20, port;
+    int rc = 20;
     LONG r;
 
     if (!rd) { PrintFault(IoErr(), "mcpserver"); return 20; }
-    port = args[A_PORT] ? (int)*(LONG *)args[A_PORT] : 8765;
-    if (args[A_LISTEN] &&
-        (sscanf((char *)args[A_LISTEN], "%u.%u.%u.%u", &ip[0], &ip[1], &ip[2], &ip[3]) != 4 ||
-         ip[0] > 255 || ip[1] > 255 || ip[2] > 255 || ip[3] > 255))
-        err = "bad LISTEN address";
-    if (port < 1 || port > 65535) err = "bad PORT";
-    if (!err && args[A_TLSCERT]) {
-        crt = pem((char *)args[A_TLSCERT]);
-        key = args[A_TLSKEY] ? pem((char *)args[A_TLSKEY]) : NULL;
-        if (!crt || !key) err = "TLSCERT and TLSKEY: readable PEM files, at most 16 KB";
-    }
-    token[0] = 0;
-    if (!err && args[A_TOKENFILE] && token_file((char *)args[A_TOKENFILE], token)) err = "TOKENFILE: not readable, or empty";
+    err = mcp_secopt_read(&so, &args[A_SEC], 8765);
     before = AvailMem(MEMF_ANY);
     if (!err && !(McpLibBase = OpenLibrary("mcp.library", 0))) err = "no mcp.library";
     if (!err) {
+        struct TagItem sec[MCP_SECOPT_TAGS];
         struct TagItem t[] = {
             { MCPA_Small, args[A_SMALL] ? TRUE : FALSE },
-            { MCPA_Address, (IPTR)ip[0] << 24 | ip[1] << 16 | ip[2] << 8 | ip[3] },
-            { MCPA_Port, (IPTR)port },
-            { args[A_HOST] ? MCPA_HostName : TAG_IGNORE, args[A_HOST] },
             { MCPA_RunMs, args[A_RUNMS] ? (IPTR)*(LONG *)args[A_RUNMS] : 30000 },
             { MCPA_Name, (IPTR)"aros-mcp" },
             { MCPA_Version, (IPTR)"0.1" },
             { MCPA_Instructions, (IPTR)"Read-only information about an AROS system." },
             { MCPA_MaxTools, 4 },
             { MCPA_SchemaNodes, 64 },
-            { args[A_PUBLISH] ? MCPA_Publish : TAG_IGNORE, args[A_PUBLISH] },
-            { MCPA_PublishPlain, args[A_PLAIN] ? TRUE : FALSE },
-            { crt ? MCPA_TlsCert : TAG_IGNORE, (IPTR)crt },
-            { key ? MCPA_TlsKey : TAG_IGNORE, (IPTR)key },
-            { MCPA_HandshakeMs, args[A_HANDSHAKEMS] ? (IPTR)*(LONG *)args[A_HANDSHAKEMS] : 10000 },
             { MCPA_Legacy, args[A_NOLEGACY] ? FALSE : TRUE },
-            { token[0] ? MCPA_AuthToken : TAG_IGNORE, (IPTR)token },
-            { MCPA_AuthPlain, args[A_PLAINAUTH] ? TRUE : FALSE },
             { MCPA_Error, (IPTR)&err },
-            { TAG_DONE, 0 }
+            { TAG_MORE, (IPTR)sec }
         };
+        mcp_secopt_tags(&so, sec);
         ep = McpEpCreate(t);
-        if (crt) { FreeVec(crt); crt = NULL; }     /* copied into the endpoint's block */
-        if (key) { FreeVec(key); key = NULL; }
-        token_wipe(token);                          /* copied into the endpoint's block */
     }
+    mcp_secopt_done(&so);                           /* PEMs and token copied into the endpoint's block */
     if (!err) err = check_expose((char **)args[A_EXPOSE], args[A_TEST] != 0);
     for (i = 0; ep && !err && i < sizeof tools / sizeof *tools; i++) {
         char **e;
@@ -210,20 +157,18 @@ int main(void)
         printf("eras: modern %lu legacy %lu version-refused %lu\n", (unsigned long)McpEpQuery(ep, MCPE_MODERN),
                (unsigned long)McpEpQuery(ep, MCPE_LEGACY), (unsigned long)McpEpQuery(ep, MCPE_VERSION_REFUSED));
         printf("endpoint block %lu bytes\n", (unsigned long)McpEpQuery(ep, MCPE_BLOCK));
-        if (args[A_TOKENFILE]) printf("auth: bearer, refused %lu\n", (unsigned long)McpEpQuery(ep, MCPE_AUTH_REFUSED));
+        if (args[A_SEC + SO_TOKENFILE]) printf("auth: bearer, refused %lu\n", (unsigned long)McpEpQuery(ep, MCPE_AUTH_REFUSED));
         if (McpEpQuery(ep, MCPE_TLS))
             printf("tls: handshakes %lu, failed %lu, refused at the limit %lu; arena reserved %lu, peak %lu\n",
                    (unsigned long)McpEpQuery(ep, MCPE_TLS_HANDSHAKES), (unsigned long)McpEpQuery(ep, MCPE_TLS_FAILED),
                    (unsigned long)McpEpQuery(ep, MCPE_TLS_REFUSED), (unsigned long)McpEpQuery(ep, MCPE_TLS_RESERVED),
                    (unsigned long)McpEpQuery(ep, MCPE_TLS_PEAK));
-        if (args[A_PUBLISH]) printf("dnssd: registrations %lu, lost %lu, announced names refused as Host %lu, own follows begun %lu, still open %lu\n",
+        if (args[A_SEC + SO_PUBLISH]) printf("dnssd: registrations %lu, lost %lu, announced names refused as Host %lu, own follows begun %lu, still open %lu\n",
                                     (unsigned long)McpEpQuery(ep, MCPE_REGISTRATIONS), (unsigned long)McpEpQuery(ep, MCPE_PUBLISH_LOST),
                                     (unsigned long)McpEpQuery(ep, MCPE_HOST_REFUSED), (unsigned long)McpEpQuery(ep, MCPE_FOLLOWS),
                                     (unsigned long)McpEpQuery(ep, MCPE_FOLLOWS_OPEN));
     } else if (!err && !ep) err = "cannot create the endpoint";
     if (ep && !McpEpDispose(ep)) printf("mcpserver: endpoint not disposed\n");
-    if (crt) FreeVec(crt);
-    if (key) FreeVec(key);
     if (McpLibBase) CloseLibrary(McpLibBase);
     if (!err) printf("memory before %lu after %lu\n", before, (unsigned long)AvailMem(MEMF_ANY));
     if (err) printf("mcpserver: %s\n", err);
@@ -244,27 +189,10 @@ static mcp_server server = { "aros-mcp", "0.1", "Read-only information about an 
 
 #ifdef MCP_TLS
 #include "../net/mcp_tls.h"
-#define TEMPLATE "EXPOSE/M,LISTEN/K,PORT/K/N,HOST/K,RUNMS/K/N,PUBLISH/K,SMALL/S,PLAIN/S,NOLEGACY/S,TEST/S,TOKENFILE/K,PLAINAUTH/S,TLSCERT/K,TLSKEY/K,HANDSHAKEMS/K/N"
-#else
-#define TEMPLATE "EXPOSE/M,LISTEN/K,PORT/K/N,HOST/K,RUNMS/K/N,PUBLISH/K,SMALL/S,PLAIN/S,NOLEGACY/S,TEST/S,TOKENFILE/K,PLAINAUTH/S"
 #endif
-enum { A_EXPOSE, A_LISTEN, A_PORT, A_HOST, A_RUNMS, A_PUBLISH, A_SMALL, A_PLAIN, A_NOLEGACY, A_TEST, A_TOKENFILE, A_PLAINAUTH,
-       A_TLSCERT, A_TLSKEY, A_HANDSHAKEMS, A_COUNT };
-
-#ifdef MCP_TLS
-/* A PEM file, whole and NUL-terminated, at most 16 KB; FreeVec it. */
-static char *pem(const char *path)
-{
-    BPTR f = Open((CONST_STRPTR)path, MODE_OLDFILE);
-    char *b = NULL;
-    LONG n;
-    if (!f) return NULL;
-    if ((b = AllocVec(16385, MEMF_ANY)) && (n = Read(f, b, 16384)) > 0 && n < 16384) b[n] = 0;
-    else if (b) { FreeVec(b); b = NULL; }
-    Close(f);
-    return b;
-}
-#endif
+#define TEMPLATE "EXPOSE/M,RUNMS/K/N,SMALL/S,NOLEGACY/S,TEST/S," MCP_SECOPT_TEMPLATE
+enum { A_EXPOSE, A_RUNMS, A_SMALL, A_NOLEGACY, A_TEST, A_SEC, A_COUNT = A_SEC + SO_COUNT };
+#define SA(x) args[A_SEC + SO_##x]
 
 static plat net;
 static void ready(void *v) { if (v) mcp_publish_start(v, &net); }
@@ -278,23 +206,19 @@ int main(void)
     mcp_loop *loop = NULL;
     mcp_loop_config cfg;
     const char *err = NULL, *hosts[10] = { 0 };    /* 3 fixed, 5 for what the publication learns */
-    char token[TOKEN_CAP];
+    struct mcp_secopt so;
     char h[3][64];
     mcp_publish pub;
     unsigned long before, i;
-    unsigned ip[4] = { 127, 0, 0, 1 };
     int rc = 20, port;
 
     if (!rd) { PrintFault(IoErr(), "mcpserver"); return 20; }
-    port = args[A_PORT] ? (int)*(LONG *)args[A_PORT] : 8765;
-    if (args[A_LISTEN] &&
-        (sscanf((char *)args[A_LISTEN], "%u.%u.%u.%u", &ip[0], &ip[1], &ip[2], &ip[3]) != 4 ||
-         ip[0] > 255 || ip[1] > 255 || ip[2] > 255 || ip[3] > 255))
-        err = "bad LISTEN address";
-    if (port < 1 || port > 65535) err = "bad PORT";
+    err = mcp_secopt_read(&so, &args[A_SEC], 8765);
+    port = (int)so.port;
+#ifndef MCP_TLS
+    if (!err && SA(TLSCERT)) err = "TLSCERT: this build has no TLS";
+#endif
     server.no_legacy = args[A_NOLEGACY] != 0;
-    token[0] = 0;
-    if (!err && args[A_TOKENFILE] && token_file((char *)args[A_TOKENFILE], token)) err = "TOKENFILE: not readable, or empty";
     if (!err) err = check_expose((char **)args[A_EXPOSE], args[A_TEST] != 0);
     for (i = 0; i < sizeof tools / sizeof *tools; i++) {
         char **e;
@@ -312,12 +236,12 @@ int main(void)
         snprintf(h[1], sizeof h[1], "localhost:%d", port);
         hosts[0] = h[0];
         hosts[1] = h[1];
-        if (args[A_HOST]) {
-            snprintf(h[2], sizeof h[2], "%.50s:%d", (char *)args[A_HOST], port);
+        if (SA(HOST)) {
+            snprintf(h[2], sizeof h[2], "%.50s:%d", (char *)SA(HOST), port);
             hosts[2] = h[2];
         }
         memset(&cfg, 0, sizeof cfg);
-        cfg.ip = (uint32_t)ip[0] << 24 | ip[1] << 16 | ip[2] << 8 | ip[3];
+        cfg.ip = (uint32_t)so.addr;
         cfg.port = (uint16_t)port;
         cfg.http.path = "/mcp";
         cfg.http.hosts = hosts;
@@ -325,32 +249,28 @@ int main(void)
         cfg.run_ms = args[A_RUNMS] ? *(LONG *)args[A_RUNMS] : 30000;
         cfg.rate = 50;
         cfg.burst = 100;
-        if (token[0]) cfg.http.bearer = token;      /* the loop checks it, and refuses plaintext */
-        cfg.auth_plain = args[A_PLAINAUTH] != 0;
+        if (so.token[0]) cfg.http.bearer = so.token; /* the loop checks it, and refuses plaintext */
+        cfg.auth_plain = SA(PLAINAUTH) != 0;
         memset(&pub, 0, sizeof pub);
-        pub.name = (const char *)args[A_PUBLISH];
+        pub.name = (const char *)SA(PUBLISH);
         pub.port = port;
-        pub.hosts = &hosts[args[A_HOST] ? 3 : 2];  /* from the first free slot: the list ends at a NULL */
+        pub.hosts = &hosts[SA(HOST) ? 3 : 2];      /* from the first free slot: the list ends at a NULL */
         pub.slots = 5;
-        pub.plain = args[A_PLAIN] != 0;
+        pub.plain = SA(PLAIN) != 0;
 #ifdef MCP_TLS
         mcp_tls *tls = NULL;
         void *tmem = NULL;
-        if (args[A_TLSCERT]) {
-            char *crt = pem((char *)args[A_TLSCERT]), *key = args[A_TLSKEY] ? pem((char *)args[A_TLSKEY]) : NULL;
+        if (so.crt) {
             size_t n = mcp_tls_size(prof->conns, 0);
-            if (!crt || !key) err = "TLSCERT or TLSKEY unreadable (PEM, at most 16 KB)";
-            else if (!(tmem = AllocVec(n, MEMF_ANY))) err = "no memory for TLS";
-            else if (!(err = mcp_tls_init(tmem, n, prof->conns, 0, crt, key, &tls))) cfg.tls = mcp_tls_transport(tls);
-            cfg.handshake_ms = args[A_HANDSHAKEMS] ? *(LONG *)args[A_HANDSHAKEMS] : 10000;
-            if (crt) FreeVec(crt);
-            if (key) FreeVec(key);
+            if (!(tmem = AllocVec(n, MEMF_ANY))) err = "no memory for TLS";
+            else if (!(err = mcp_tls_init(tmem, n, prof->conns, 0, so.crt, so.key, &tls))) cfg.tls = mcp_tls_transport(tls);
+            cfg.handshake_ms = SA(HANDSHAKEMS) ? *(LONG *)SA(HANDSHAKEMS) : 10000;
         }
         pub.tls = tls != NULL;
         if (!err)
 #endif
         err = mcp_loop_init(mem, mcp_loop_size(prof), prof, &cfg, &server, &loop);
-        if (!err) rc = mcp_loop_run(loop, &net, ready, args[A_PUBLISH] ? &pub : NULL);
+        if (!err) rc = mcp_loop_run(loop, &net, ready, SA(PUBLISH) ? &pub : NULL);
 #ifdef MCP_TLS
         if (tls) {
             if (!err) printf("tls: handshakes %lu (TLS 1.3 %lu, 1.2 %lu), failed %lu, refused at the limit %lu; last %s %s;"
@@ -371,10 +291,10 @@ int main(void)
                    loop->n_accepted, loop->n_done, loop->n_cancelled, loop->n_timeout, loop->n_refused);
             if (args[A_TEST]) printf("test_sleep runs %lu\n", sleeps);
             printf("eras: modern %lu legacy %lu version-refused %lu\n", loop->n_modern, loop->n_legacy, loop->n_version);
-            if (args[A_TOKENFILE]) printf("auth: bearer, refused %lu\n", loop->n_auth_refused);
+            if (SA(TOKENFILE)) printf("auth: bearer, refused %lu\n", loop->n_auth_refused);
         }
     }
-    token_wipe(token);
+    mcp_secopt_done(&so);
     if (mem) FreeVec(mem);
     if (!err) printf("memory before %lu after %lu\n", before, (unsigned long)AvailMem(MEMF_ANY));
     if (err) printf("mcpserver: %s\n", err);

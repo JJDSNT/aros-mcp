@@ -16,12 +16,18 @@
  * command. ARDA's text is data: it goes out in structuredContent, never into a description or an
  * error built here.
  *
- *   ardamcp EXPOSE/M [LISTEN a.b.c.d] [PORT n] [HOST name] [PUBLISH name] [ARDAPORT n]
- * HOST: the name or address clients reach it by (Host check), when not published (ISSUE-0027). */
+ *   ardamcp EXPOSE/M [DIAGNOSTICS] [ALLOW prefixes] [ARDAPORT n] + mcp_secopt's options:
+ *   [LISTEN a.b.c.d] [PORT n] [HOST name] [PUBLISH name] [PLAIN] [TOKENFILE file] [PLAINAUTH]
+ *   [LABPLAIN] [TLSCERT file TLSKEY file] [HANDSHAKEMS n]
+ * The same security options as mcpserver, from one module (ISSUE-0027): loopback by default; off
+ * loopback TLS, or LABPLAIN on a lab bench (ISSUE-0010); a Bearer token from a file, refused over
+ * plaintext unless PLAINAUTH (ADR 015); with TLS, PUBLISH announces it as https; a plaintext endpoint
+ * is announced only with PLAIN. HOST: the name or address clients reach it by (Host check). */
 #define MCP_VIA_LIB
 #include "../app/mcp_build.h"
 #include "../lib/mcplib_priv.h"
 #include "arda_client.h"
+#include "../app/mcp_secopt.h"
 #include <dos/dos.h>
 #include <dos/dostags.h>
 #include <proto/exec.h>
@@ -466,20 +472,25 @@ static void provider(void)
 
 /* DIAGNOSTICS: every P1 tool (read-only, no memory reading, no control), named as a class so that
  * a command line stays within AmigaDOS's length; the others are still exposed only by name. */
-#define TEMPLATE "EXPOSE/M,LISTEN/K,PORT/K/N,PUBLISH/K,ARDAPORT/K/N,ALLOW/K,DIAGNOSTICS/S,PLAIN/S,HOST/K"
-enum { O_EXPOSE, O_LISTEN, O_PORT, O_PUBLISH, O_ARDAPORT, O_ALLOW, O_DIAG, O_PLAIN, O_HOST, O_N };
+#define TEMPLATE "EXPOSE/M,ARDAPORT/K/N,ALLOW/K,DIAGNOSTICS/S," MCP_SECOPT_TEMPLATE
+enum { O_EXPOSE, O_ARDAPORT, O_ALLOW, O_DIAG, O_SEC, O_N = O_SEC + SO_COUNT };
 
 int main(void)
 {
     IPTR o[O_N] = { 0 };
     struct RDArgs *rd = ReadArgs(TEMPLATE, o, NULL);
     const char *why = NULL;
-    unsigned a = 127, b = 0, cc = 0, dd = 1, i;
+    unsigned i;
     char **e;
     APTR ep = NULL;
-    LONG port;
+    struct mcp_secopt so;
     if (!rd) { PrintFault(IoErr(), "ardamcp"); return 20; }
-    port = o[O_PORT] ? *(LONG *)o[O_PORT] : 8780;
+    if ((why = mcp_secopt_read(&so, &o[O_SEC], 8780))) {
+        mcp_secopt_done(&so);
+        printf("ardamcp: %s\n", why);
+        FreeArgs(rd);
+        return 20;
+    }
     if (o[O_ARDAPORT]) ardaport = (UWORD)*(LONG *)o[O_ARDAPORT];
     if (o[O_ALLOW]) {                                       /* "RAM:,T:" */
         char *p = allowbuf, *q;
@@ -491,7 +502,6 @@ int main(void)
             p = q;
         }
     }
-    if (o[O_LISTEN] && sscanf((char *)o[O_LISTEN], "%u.%u.%u.%u", &a, &b, &cc, &dd) != 4) { printf("bad LISTEN\n"); return 20; }
     for (i = 0; i < NT; i++)                                /* only what is named is listed or callable */
         for (e = (char **)o[O_EXPOSE]; ; e++) {
             int named = e && *e && !strcmp(*e, T[i].name);
@@ -507,22 +517,20 @@ int main(void)
             }
             break;
         }
-    if (!ntools) { printf("ardamcp: no tool exposed (EXPOSE names them)\n"); FreeArgs(rd); return 20; }
-    if (!(McpLibBase = OpenLibrary("mcp.library", 0))) { printf("no mcp.library\n"); FreeArgs(rd); return 20; }
+    if (!ntools) { mcp_secopt_done(&so); printf("ardamcp: no tool exposed (EXPOSE names them)\n"); FreeArgs(rd); return 20; }
+    if (!(McpLibBase = OpenLibrary("mcp.library", 0))) { mcp_secopt_done(&so); printf("no mcp.library\n"); FreeArgs(rd); return 20; }
     {
-        struct TagItem t[] = { { MCPA_Address, (IPTR)(a << 24 | b << 16 | cc << 8 | dd) }, { MCPA_Port, (IPTR)port },
-                               { MCPA_Name, (IPTR)"arda" }, { MCPA_Version, (IPTR)"0.1" },
+        struct TagItem sec[MCP_SECOPT_TAGS];
+        struct TagItem t[] = { { MCPA_Name, (IPTR)"arda" }, { MCPA_Version, (IPTR)"0.1" },
                                { MCPA_Instructions, (IPTR)"Read-only diagnostics of an AROS system, by its ARDA agent." },
                                { MCPA_Conns, 3 }, { MCPA_Out, 131072 }, { MCPA_Nodes, 4096 }, { MCPA_MaxTools, 1 }, { MCPA_SchemaNodes, 8 },
                                { MCPA_Sessions, 1 }, { MCPA_SessionCalls, 3 }, { MCPA_CallBytes, 65536 },
                                { MCPA_RunMs, 15000 },
-                               { o[O_PUBLISH] ? MCPA_Publish : TAG_IGNORE, o[O_PUBLISH] },
-                               /* HOST: the name or address clients use, let in by the Host check (as mcpserver) */
-                               { o[O_HOST] ? MCPA_HostName : TAG_IGNORE, o[O_HOST] },
-                               { MCPA_PublishPlain, o[O_PLAIN] ? TRUE : FALSE },
-                               { MCPA_Error, (IPTR)&why }, { TAG_DONE, 0 } };
+                               { MCPA_Error, (IPTR)&why }, { TAG_MORE, (IPTR)sec } };
+        mcp_secopt_tags(&so, sec);
         ep = McpEpCreate(t);
     }
+    mcp_secopt_done(&so);                                   /* copied into the endpoint's block */
     if (ep && !(why = (const char *)McpEpStart(ep))) {
         struct TagItem st[] = { { MCPS_Name, (IPTR)"arda" }, { MCPS_Tools, (IPTR)tools }, { MCPS_ToolCount, (IPTR)ntools },
                                 { MCPS_Error, (IPTR)&why }, { TAG_DONE, 0 } };
@@ -530,7 +538,10 @@ int main(void)
         if (session && McpEpSessionGen(session, &gen)) {
             struct TagItem pt[] = { { NP_Entry, (IPTR)provider }, { NP_Name, (IPTR)"ardamcp provider" }, { NP_StackSize, 24576 }, { TAG_DONE, 0 } };
             if (CreateNewProc(pt)) {
-                printf("ardamcp: %d tools on port %ld%s\n", ntools, (long)port, o[O_PUBLISH] ? ", published" : "");
+                printf("ardamcp: %d tools on port %ld%s%s%s\n", ntools, (long)so.port, so.a[SO_TLSCERT] ? ", tls" : "",
+                       so.a[SO_TOKENFILE] ? ", bearer" : "",
+                       !o[O_SEC + SO_PUBLISH] ? "" : so.a[SO_TLSCERT] || so.a[SO_PLAIN] ? ", to be published"
+                       : ", not published (plaintext without PLAIN)");
                 Wait(SIGBREAKF_CTRL_C);
                 stopping = 1;
                 for (i = 0; i < 300 && !ended; i++) {
@@ -545,6 +556,10 @@ int main(void)
     if (ep) {
         McpEpStop(ep);
         printf("ardamcp: done %lu, published %lu\n", (unsigned long)McpEpQuery(ep, MCPE_DONE), (unsigned long)McpEpQuery(ep, MCPE_REGISTRATIONS));
+        if (o[O_SEC + SO_TOKENFILE]) printf("auth: bearer, refused %lu\n", (unsigned long)McpEpQuery(ep, MCPE_AUTH_REFUSED));
+        if (McpEpQuery(ep, MCPE_TLS))
+            printf("tls: handshakes %lu, failed %lu\n", (unsigned long)McpEpQuery(ep, MCPE_TLS_HANDSHAKES),
+                   (unsigned long)McpEpQuery(ep, MCPE_TLS_FAILED));
         if (!McpEpDispose(ep)) printf("ardamcp: endpoint kept (a session is still pinned)\n");
     }
     if (why) printf("ardamcp: %s\n", why);
