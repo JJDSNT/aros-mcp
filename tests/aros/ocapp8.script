@@ -1,0 +1,45 @@
+; ISSUE-0024 O8(a): the patched app manages servers on the engine directly (the engine dials them).
+; Host side: run_aros_host.sh with CHECK=app_manage_check.py, NODE_EXTRA_CA_CERTS=authn.crt (the
+; engine trusts the AROS endpoint), AROS_HOST_TAP=1. In C: mcp.library, mcptls.bin, mcpserver,
+; OpenCode, authn.crt, authn.key, ntoken, nwrong and mcp-servers.cfg (the managed servers to start
+; from: "lab", plaintext by hand with a wrong token; "gone", to be removed).
+;   - 8443: TLS with a token, published as "AROS O8": the app adds it from discovery (MCPADDFOUND);
+;   - 8791: plaintext with PLAINAUTH (a lab endpoint, reachable by the engine): "lab" -> Error;
+;   - MCPREMOVE gone once the engine has it; the host restarts the engine: the app re-applies.
+; One app launch per boot (ISSUE-0026). Stage marks in SYS:out/stage.*.
+Copy C:mcp.library LIBS:
+Copy C:mcptls.bin LIBS:mcptls.library
+Execute SYS:System/Network/AROSTCP/S/startnet
+Wait 12
+Copy C:mcpserver RAM:ms8443
+Copy C:mcpserver RAM:ms8791
+Copy C:mcp-servers.cfg SYS:out/mcp-servers
+Run >SYS:out/n8443.log RAM:ms8443 EXPOSE list_volumes LISTEN 0.0.0.0 PORT 8443 HOST 192.168.166.2 PUBLISH "AROS O8" TLSCERT C:authn.crt TLSKEY C:authn.key TOKENFILE C:ntoken RUNMS 900000
+Run >SYS:out/n8791.log RAM:ms8791 EXPOSE list_volumes LISTEN 0.0.0.0 PORT 8791 TOKENFILE C:ntoken PLAINAUTH RUNMS 900000
+Wait 4
+Echo >SYS:out/stage.servers x
+Echo >SYS:out/aros-done x
+Lab up
+If EXISTS SYS:out/engine-up
+  Skip run
+EndIf
+Wait 1
+Skip up BACK
+Lab run
+Echo >SYS:out/stage.app x
+C:OpenCode >SYS:out/app.out URL http://192.168.166.1:4096 PASSWORD pilot-aros-lab STATUS SERVERSLOG SYS:out/servers.log SERVERSCFG SYS:out/mcp-servers MCPADDFOUND "AROS O8" MCPTOKEN C:ntoken MCPREMOVE gone SECS 150
+Echo >>SYS:out/app.out "rc $RC"
+Echo >SYS:out/app-exit.txt x
+Status >ENV:pid COMMAND=RAM:ms8443
+Break $pid C
+Status >ENV:pid COMMAND=RAM:ms8791
+Break $pid C
+Wait 4
+Echo >SYS:out/all-done x
+Lab hold
+If EXISTS SYS:out/host-done
+  Skip end
+EndIf
+Wait 1
+Skip hold BACK
+Lab end

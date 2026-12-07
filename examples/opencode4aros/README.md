@@ -22,7 +22,7 @@ upstream; the work is pinned to engine v2.4.5.
 | Path | What |
 |---|---|
 | [server/](server/) | AROS as an MCP server for the engine: the bridge and its two programs |
-| [patches/](patches/) | Patches to the OpenCode4Aros v0.8.2 source, applied in order: 0001 an "AROS tools" section in its Status window; 0002 one "MCP servers" list (phase 2, O7) |
+| [patches/](patches/) | Patches to the OpenCode4Aros v0.8.2 source, applied in order: 0001 an "AROS tools" section in its Status window; 0002 one "MCP servers" list (phase 2, O7); 0003 servers managed on the engine (O8(a)) |
 | [client/](client/) | Phase 2 (O6 to O10): scope; O7's list is in patch 0002 over the generic `src/core/mcp_srvlist` |
 | [deps/deps.sh](deps/deps.sh) | Fetches and builds the pinned dependencies; nothing is vendored |
 | [Makefile](Makefile) | Builds, tests and benches |
@@ -265,6 +265,18 @@ Then either front end.
   - `NODISCOVER` turns discovery off. `SERVERSLOG file` logs the list (benches).
 
 ![The "MCP servers" list: DNS-SD, Bridge and Engine rows, a name clash](img/o7-mcp-servers.png)
+
+- **Managing servers on the engine (O8(a), patch 0003).** Under the list:
+  - Name, URL and Token file, then Add. Picking a discovered row fills Name and URL. Add puts the
+    server on the engine, which dials it (direct).
+  - Remove takes away one the app added.
+  - The token file is named by path; the token is read only to make the request, and never shown
+    or saved.
+  - The list is kept in `ENV:OpenCode4Aros/mcp-servers` and `ENVARC:` without secrets, and
+    re-applied when the engine restarts. A server in error is not retried.
+  - Plaintext `http://` only when typed by hand (lab).
+
+![Managed servers: AROS-O8 merged with its announcement, lab in error](img/o8a-mcp-servers.png)
 
 ![mcpattach on hosted AROS during a call](img/mcpattach.png)
 

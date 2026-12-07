@@ -4,7 +4,10 @@ Phase 2 is approved and runs in sequence. O6 and O7 are done, and nothing of the
 - discovery is generic ([`src/core/mcp_disc`](../../../src/core/mcp_disc.h),
   [`src/app/mcp_watch`](../../../src/app/mcp_watch.h), `mcpdiscover WATCH`);
 - the merged list is generic too ([`src/core/mcp_srvlist`](../../../src/core/mcp_srvlist.h));
-- the app shows it through [patches/0002](../patches/0002-one-mcp-servers-list.patch). Issue and plan:
+- the app shows it through [patches/0002](../patches/0002-one-mcp-servers-list.patch);
+- O8(a): the servers the app manages on the engine are kept by the generic
+  [`src/core/mcp_srvcfg`](../../../src/core/mcp_srvcfg.h); the app adds, removes and re-applies them
+  through [patches/0003](../patches/0003-manage-mcp-servers.patch). Issue and plan:
 [ISSUE-0024](../../../AI_context/issues/ISSUE-0024.md), plan in
 [opencode-interoperability.md](../../../docs/opencode-interoperability.md).
 
