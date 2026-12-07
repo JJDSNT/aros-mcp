@@ -1,7 +1,7 @@
 ---
 id: ISSUE-0024
 title: "OpenCode pilot phase 2: AROS as an MCP client front end for the engine (O6 to O10)"
-status: in-progress
+status: done
 priority: medium
 type: feature
 owner: jaime
@@ -336,3 +336,32 @@ None of these blocks the hosted work.
 
   Results: host `fault_check` 10/0, `check-multi` 24/24; hosted `ocfault` 12/0 and the 1.0.0 app
   in German 18/0. **O8(b) with O9 is done.** Next: O10.
+- 2026-12-07: **O10 run and closed; phase 2 done** (the maintainer's decision, option (a)):
+  - [plan](../research/2026-12-07-o10-plan.md), [results](../research/2026-12-07-o10-results.md);
+  - one hosted run, 17 passed and 1 failed of 18, kept as recorded;
+  - G1 mixed eras, G2 a TLS name mismatch and G3 passed. G3 has two different events: a cancel by
+    the engine, carried to the server, and an interruption caused by the server going away,
+    carried to the engine;
+  - G4 was accepted on its functional evidence: recovery, isolation, and no replay by the
+    servers' counters. The detach and reattach path is covered by `multi_check`, approved
+    before. The failed check expected a detach that the scenario did not need.
+
+## Limits that remain (phase 2 as closed)
+
+- **What is proxied:** tools only. The catalog is frozen per connection (no `list_changed`), and
+  an attachment carries at most 8 tools.
+- **URLs:** an IPv4 address in a bridged URL.
+- **The app:** one launch per boot ([ISSUE-0026](ISSUE-0026.md)).
+- **The hub:** it notices a dead server only on its next use, and its TLS refusal note does not
+  name the cause (the phase 1 bridge does, since ISSUE-0029).
+- **The engine:** its routes are experimental and pinned to v2.4.5.
+- **m68k:** discovery and memory only. The bridge cannot run there without entropy.
+- **Translations:** the German and Dutch entries await a native speaker's review. The port's
+  catalog names (`deutsch`, `nederlands`) differ from AROS's (`german`, `dutch`), a question for
+  Ash.
+- **The port's `oc_net.c`:** its two body copies are freed without a wipe; they belong to the
+  port.
+- **Ash's validation:** what Ash did not test remains unvalidated by Ash.
+
+Follow-ups stay in their own issues: [ISSUE-0026](ISSUE-0026.md), [ISSUE-0027](ISSUE-0027.md),
+[ISSUE-0028](ISSUE-0028.md), [ISSUE-0020](ISSUE-0020.md), [ISSUE-0022](ISSUE-0022.md).

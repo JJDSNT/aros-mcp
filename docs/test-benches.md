@@ -503,3 +503,17 @@ with `-j1`.
   - For Brazilian Portuguese (patch 0006), run the same script with `deutsch` replaced by
     `portuguese-brazil` and `OpenCode.de.catalog` by `OpenCode.pt.catalog`.
 - Results: [ISSUE-0029](../AI_context/issues/ISSUE-0029.md).
+
+### O10: the integrated bench that closed phase 2
+
+- **Hosted AROS:** `tests/aros/ocapp10.script` with `CHECK=app_o10_check.py` and `CERTS`.
+  - The bench directory holds `mcp.library`, `mcptls.bin`, `mcpserver`, `OpenCode`, `front.crt`
+    and `front.key` (from `aros51_certs.py`).
+  - It also holds `bridgeca.pem` (`authn.crt` and `front.crt` concatenated), and two files from
+    `tests/aros/`: `o10-mcp-servers.cfg`, copied as `mcp-servers.cfg`, and `o10-mod.script`.
+  - The checker starts `tests/host/era_stub.py --host 192.168.166.1` itself.
+  - It stops and restarts `mod` by creating `kill-mod` and `start-mod`.
+- **2026-12-07:** 17 passed, 1 failed, accepted by the maintainer. The failed check expected a
+  detach that the scenario did not need. See the
+  [results](../AI_context/research/2026-12-07-o10-results.md) before reusing that check.
+

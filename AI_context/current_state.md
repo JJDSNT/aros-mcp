@@ -2,7 +2,35 @@
 
 Updated: 2026-12-07
 
-## Now (2026-12-06)
+## Now (2026-12-07)
+
+**Phase 2 of the OpenCode pilot is done** (ISSUE-0024, O6 to O10). No new front of development is
+open; the next one waits for the maintainer.
+
+The remaining backlog. These issues stay open with their limitations; none is in progress:
+
+- **OpenCode pilot:**
+  - [ISSUE-0026](issues/ISSUE-0026.md): a second app launch in one boot;
+  - [ISSUE-0027](issues/ISSUE-0027.md): ardamcp's TLS, authentication and publication;
+  - [ISSUE-0028](issues/ISSUE-0028.md): the "Insufficient randomness" seen once, for aros-matter's
+    entropy work;
+  - phase 2's limits, listed in [ISSUE-0024](issues/ISSUE-0024.md).
+- **Reviews and questions:**
+  - the German and Dutch catalog entries (patch 0005) and the pt-BR one (0006);
+  - questions for Ash: the catalog names, and the port's `oc_net.c` copies.
+- **Library and protocol:**
+  - [ISSUE-0020](issues/ISSUE-0020.md): TLS follow-ups;
+  - [ISSUE-0022](issues/ISSUE-0022.md): dual-era follow-ups;
+  - [ISSUE-0019](issues/ISSUE-0019.md): more transports;
+  - [ISSUE-0011](issues/ISSUE-0011.md): client multi round-trip requests;
+  - [ISSUE-0005](issues/ISSUE-0005.md): subscriptions;
+  - [ISSUE-0008](issues/ISSUE-0008.md): m68k run-time cost;
+  - [ISSUE-0007](issues/ISSUE-0007.md): comparison with cMCP;
+  - [ISSUE-0016](issues/ISSUE-0016.md): application.library;
+  - [ISSUE-0004](issues/ISSUE-0004.md): the official conformance tool.
+- **In review, awaiting the maintainer:** ISSUE-0001, 0002, 0003, 0009, 0010 and 0012.
+
+## Before (2026-12-06)
 
 **ISSUE-0018 (ARDA) is done** ([evidence](research/2026-12-05-arda.md)): the ARDA client, the read-only
 diagnostics, memory reading and control behind exposure by name, publication by DNS-SD, and Claude
@@ -85,7 +113,7 @@ superseded in part):
   `oca_multi` (host 24/24 under ASan and TSAN), patch 0004 (bridged servers, Access, the Token
   file's ASL button; hosted 18/0). `mcp_srvlist` no longer hides one origin's second name for one
   URL. One "Insufficient randomness" on an engine link, recovered:
-  [ISSUE-0028](issues/ISSUE-0028.md). **O10 run 1: 17 passed, 1 failed** (a check's expectation, see [results](research/2026-12-07-o10-results.md)); phase 2's closure awaits the maintainer's decision. O5.1's
+  [ISSUE-0028](issues/ISSUE-0028.md). **O10 closed and phase 2 done 2026-12-07** ([results](research/2026-12-07-o10-results.md): 17 of 18 kept as recorded, G4 accepted on its functional evidence with `multi_check`). No new front started. O5.1's
   results:
   - the patched app unattended (`SECS`, `PROMPT`, `AROSTOOLS`): 7 checks;
   - the native era independent of the engine's, read from endpoint counters; two clients in one
@@ -137,7 +165,7 @@ layout (`tc_SpinLock`) and library-base convention, read from the SDK
 (`tools/aros-build-id.sh`). Checked on x86_64 and m68k, and hosted (`nodnssdbuild.script`, and
 `find.script` as regression). Open: what "token auth" means to them (asked; direct-mode authentication is ADR 015); a run on a `tc_SpinLock` SDK; the r12 objdump heuristic was seen to give false positives with gcc and is not validated with clang.
 
-Next: phase 2 (O6 to O10, ISSUE-0024, assessed, not started). It covers discovery through
+Then (2026-12-06): phase 2 (O6 to O10, ISSUE-0024), since done. It covers discovery through
 `McpFind`, one Zune list of engine-known and discovered servers, connect and manage, and the
 engine using remote tools through mcp.library, validated in both directions. It does not wait for
 aros-websockets or for TLS. The ARDA anomalies Claude

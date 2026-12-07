@@ -23,7 +23,7 @@ upstream; the work is pinned to engine v2.4.5.
 |---|---|
 | [server/](server/) | AROS as an MCP server for the engine: the bridge and its two programs |
 | [patches/](patches/) | Patches to the OpenCode4Aros v1.0.0 source, applied in order (`patch -p1` or `git apply`): 0001 an "AROS tools" section in its Status window; 0002 one "MCP servers" list (phase 2, O7); 0003 servers managed on the engine (O8(a)); 0004 servers bridged by the app, several at once (O8(b), O9); 0005 their strings in the app's catalog, with German and Dutch entries awaiting a native speaker's review; 0006 a Brazilian Portuguese catalog, `portuguese-brazil` as AROS names the language (ISSUE-0029) |
-| [client/](client/) | Phase 2 (O6 to O10): scope; O7's list is in patch 0002 over the generic `src/core/mcp_srvlist` |
+| [client/](client/) | Phase 2 (O6 to O10, done 2026-12-07): scope; O7's list is in patch 0002 over the generic `src/core/mcp_srvlist` |
 | [deps/deps.sh](deps/deps.sh) | Fetches and builds the pinned dependencies; nothing is vendored |
 | [Makefile](Makefile) | Builds, tests and benches |
 | [img/](img/) | Screenshots from the hosted AROS benches |
