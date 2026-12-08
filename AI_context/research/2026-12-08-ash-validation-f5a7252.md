@@ -103,3 +103,49 @@ and `workbench/network/stacks/AROSTCP/bsdsocket/api/amiga_api.c` at
 `cf305037adbc34dbe47cc1777f2a560eda58232d`. No native reproduction or new
 compatibility result was obtained in this investigation.
 [Contrib curl patch](https://github.com/aros-development-team/contrib/blob/5783e056d45e3c8ba0409b551c56667098c58b07/development/libs/curl/curl-8.21.0-aros.diff) · [Port source release](https://github.com/Ashahell/Opencode4Aros/releases/tag/v1.0.0) · [Example build](../../examples/opencode4aros/Makefile) · [Example teardown](../../examples/opencode4aros/server/mcpattach.c)
+
+## Implementation and validation follow-up (2026-12-08)
+
+The historical source investigation above preceded the fixes. ISSUE-0032 now
+initializes the optional node to `-1`. `make test-era` passed with the existing
+plain HTTP refusal and valid result/error fixtures plus the new wrong-ID answer.
+The native project GCC builds passed on hosted and m68k. Repeating the original
+diagnostic on Ash's independent Clang/SDK remains open.
+
+For ISSUE-0033, the command task now explicitly invokes the port TLS destructor
+path after PAIR's libcurl easy handle is closed, on success or failure. The
+timer exit remembers allocation, open and pending-I/O states independently.
+The SECONDS budget is read before dependency calls and uses monotonic time.
+
+- Hosted AROS `cf305037ad`, x86_64-aros GCC 10.5.0, task-nospinlock/base-last,
+  OpenCode4Aros 1.0.0, contrib curl 8.21.0 and OpenCode engine v2.4.5. Reuse
+  `tests/aros/ocauth.script` and `tests/opencode/run_aros_host.sh` with
+  `CHECK=aros_auth_check.py ATTACH_LIFETIME=1` and the normal certificate inputs
+  documented in [test benches](../../docs/test-benches.md). This exercises
+  the command directly with SECONDS, both after PAIR and after TOKENFILE reuse,
+  and captures the calling Shell and command-specific output.
+- Build the failure binary with `-DMCPATTACH_TEST_TIMER_OPEN_FAILURE` and
+  stage it as `mcpattach-timer-fail` alongside the normal binary. It exercises
+  the real invalid-unit failure after message port and request allocation.
+  Set `ATTACH_TIMER_FAIL=1`. The full fixed run gave **26 passed, 0 failed**.
+  The injected failure emitted its expected diagnostic and returned 20 before
+  starting the bridge. The normal SECONDS commands returned 0.
+- A matched negative control removed only the single
+  `oc_aros_tls_task_exit()` call after PAIR, retaining the same command syntax
+  and timer changes. Both the normal paired SECONDS command and the refused
+  code printed **`'C:mcpattach' returned with unfreed signal 0x10000`**.
+  The TOKENFILE-only command did not leak a signal. Applying the tightened
+  diagnostic oracle to both run directories detects the control and clears the
+  fixed run. Shell diagnostics were sometimes in command redirection output,
+  so the oracle collects both streams.
+- An earlier fixture with a long PAIR invocation left SECONDS unobserved,
+  while TOKENFILE reuse exited normally. The final fixture identifies the
+  parsed limit in the bridge log and gives the SECONDS keyword earlier on a
+  shorter command line. The measured before/after feeds use this same fixture.
+
+This identifies the command-task PAIR libcurl/bsdsocket lifetime as a reproducible
+source of the exact warning on the project image. The AROS stack supplies the
+timer-port signal and closing the curl task's socket base releases it. The
+original independent QEMU lane, GUI variations and a long campaign of repeated
+failure injections remain open. No bridge-specific runtime entered mcp.library.
+[Sanitized evidence](logs/2026-12-08-async/attach-lifetime.txt)

@@ -79,9 +79,12 @@ def step(lines, timeout=60):
     return ok
 
 
-def attach(name, extra):
-    return (f"Run >SYS:out/{name}.out C:mcpattach ENGINE {ENGINE} NAME {name} TOOLS list_volumes NPORT 8443 NATIVECA C:authn.crt "
-            f"ERA auto NOGUI LOG SYS:out/{name}.log CMD SYS:out/{name}.cmd {extra}")
+def attach(name, extra, foreground=False, program="mcpattach", seconds=0):
+    launch = f"C:{program} >SYS:out/{name}.out" if foreground else f"Run >SYS:out/{name}.out C:{program}"
+    limit = f" SECONDS {seconds}" if seconds else ""
+    command_file = "" if foreground else f" CMD SYS:out/{name}.cmd"
+    return (f"{launch} ENGINE {ENGINE} NAME {name}{limit} TOOLS list_volumes NPORT 8443 NATIVECA C:authn.crt "
+            f"ERA auto NOGUI LOG SYS:out/{name}.log{command_file} {extra}")
 
 
 class Bridge:
@@ -225,6 +228,44 @@ async def main():
     check("a wrong native token: refused by mcpserver, the AROS bridge stopped without attaching, not retried",
           ok and "connecting" not in br.texts(), br.texts()[-4:])
 
+    # ISSUE-0033: the direct command returns to its Shell on SECONDS.
+    if os.environ.get("ATTACH_LIFETIME") == "1":
+        _, paired = ac.api("POST", "/api/pair")
+        code = ((paired or {}).get("data") or paired or {}).get("code")
+        check("lifetime: a fresh pairing code is available", bool(code))
+        if code:
+            SECRETS.add(code)
+            for name, options in (
+                ("seconds_pair", f"PAIR {code} TOKENFILE SYS:out/lifetime.tok"),
+                ("seconds_reuse", "TOKENFILE SYS:out/lifetime.tok"),
+            ):
+                step(["FailAt 21",
+                      attach(name, f"{options} NATIVETOKEN C:ntoken", foreground=True, seconds=6),
+                      f'Echo >SYS:out/{name}.finished "rc $RC"',
+                      f'Echo "{name} returned to Shell"'])
+                check(f"{name}: attached, then SECONDS returned success",
+                      wait_file(f"{name}.finished", 40) and "rc 0" in rd(f"{name}.finished") and
+                      any(up(t) for t in Bridge(name).texts()))
+            lifetime_token = rd("lifetime.tok").strip()
+            if lifetime_token:
+                SECRETS.add(lifetime_token)
+        if os.environ.get("ATTACH_TIMER_FAIL") == "1":
+            name = "timer_open_failure"
+            step(["FailAt 21", attach(name, "TOKENFILE SYS:out/session NATIVETOKEN C:ntoken",
+                                      foreground=True, program="mcpattach-timer-fail"),
+                  f'Echo >SYS:out/{name}.finished "rc $RC"',
+                  f'Echo "{name} returned to Shell"'])
+            check("timer OpenDevice failure exits with 20 before bridge start",
+                  wait_file(f"{name}.finished", 40) and "rc 20" in rd(f"{name}.finished") and
+                  "cannot open timer.device" in rd(f"{name}.out") and not rd(f"{name}.log"))
+        shell = rd("bridge-shell.log")
+        output = "\n".join([shell, *(rd(name) for name in (
+            "paired.out", "again.out", "seconds_pair.out", "seconds_reuse.out", "timer_open_failure.out"
+        ))])
+        check("lifetime: the Shell reports no unreleased mcpattach signal",
+              "seconds_pair returned to Shell" in shell and "seconds_reuse returned to Shell" in shell and
+              not re.search(r"mcpattach.*returned with unfreed signal", output, re.I))
+
     if os.path.isdir(OUT):
         open(os.path.join(OUT, "bridges-done"), "w").close()
     wait_file("all-done", 60)
@@ -232,7 +273,7 @@ async def main():
     obs("mcpserver 8443 at stop", rd("n8443.log").strip().splitlines()[-2:])
     check("mcpserver 8443 counted the refusals (mcpcall wrong and none, the engine's wrong token, the wrong native token)",
           c is not None and c >= 4, c)
-    skip = {"session", "expired", "again.tok", "cur.script", "next.script", "next.tmp", "serve.log", "step-done"}
+    skip = {"session", "lifetime.tok", "expired", "again.tok", "cur.script", "next.script", "next.tmp", "serve.log", "step-done"}
     secrets = [x for x in SECRETS if x and len(x) >= 6]
     leaks = []
     for fn in sorted(os.listdir(OUT)):

@@ -1,0 +1,11 @@
+control
+paired.out: *** 'C:mcpattach' returned with unfreed signal 0x10000
+again.out: *** 'C:mcpattach' returned with unfreed signal 0x10000
+seconds_pair.out: *** 'C:mcpattach' returned with unfreed signal 0x10000
+seconds_pair: rc 0
+seconds_reuse: rc 0
+candidate
+seconds_pair: rc 0
+seconds_reuse: rc 0
+timer_open_failure: rc 20
+No unreleased mcpattach signal in the Shell or command outputs.

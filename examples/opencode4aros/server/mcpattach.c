@@ -84,6 +84,10 @@ static ULONG addr(const char *s)
 
 enum { ID_CANCEL = 1, ID_DROP, ID_QUIT };
 
+/* The port's worker wrapper runs this for its own tasks. PAIR runs curl
+ * on the command task, so that task must release its per-task curl base. */
+void oc_aros_tls_task_exit(void);
+
 int main(void)
 {
     enum { A_ENGINE, A_PORT, A_TOOLS, A_NAME, A_DIR, A_PASSWORD, A_NATIVE, A_NPORT, A_ERA, A_TIMEOUT, A_LOG, A_CMD, A_SECONDS, A_NOGUI, A_ENGINECA, A_NATIVECA, A_NATIVENAME, A_GATE, A_PAIR, A_TOKENFILE, A_NATIVETOKEN, A_N };
@@ -93,11 +97,18 @@ int main(void)
     Object *app = NULL, *win = NULL, *state = NULL, *tools = NULL, *list = NULL, *bcancel = NULL, *bdrop = NULL, *bquit = NULL;
     struct MsgPort *tport = NULL;
     struct timerequest *treq = NULL;
+    int timer_open = 0, timer_pending = 0;
+    ULONG seconds = 0;
     int running = 1, quitting = 0, rc = 0, i, ncalls = 0;
     int pos_of[OCA_SLOTS], slot_of[CALLS];
     ULONG sigs = 0, maxgap = 0, ticks = 0, t0, last;
     struct timeval tv;
     struct Device *TimerBase = NULL;
+#ifdef MCPATTACH_TEST_TIMER_OPEN_FAILURE
+    const ULONG timer_unit = ~(ULONG)0;
+#else
+    const ULONG timer_unit = UNIT_MICROHZ;
+#endif
     oca_cfg cfg;
     oca_front *f = NULL;
     const char *why = NULL;
@@ -107,6 +118,7 @@ int main(void)
         PrintFault(IoErr(), "mcpattach");
         return 20;
     }
+    if (a[A_SECONDS]) seconds = (ULONG)*(LONG *)a[A_SECONDS];
     memset(&cfg, 0, sizeof cfg);
     if (strstr((char *)a[A_ENGINE], "://")) snprintf(engine, sizeof engine, "%s", (char *)a[A_ENGINE]);
     else snprintf(engine, sizeof engine, "http://%s:%ld", (char *)a[A_ENGINE], a[A_PORT] ? (long)*(LONG *)a[A_PORT] : 4096L);
@@ -137,7 +149,9 @@ int main(void)
     if (!(McpLibBase = OpenLibrary("mcp.library", 0))) { Printf("mcpattach: no mcp.library\n"); rc = 20; goto out; }
     if (oca_link_global(&why)) { Printf("mcpattach: %s\n", why); rc = 20; goto out; }
     if (a[A_PAIR]) {                            /* before the window: it blocks at most 15 s */
-        if (oca_link_pair(engine, (char *)a[A_PAIR], cfg.engine_ca, pw, sizeof pw, cwhy, sizeof cwhy)) { Printf("mcpattach: %s\n", cwhy); rc = 20; goto out; }
+        int pair_rc = oca_link_pair(engine, (char *)a[A_PAIR], cfg.engine_ca, pw, sizeof pw, cwhy, sizeof cwhy);
+        oc_aros_tls_task_exit();
+        if (pair_rc) { Printf("mcpattach: %s\n", cwhy); rc = 20; goto out; }
         if (a[A_TOKENFILE] && oca_cred_write((char *)a[A_TOKENFILE], pw, cwhy, sizeof cwhy)) { Printf("mcpattach: TOKENFILE: %s\n", cwhy); rc = 20; goto out; }
         Printf(a[A_TOKENFILE] ? "mcpattach: paired; the session token is kept in TOKENFILE\n" : "mcpattach: paired; the session token lasts until this program ends (no TOKENFILE)\n");
         cfg.password = pw;
@@ -147,7 +161,12 @@ int main(void)
     }
     tport = CreateMsgPort();
     treq = tport ? (struct timerequest *)CreateIORequest(tport, sizeof *treq) : NULL;
-    if (!treq || OpenDevice((CONST_STRPTR)"timer.device", UNIT_MICROHZ, (struct IORequest *)treq, 0)) { treq = NULL; rc = 20; goto out; }
+    if (!treq || OpenDevice((CONST_STRPTR)"timer.device", timer_unit, (struct IORequest *)treq, 0)) {
+        Printf("mcpattach: cannot open timer.device\n");
+        rc = 20;
+        goto out;
+    }
+    timer_open = 1;
     TimerBase = treq->tr_node.io_Device;
 
     if (!a[A_NOGUI]) {
@@ -188,11 +207,17 @@ int main(void)
         goto out;
     }
 
+    if (seconds) {
+        snprintf(line, sizeof line, "{\"ev\":\"ui-limit\",\"seconds\":%lu}", (unsigned long)seconds);
+        oca_front_log(f, line);
+    }
+
     treq->tr_node.io_Command = TR_ADDREQUEST;
     treq->tr_time.tv_secs = 0;
     treq->tr_time.tv_micro = 100000;
     SendIO((struct IORequest *)treq);
-    GetSysTime(&tv);
+    timer_pending = 1;
+    GetUpTime(&tv);
     t0 = last = (ULONG)(tv.tv_secs * 1000 + tv.tv_micro / 1000);
 
     while (running) {
@@ -207,7 +232,8 @@ int main(void)
             if (got & 1UL << tport->mp_SigBit) {
                 ULONG now;
                 WaitIO((struct IORequest *)treq);
-                GetSysTime(&tv);
+                timer_pending = 0;
+                GetUpTime(&tv);
                 now = (ULONG)(tv.tv_secs * 1000 + tv.tv_micro / 1000);
                 if (now - last > maxgap) maxgap = now - last;
                 last = now;
@@ -216,7 +242,7 @@ int main(void)
                     snprintf(line, sizeof line, "{\"ev\":\"ui\",\"ticks\":%lu,\"max_gap_ms\":%lu}", (unsigned long)ticks, (unsigned long)maxgap);
                     oca_front_log(f, line);
                 }
-                if (a[A_SECONDS] && now - t0 >= (ULONG)*(LONG *)a[A_SECONDS] * 1000) cmd = ID_QUIT;
+                if (seconds && (now - t0) / 1000 >= seconds) cmd = ID_QUIT;
                 if (a[A_CMD]) {                  /* test automation: the buttons' own commands */
                     BPTR cf = Open((CONST_STRPTR)a[A_CMD], MODE_OLDFILE);
                     if (cf) {
@@ -238,6 +264,7 @@ int main(void)
                 treq->tr_time.tv_secs = 0;
                 treq->tr_time.tv_micro = 100000;
                 SendIO((struct IORequest *)treq);
+                timer_pending = 1;
             }
         }
         while (oca_front_take(f, &e)) {         /* the bridge's events into the window */
@@ -294,7 +321,11 @@ int main(void)
     }
 out:
     oca_front_stop(f);                          /* quits and waits if still running */
-    if (treq) { if (!CheckIO((struct IORequest *)treq)) AbortIO((struct IORequest *)treq); WaitIO((struct IORequest *)treq); CloseDevice((struct IORequest *)treq); }
+    if (timer_pending) {
+        if (!CheckIO((struct IORequest *)treq)) AbortIO((struct IORequest *)treq);
+        WaitIO((struct IORequest *)treq);
+    }
+    if (timer_open) CloseDevice((struct IORequest *)treq);
     if (treq) DeleteIORequest((struct IORequest *)treq);
     if (tport) DeleteMsgPort(tport);
     if (app) MUI_DisposeObject(app);
