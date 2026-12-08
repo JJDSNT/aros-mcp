@@ -55,14 +55,15 @@ Both reuse what exists; nothing of the protocol is written twice:
 - Independent of AROSTCP: an endpoint of this transport must start, serve and stop with no TCP/IP
   stack in the system.
 
-## A stdio adapter as a bridge to Exec endpoints
+## Optional stdio/Exec adaptation
 
-The initial stdio-to-Exec mode is a small program that an agent on the command line starts as its stdio server, which
-forwards each message to a shared endpoint on an Exec port, so that one endpoint (one set of
-providers, one policy) serves local programs and command-line agents alike. Questions: identity
-and policy of the bridged client (the endpoint's decision, not the bridge's claim), cancellation
-across the bridge, what happens when the endpoint goes, and whether it is better than letting the
-agent speak HTTP to the same endpoint.
+Prefer direct stdio or Exec when both peers support the same binding. Use the
+native mcp.library facilities for mixed bindings. Adaptation may run inside
+the consumer or endpoint, or run as a short-lived stdio entry point launched
+by a conventional client. Acceptance includes both directions without a
+resident intermediary. Endpoint identity and policy come from the bound
+native context. Keep the separate OpenCode application bridge out of this
+contract.
 
 # Alternatives to weigh
 
@@ -119,8 +120,9 @@ execution workers. [Stage C evidence](../research/2026-12-08-managed-client-c.md
 ## Authorized stage D scope
 
 Qualify both roles of stdio, Exec Message Ports, and the custom native WS/WSS
-binding. Add a selectable bridge from conventional stdio clients to Exec services
-and from native Exec clients to conventional stdio servers. Exercise both paths
+binding. Support optional adaptation from conventional stdio clients to Exec services
+and from native Exec clients to conventional stdio servers using the native
+library paths. Exercise both paths
 with cancellation, peer and process loss, bounded admission and safe close.
 Consolidate Streamable HTTP SSE for both supported eras with ISSUE-0005,
 ISSUE-0011 and ISSUE-0022. Use the common MCP core and preserve the stage B
@@ -133,3 +135,9 @@ The [first SSE client increment](../research/2026-12-08-stage-d-sse-resume.md)
 passed the official 2025-11-25 `sse-retry` fixture and the native plaintext
 client fixture on hosted x86_64 and m68k. The acceptance gate remains open
 for the remaining SSE work and all new bindings.
+
+
+Bounded stdio framing and shared client message encoding/decoding are
+exercised by direct host and native DOS-pipe fixtures in both eras. Native
+library execution and cancellation remain open.
+[Scope and reproduction](../research/2026-12-08-stage-d-stdio.md)

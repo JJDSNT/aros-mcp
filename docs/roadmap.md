@@ -15,7 +15,7 @@ Status (2026-12-07): the gates' internal work is closed in ISSUE-0001 (core), 00
 0003 (hosted server) and 0012 (the internal mcp.library, L1 to L6). M3's DNS-SD is in ISSUE-0014, done. ISSUE-0004 ran the official conformance
 tool for both revisions and the Inspector (done 2026-12-07); no full conformance is claimed. OAuth is
 an evaluation in the backlog ([ISSUE-0031](../AI_context/issues/ISSUE-0031.md)). The public ABI is not stable ([ISSUE-0030](../AI_context/issues/ISSUE-0030.md),
-stages A/B accepted, C in review). Plaintext off loopback needs TLS or the lab's `LABPLAIN`
+stages A–C accepted, D in progress). Plaintext off loopback needs TLS or the lab's `LABPLAIN`
 ([ISSUE-0010](../AI_context/issues/ISSUE-0010.md), done 2026-12-07). `ardamcp` has TLS, Bearer and
 https publication ([ISSUE-0027](../AI_context/issues/ISSUE-0027.md), done).
 
@@ -48,10 +48,12 @@ The stage B review also records the independent ISSUE-0032 and ISSUE-0033 result
 The [A/B evidence](../AI_context/research/2026-12-08-http-async-a-b.md) records
 the native composition runs and experimental artifacts. The maintainer accepted A and B at `108b600` within the demonstrated scope and authorized C. The maintainer accepted C at `931204e` within its demonstrated scope and authorized D.
 D prioritizes standard Streamable HTTP SSE and stdio, then qualifies Exec, the
-bidirectional stdio/Exec bridge and native WS/WSS. E is gated on the review of D
-and its consolidated technical findings. E includes ABI stabilization, consistent
-headers, vectors and SDK, and native AROS-style library AutoDocs.
+optional bidirectional stdio/Exec adaptation and native WS/WSS. After D review, evaluate the OpenCode integration with the still-experimental
+native interfaces. Bring those results into the consolidated technical review,
+then agree on and qualify any pre-ABI interventions before E. E includes ABI
+stabilization, consistent headers, vectors and SDK, and native AROS-style
+library AutoDocs. [Post-D sequence](client-execution-and-transports.md#sequence-after-stage-d)
 
-The [stage C candidate](../AI_context/research/2026-12-08-managed-client-c.md)
+The [stage C evidence](../AI_context/research/2026-12-08-managed-client-c.md)
 adds optional managed HTTP peers and a shared worker pool. Its scope and
-resource measurements are recorded for review before D.
+resource measurements remain the baseline for D.

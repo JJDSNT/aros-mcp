@@ -109,3 +109,10 @@ remain open. The maintainer accepted C at `931204e` within the demonstrated
 scope. Stage D is authorized under ISSUE-0019. Stage E remains gated on that
 review and the consolidated qualification assessment. Its deliverables include
 the public ABI, headers, vectors, SDK and AROS-style library AutoDocs.
+
+
+After the D acceptance review, use the experimental interfaces to evaluate
+the existing OpenCode integration. Feed those results and the D ledger into
+the consolidated technical review. Agree and validate any pre-ABI changes
+before publishing the SDK and AutoDocs in E.
+[Post-D sequence](../../docs/client-execution-and-transports.md#sequence-after-stage-d)

@@ -402,22 +402,29 @@ its demonstrated scope. [Stage C evidence](../AI_context/research/2026-12-08-man
 3. **Exec and stdio interoperability.** Use a cooperative local endpoint with
    bounded admission, a pinned endpoint reference, and explicit message return
    before reclamation. Keep transport ports distinct from async completion ports.
-   Start with an optional adapter using the two native bindings over one bounded
-   forwarding path, configured either as stdio server toward an Exec service
-   or as Exec server owning a stdio subprocess. Initially bind one stdio
-   connection to one admitted Exec attachment. Place the child, bounded buffers
-   and outstanding request table under that route's ownership. Shared child
-   multiplexing would require independent identity, version and cancellation
-   evidence. Correlate per route and direction, preserving string and integer
-   JSON-RPC IDs and the native operation identity. Forward negotiated
-   capabilities within an era supported by both legs. Bind authority to the
-   configured endpoint and locally verified ingress context. Reserve forwarding
-   capacity for cancellation and teardown. Exercise both
-   directions without TCP/IP, including requests, permitted reverse requests
-   and notifications, cancel versus completion, saturation, peer exit and
-   late replies. Retain mappings and message storage until both legs quiesce.
-   An in-library bridge is an alternative if native ownership or measurements
-   show the adapter cannot meet these criteria.
+   Use direct access when both peers support the same binding. For mixed
+   bindings, provide optional stdio/Exec adaptation using the native
+   mcp.library execution and transport interfaces, hosted by the consumer or
+   endpoint where practical. A conventional client may launch a short-lived
+   stdio entry point to attach to an Exec endpoint when it requires subprocess
+   stdio. An Exec consumer can start or attach to a stdio child directly
+   through the library's client binding. Neither path requires a resident
+   gateway or the OpenCode adapter.
+
+   Initially bind one stdio connection to one admitted Exec attachment when
+   forwarding between endpoints. Place the child or borrowed stream,
+   bounded buffers and outstanding request table under the route's ownership
+   contract. Shared child multiplexing would require independent identity,
+   version and cancellation evidence. Correlate per route and direction,
+   preserving string and integer JSON-RPC IDs and the native operation
+   identity. Forward negotiated capabilities within an era supported by both
+   legs. Bind authority to the configured endpoint and locally verified
+   ingress context. Reserve forwarding capacity for cancellation and teardown.
+   Exercise direct stdio and Exec independently, then both adaptation
+   directions without TCP/IP, including permitted reverse requests and
+   notifications, cancel versus completion, saturation, peer exit and late
+   replies. Retain mappings and messages until both legs quiesce. Measure
+   adapter resources only for routes that enable adaptation.
 4. **Native WS/WSS.** Qualify RFC 6455 upgrade, framing, fragmentation, control
    frames, close and TLS for client and server. Document endpoint selection,
    negotiated binding identifier, one MCP JSON-RPC message per text message,
@@ -443,9 +450,38 @@ native hosted and m68k evidence, and any limitations in the following ledger.
 | Modularization | Measure image and runtime costs of selecting each binding, including TLS and network dependencies. Decide packaging from measurements before ABI stabilization. |
 | Independent builds | Repeat with Clang and an independent SDK. Preserve the outstanding Ash checks in their original issues. |
 
+### Sequence after stage D
+
+1. Complete and qualify D, then submit its evidence and limitation ledger for
+   review. Keep the experimental interfaces available to consumers. The D
+   delivery is the input to the later technical review.
+2. After D review, exercise the implemented bindings with OpenCode. Check which
+   paths can adopt direct native MCP and which OpenCode-specific concerns still
+   require translation, including its event/control API, pairing, catalog and
+   lifecycle behavior. Compare retaining, narrowing or replacing the existing
+   adapter against interoperability, failure behavior and measured resource
+   costs. Keep the pinned integration working until an alternative is qualified.
+3. Review the consolidated limitations using the D ledger and the OpenCode
+   exercise. Include SMP, TLS, stack, memory, execution limits, modularization,
+   independent toolchains and platform-specific evidence. Other consumers and
+   transports remain inputs to that review. Collect baseline measurements
+   during D so the review can compare actual paths.
+4. Agree on the pre-ABI interventions from those findings. Execute and qualify
+   the changes that affect compatibility, lifecycle, supported configurations
+   or documented guarantees. Document the evidence and disposition of items
+   deferred past E. Re-exercise any affected consumer or transport before
+   freezing its interface.
+5. Start E after these decisions and interventions are reviewed. Publish a
+   consistent ABI, SDK, headers, vectors and AROS AutoDocs for the resulting
+   support matrix.
+
+D remains the implementation scope. The OpenCode review and any work it
+motivates are separate follow-ups. Failure to replace the OpenCode adapter
+can be a valid review outcome when the engine contract still needs it.
+
 ### Stage E publication
 
-After review of D and its qualification ledger, establish the supported ABI
+After the preceding reviews and pre-ABI interventions, establish the supported ABI
 matrix and publish consistent headers, vectors and SDK artifacts. Write one
 native AutoDoc per public entry point with calling convention, ownership,
 lifetime, permitted contexts, outcomes and related entries. Use the structured
