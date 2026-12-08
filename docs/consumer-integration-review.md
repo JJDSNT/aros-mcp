@@ -6,12 +6,12 @@ OpenCode engine v2.4.5 and the checked-in OpenCode4Aros examples.
 
 ## Approved priority
 
-Complete aros-agents D4 first and then advance aros-inference E5. Exercise
-the existing experimental MCP interfaces with the real agents.library.
-Change MCP implementation only for a reproduced blocker on the D4
-profile. The original parallel OpenCode proposal below records options
-for later work. Its current validation is sufficient for this priority
-window. Keep transport expansion suspended and the public ABI provisional.
+The maintainer accepted aros-agents D4 within the hosted x86_64 loopback
+profile at `4e9bdb9` (acceptance record `296a99d`). D4 required no functional
+MCP changes. The strategic priority is now aros-inference E5. Keep MCP at
+`b8e30b7` for functional work. The OpenCode options below remain for later
+review. Transport expansion and public ABI stabilization remain
+suspended. [D4 acceptance](https://github.com/JJDSNT/aros-agents/blob/296a99d/docs/d4-qualification.md)
 
 ## Checkpoint and scope
 
@@ -139,11 +139,12 @@ the child before submission. It does not qualify cancellation of a D2
 operation with a sent child. The probe belongs to aros-agents at
 `tests/d4/mcp_probe.c`. No MCP implementation changes were needed.
 
-Remaining D4 work is consumer-side: integrate the optional production
-adapter, bind its owner wake/drain path, exercise cancellation of a sent
-child and failure/cleanup, and demonstrate a D3 proposal through the same
-authorization path. E5 follows D4. Transport expansion and OpenCode
-follow-up remain paused.
+The subsequent accepted D4 build integrated the bidirectional component
+into agents.library v4. Hosted tests covered a successful composed response,
+inbound cancellation after the child was sent, the adaptive D3–D2–MCP
+path, and D1–D3 compatibility without MCP. This supersedes the first
+probe's remaining D4 tasks within the scope of acceptance. Keep the
+qualification limits in the accepted report. [D4 acceptance](https://github.com/JJDSNT/aros-agents/blob/296a99d/docs/d4-qualification.md)
 
 ## OpenCode
 

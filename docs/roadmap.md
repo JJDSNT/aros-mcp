@@ -47,15 +47,12 @@ The stage B review also records the independent ISSUE-0032 and ISSUE-0033 result
 
 The [A/B evidence](../AI_context/research/2026-12-08-http-async-a-b.md) records
 the native composition runs and experimental artifacts. The maintainer accepted A and B at `108b600` within the demonstrated scope and authorized C. The maintainer accepted C at `931204e` within its demonstrated scope and authorized D.
-The maintainer approved the consumer-first checkpoint at `b8e30b7`. Keep D
-expansion suspended and preserve its full scope. Prioritize aros-agents D4
-on the existing experimental interfaces, then aros-inference E5. Make MCP
-changes only for reproduced D4 blockers. The existing OpenCode evidence is
-sufficient for this priority window. Defer its adapter review, including
-possible simplification. ISSUE-0016 and the consolidated technical review
-remain tracked. Public ABI, headers, vectors, SDK and AutoDocs stay gated
-behind that review. [Consumer integration review](consumer-integration-review.md)
-
+The maintainer accepted aros-agents D4 at `4e9bdb9` on the unchanged
+MCP checkpoint `b8e30b7`. The priority is now aros-inference E5.
+Transport expansion, OpenCode follow-up and public ABI stabilization remain
+suspended. Preserve the full Stage D plan and qualification ledger.
+ISSUE-0016 remains tracked for potential public contract implications.
+[Consumer integration and D4 acceptance](consumer-integration-review.md)
 
 The [stage C evidence](../AI_context/research/2026-12-08-managed-client-c.md)
 adds optional managed HTTP peers and a shared worker pool. Its scope and

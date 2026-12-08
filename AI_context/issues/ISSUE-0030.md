@@ -133,3 +133,9 @@ The maintainer approved D4 as the current priority, followed by
 aros-inference E5. MCP changes in this window require a reproduced D4
 blocker. OpenCode review resumes later. The D transport and E ABI gates
 remain intact.
+
+
+The maintainer accepted aros-agents D4 at `4e9bdb9` within the hosted
+loopback scope without new functional MCP changes. aros-inference E5 is
+now the priority. D expansion, OpenCode follow-up and ABI stabilization
+remain suspended. Preserve outstanding qualification and lifecycle limits.
