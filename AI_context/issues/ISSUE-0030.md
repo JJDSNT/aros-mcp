@@ -117,3 +117,13 @@ where applicable. Feed both consumer reports and the D ledger into the
 consolidated review. Agree and validate pre-ABI changes against affected
 consumers and transports before publishing the SDK and AutoDocs in E.
 [Post-D sequence](../../docs/client-execution-and-transports.md#sequence-after-stage-d)
+
+
+## Temporary consumer-first review
+
+At the maintainer's direction, assess aros-agents D4 and OpenCode on the
+`b8e30b7` checkpoint before further D expansion. Initial D4 can use the
+accepted experimental HTTP composition contract. The composed same-agent
+adapter remains to be proven in aros-agents. Keep the public ABI experimental
+and complete the transport and consolidated reviews before E.
+[Consumer review and proposed interventions](../../docs/consumer-integration-review.md)

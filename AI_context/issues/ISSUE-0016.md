@@ -75,3 +75,16 @@ exchange, death of the owner. **Out:** choosing or implementing.
 - 2026-11-30: presence by task id tried in `provtest` (hosted): a provider that ended was found
   and its session closed within 100 ms. `task.resource`, which has the end-of-task hook, is
   in the m68k boot lists (upstream 83004d5cc9, read). The other mechanisms are still to do.
+
+
+## Consumer and Exec review relevance
+
+During the D checkpoint review, compare native presence, identity, discovery
+and activation mechanisms against exercised MCP and agents use cases. Account
+for owner loss and how a candidate mechanism hands out a live endpoint
+reference. Existing presence evidence does not establish endpoint authority
+or liveness. This remains an investigation of native reuse. A mandatory
+application.library dependency and a new registry are outside this decision.
+Raise concrete impacts on public identity, acquisition, ownership or lifecycle
+before E. If there are none, continue independently of ABI stabilization.
+[Consumer review](../../docs/consumer-integration-review.md#issue-0016-and-the-exec-discovery-boundary)

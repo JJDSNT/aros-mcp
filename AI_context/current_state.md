@@ -4,6 +4,15 @@ Updated: 2026-12-08
 
 ## Now (2026-12-08)
 
+Stage D expansion is paused at `b8e30b7`, with its scope and evidence retained.
+The [consumer review and proposed sequence](../docs/consumer-integration-review.md)
+prioritize the first D4 slice on the current experimental interface and an
+OpenCode integration assessment in parallel. The proposal awaits review
+before new functionality. ISSUE-0016 remains an independent investigation
+unless it identifies a concrete ABI impact. E remains deferred.
+
+### Accepted stages and retained transport work
+
 The maintainer accepted stages A and B at `108b600` on 2026-12-08 within
 their demonstrated scope. The [stage B evidence](research/2026-12-08-http-async-a-b.md)
 retains the outstanding SMP, async TLS, whole-path stack and independent SDK
@@ -23,9 +32,8 @@ covers bounded legacy SSE client resumption and passes the official
 exercise direct host and native DOS pipes. The same fixtures now exercise
 shared HTTP/stdio dispatch and [DOS packet ownership](research/2026-12-08-stage-d-stdio.md#dos-packet-lifecycle-and-shared-dispatch)
 through orderly closure. Library-managed stdio execution and MCP cancellation
-are still in D. The [post-D sequence](../docs/client-execution-and-transports.md#sequence-after-stage-d)
-places parallel OpenCode and agents.library/D4 evaluations and the consolidated
-assessment before any pre-ABI interventions and stage E.
+are still in D. The [original transport plan](../docs/client-execution-and-transports.md#stage-d-bindings-and-qualification)
+retains its scope and acceptance criteria.
 [Joint plan](../docs/client-execution-and-transports.md)
 
 ## Previous state (2026-12-07)

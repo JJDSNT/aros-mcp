@@ -148,3 +148,12 @@ closure and uses the same pooled message dispatcher as HTTP in the fixture.
 Arbitrary inherited handlers, subprocess supervision and library-managed
 concurrent progress remain to be qualified.
 [DOS lifecycle and shared dispatch](../research/2026-12-08-stage-d-stdio.md#dos-packet-lifecycle-and-shared-dispatch)
+
+
+## Temporary pause
+
+Stage D expansion is paused at `b8e30b7`. Retain all planned transports,
+adaptation, protocol work and acceptance conditions. The consumer review
+may change ordering after approval. ISSUE-0016 informs the optional
+discovery and activation assessment of Exec.
+[Consumer review](../../docs/consumer-integration-review.md)

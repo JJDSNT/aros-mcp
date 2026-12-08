@@ -450,7 +450,20 @@ native hosted and m68k evidence, and any limitations in the following ledger.
 | Modularization | Measure image and runtime costs of selecting each binding, including TLS and network dependencies. Decide packaging from measurements before ABI stabilization. |
 | Independent builds | Repeat with Clang and an independent SDK. Preserve the outstanding Ash checks in their original issues. |
 
-### Sequence after stage D
+### Temporary consumer-first review checkpoint
+
+Pause transport expansion at `b8e30b7`. The maintainer asked to examine actual
+consumer needs before further implementation. The [consumer integration review](consumer-integration-review.md)
+proposes D4 first and OpenCode in parallel on the current experimental baseline.
+The D scope and review gate below remain intact. The consumer findings may
+reprioritize parts of D after review. Keep ISSUE-0016 in view for Exec and
+public interface impacts without assuming a dependency on application.library.
+
+### Original sequence after stage D
+
+The timing of consumer review below records the original sequence. The
+temporary checkpoint moves that assessment forward; the consolidated review
+and E remain downstream.
 
 1. Complete and qualify D, then submit its evidence and limitation ledger for
    review. Keep the experimental interfaces available to consumers. The D
