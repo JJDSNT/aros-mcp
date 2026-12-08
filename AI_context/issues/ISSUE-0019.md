@@ -111,3 +111,7 @@ stack high-water and independent SDK qualification remain open. The unchanged
 m68k call memory plateau check also failed with the same samples in the unmodified
 baseline. The D4 review belongs in aros-agents.
 [Scope and original artifacts](../research/2026-12-08-http-async-a-b.md)
+
+The C candidate is recorded in [stage C evidence](../research/2026-12-08-managed-client-c.md).
+Transport implementation remains at the D review boundary. The coordinator
+uses a native clock and wait path separate from the HTTP execution workers.

@@ -1,0 +1,33 @@
+; Stage the linked mcpserver as C:mcpserver-linked.
+Echo >SYS:out/stage.library loading
+Copy C:mcp.library LIBS:
+Echo >SYS:out/stage.network starting
+Execute SYS:System/Network/AROSTCP/S/startnet
+Wait 8
+Echo >SYS:out/stage.peers starting
+Copy C:mcpserver-linked RAM:hub-peer
+Copy C:mcpserver-linked RAM:hub-slow
+Copy C:mcpserver-linked RAM:hub-auth
+Echo >RAM:hub-token "valid-lab-token-123"
+Run >SYS:out/hub-peer.log RAM:hub-peer PORT 8765 EXPOSE list_volumes test_sleep TEST
+Run >SYS:out/hub-slow.log RAM:hub-slow PORT 8767 EXPOSE test_sleep TEST
+Run >SYS:out/hub-auth.log RAM:hub-auth PORT 8769 EXPOSE list_volumes TOKENFILE RAM:hub-token PLAINAUTH
+Wait 2
+C:hubtest >SYS:out/hub.log
+Echo >>SYS:out/hub.log "rc $RC"
+If EXISTS C:b-pin-test
+  C:b-pin-test >SYS:out/b-pin.log
+  Echo >>SYS:out/b-pin.log "rc $RC"
+EndIf
+If EXISTS C:hub-probe
+  Copy C:mcp-probe.library LIBS:mcp.library
+  C:hub-probe >SYS:out/hub-probe.log
+  Echo >>SYS:out/hub-probe.log "rc $RC"
+EndIf
+Status >ENV:pid COMMAND=RAM:hub-peer
+Break $pid C
+Status >ENV:pid COMMAND=RAM:hub-slow
+Break $pid C
+Status >ENV:pid COMMAND=RAM:hub-auth
+Break $pid C
+Wait 2

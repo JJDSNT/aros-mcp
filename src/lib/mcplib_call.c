@@ -51,7 +51,7 @@ struct mcp_ccall {
     long timeout;
     uint32_t ip;
     uint16_t port;
-    char host[80], *path;
+    char host[MCP_HTTP_HOST_BYTES], *path;
     mcp_peer peer;
     plat net;                       /* valid while CS_RUNNING */
     char *req, *ans, *lst;

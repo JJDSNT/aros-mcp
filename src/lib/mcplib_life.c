@@ -64,6 +64,7 @@ void lib_orphan_by(struct McpBase *b, ULONG id)
     if (!id) return;
     for (n = b->b_eps.mlh_Head; n->mln_Succ; n = n->mln_Succ) ep_task_gone((mcp_ep *)n, id);
     for (n = b->b_async.mlh_Head; n->mln_Succ; n = n->mln_Succ) async_task_gone((mcp_async *)n, id);
+    for (n = b->b_managed.mlh_Head; n->mln_Succ; n = n->mln_Succ) managed_task_gone((mcp_managed *)n, id);
 }
 
 /* Under Forbid(): everything the task with this identity held. */
@@ -112,6 +113,7 @@ ULONG lib_why(struct McpBase *b)
     if (b->b_lib.lib_OpenCnt) w |= MCPW_OPENERS;
     if (b->b_running) w |= MCPW_RUNNING;
     if (b->b_nasync) w |= MCPW_ASYNC;
+    if (b->b_nmanaged) w |= MCPW_MANAGED;
     for (n = b->b_eps.mlh_Head; n->mln_Succ; n = n->mln_Succ) {
         w |= ep_orphaned((mcp_ep *)n) ? MCPW_ORPHANS : MCPW_ENDPOINTS;
         if (ep_pinned((mcp_ep *)n)) w |= MCPW_PINNED;

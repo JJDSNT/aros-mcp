@@ -1,8 +1,14 @@
 /* mcp_hub - see mcp_hub.h. */
 #include "mcp_hub.h"
 #include "../core/mcp_json.h"
-#include <stdio.h>
+#ifdef MCP_HUB_NATIVE
+#include <exec/memory.h>
+#include <proto/exec.h>
+#define malloc(n) AllocVec((n), MEMF_ANY)
+#define free(p) FreeVec(p)
+#else
 #include <stdlib.h>
+#endif
 #include <string.h>
 
 enum { RQ_FREE, RQ_QUEUED, RQ_RUNNING, RQ_DONE };
@@ -139,7 +145,7 @@ static void worker(void *arg, int i)
             UNLOCK(h);
             memset(&res, 0, sizeof res);
             mcp_hub_caller_run(c, q->internal ? "tools/list" : "tools/call", q->internal ? NULL : q->tool,
-                               q->internal ? NULL : q->args, &res);
+                               q->internal ? NULL : q->args, q->started + (uint32_t)h->s[q->server].cfg.timeout_ms, &res);
             LOCK(h);
             mcp_hub_caller_disarm(c);
             q->res = res;                   /* res.text stays the caller's until the owner frees it */
@@ -157,12 +163,14 @@ static void emit(mcp_hub *h, mcp_hub_event *e)
     if (h->event) h->event(h->ctx, e);
 }
 
+static void copy(char *dst, size_t cap, const char *src);
+
 static void set_state(mcp_hub *h, int id, int state, const char *why)
 {
     hub_srv *s = &h->s[id];
     mcp_hub_event e;
     s->state = state;
-    snprintf(s->info.why, sizeof s->info.why, "%s", why ? why : "");
+    copy(s->info.why, sizeof s->info.why, why ? why : "");
     memset(&e, 0, sizeof e);
     e.kind = MCP_HUB_EV_STATE;
     e.server = id;
@@ -180,6 +188,34 @@ static void copy(char *dst, size_t cap, const char *src)
     if (n >= cap) n = cap - 1;
     memmove(dst, src, n);
     dst[n] = 0;
+}
+
+static char *append(char *out, const char *text)
+{
+    while (*text) *out++ = *text++;
+    *out = 0;
+    return out;
+}
+
+static char *decimal(char *out, unsigned number)
+{
+    char digits[3 * sizeof number];
+    unsigned n = 0;
+    do { digits[n++] = (char)('0' + number % 10); } while ((number /= 10));
+    while (n) *out++ = digits[--n];
+    *out = 0;
+    return out;
+}
+
+/* The longest IPv4 form uses 21 bytes including the terminator. */
+static void address(char *out, uint32_t ip, unsigned port)
+{
+    int shift;
+    for (shift = 24; shift >= 0; shift -= 8) {
+        out = decimal(out, (unsigned)(ip >> shift & 255));
+        *out++ = shift ? '.' : ':';
+    }
+    decimal(out, port);
 }
 
 static int name_ok(const char *n)
@@ -210,16 +246,12 @@ const char *mcp_hub_init(void *mem, size_t size, plat *p, int max_servers, int w
     h->ctx = ctx;
     h->bytes = sizeof *h;
     for (i = 0; i < MCP_HUB_MAX; i++) h->s[i].listing = -1;
-    if (!(h->nodes = malloc(NODES * sizeof *h->nodes))) return "no memory";
-    h->ncap = NODES;
-    h->bytes += NODES * sizeof *h->nodes;
-    if (!plat_workers_start(p, workers, 65536, worker, h)) {
+    if (!plat_workers_start(p, workers, MCP_HUB_WORKER_STACK, worker, h)) {
         LOCK(h);
         h->quit = 1;
         UNLOCK(h);
         p->ops.wake_workers(p->ops.ctx);
         plat_workers_join(p);
-        free(h->nodes);
         return "the workers did not start";
     }
     *out = h;
@@ -282,8 +314,7 @@ int mcp_hub_add(mcp_hub *h, const mcp_hub_server *in, const char **why)
     copy(s->name, sizeof s->name, in->name);
     copy(s->path, sizeof s->path, in->path ? in->path : "/mcp");
     if (in->host) copy(s->host, sizeof s->host, in->host);
-    else snprintf(s->host, sizeof s->host, "%u.%u.%u.%u:%u", (unsigned)(in->ip >> 24), (unsigned)(in->ip >> 16 & 255),
-                  (unsigned)(in->ip >> 8 & 255), (unsigned)(in->ip & 255), (unsigned)in->port);
+    else address(s->host, in->ip, in->port);
     if (in->tls_name) copy(s->tname, sizeof s->tname, in->tls_name);
     else {
         char *colon;
@@ -309,7 +340,7 @@ int mcp_hub_add(mcp_hub *h, const mcp_hub_server *in, const char **why)
     if (!s->cfg.callers) s->cfg.callers = 1;
     if (!s->cfg.answer) s->cfg.answer = MCP_HUB_ANSWER_DEFAULT;
     for (k = 0; k < s->cfg.callers; k++) {
-        if (!(s->caller[k] = mcp_hub_caller_new(&s->cfg, &w))) {
+        if (!(s->caller[k] = mcp_hub_caller_new(h->ctx, &s->cfg, &w))) {
             s->ncallers = k;
             free_server(h, s);
             *why = w ? w : "the caller could not be made";
@@ -421,7 +452,7 @@ int mcp_hub_call(mcp_hub *h, int id, const char *tool, const char *args, void *u
     memcpy(q->args, args ? args : "{}", n + 1);
     q->argsz = n + 1;
     h->bytes += q->argsz;
-    snprintf(q->tool, sizeof q->tool, "%s", tool);
+    copy(q->tool, sizeof q->tool, tool);
     q->caller = -1;
     q->server = id;
     q->user = user;
@@ -441,11 +472,25 @@ int mcp_hub_cancel(mcp_hub *h, int req)
 }
 
 /* A tools/list answer: kept as the new catalog when it is one. NULL, or why not. */
+static void free_catalog_scratch(mcp_hub *h)
+{
+    if (!h->nodes) return;
+    free(h->nodes);
+    h->nodes = NULL;
+    h->bytes -= NODES * sizeof *h->nodes;
+}
+
 static const char *take_catalog(mcp_hub *h, hub_srv *s, const char *text, size_t len)
 {
     mcp_doc d;
     int tools, i, n = 0, rc;
     char *copy;
+    if (!h->nodes) {
+        h->nodes = malloc(NODES * sizeof *h->nodes);
+        if (!h->nodes) return "no memory for catalog parsing";
+        h->ncap = NODES;
+        h->bytes += NODES * sizeof *h->nodes;
+    }
     if ((rc = mcp_json_parse(text, len, h->nodes, h->ncap, &d)) != MCP_JSON_OK)
         return rc == MCP_JSON_LIMIT ? "its tools list is too large for the hub" : "its tools list is not JSON";
     if (d.nodes[0].type != MCP_J_OBJ || (tools = mcp_json_get(&d, 0, "tools")) < 0 || d.nodes[tools].type != MCP_J_ARR)
@@ -467,7 +512,8 @@ static void backoff(mcp_hub *h, int id, const char *why)
     hub_srv *s = &h->s[id];
     char t[160];
     s->next = plat_ms(h->p) + (uint32_t)s->delay;
-    snprintf(t, sizeof t, "%s; listing again in %ld ms", why, s->delay);
+    copy(t, sizeof t - 32, why);
+    append(decimal(append(t + strlen(t), "; listing again in "), (unsigned)s->delay), " ms");
     s->info.backoff_ms = s->delay;
     s->delay = s->delay * 2 > 10000 ? 10000 : s->delay * 2;
     set_state(h, id, MCP_HUB_S_BACKOFF, t);
@@ -516,7 +562,7 @@ static void listed(mcp_hub *h, int id, const hub_req *q)
         e.ntools = s->ntools;
         emit(h, &e);
     }
-    snprintf(t, sizeof t, "ready: %d tools", s->ntools);
+    append(decimal(append(t, "ready: "), (unsigned)s->ntools), " tools");
     set_state(h, id, MCP_HUB_S_READY, t);
 }
 
@@ -561,12 +607,25 @@ long mcp_hub_service(mcp_hub *h)
     int k, i;
     long wait = -1;
     uint32_t now;
+#ifdef MCP_HUB_NATIVE
+    uint32_t started = plat_ms(h->p);
+#endif
     for (k = 0; k < MCP_HUB_REQS; k++) {
         hub_req *q = &h->r[k];
         hub_srv *s;
         int st;
         LOCK(h);
         st = q->state;
+#ifdef MCP_HUB_NATIVE
+        if (st == RQ_QUEUED) {
+            int32_t left = (int32_t)(q->started + (uint32_t)h->s[q->server].cfg.timeout_ms - started);
+            if (left <= 0) {
+                memset(&q->res, 0, sizeof q->res);
+                q->res.outcome = MCP_HUB_R_TIMEOUT;
+                st = q->state = RQ_DONE;
+            } else if (wait < 0 || left < wait) wait = left;
+        }
+#endif
         UNLOCK(h);
         if (st != RQ_DONE) continue;
         s = &h->s[q->server];
@@ -576,7 +635,7 @@ long mcp_hub_service(mcp_hub *h)
         if (q->caller >= 0) s->busy[q->caller] = 0;
         q->state = RQ_FREE;
         UNLOCK(h);
-        if (q->args) { free(q->args); h->bytes -= q->argsz; q->args = NULL; }
+        if (q->args) { wipe(q->args, q->argsz); free(q->args); h->bytes -= q->argsz; q->args = NULL; }
         s->reqs--;
         h->p->ops.wake_workers(h->p->ops.ctx);
     }
@@ -614,7 +673,14 @@ long mcp_hub_service(mcp_hub *h)
             s->listing = k;
             s->reqs++;
             queue(h, k);
+#ifdef MCP_HUB_NATIVE
+            if (wait < 0 || s->cfg.timeout_ms < wait) wait = s->cfg.timeout_ms;
+#endif
         }
+    }
+    if (h->nodes) {
+        for (i = 0; i < MCP_HUB_MAX && h->s[i].state == MCP_HUB_S_FREE; i++) ;
+        if (i == MCP_HUB_MAX) free_catalog_scratch(h);
     }
     return wait;
 }
@@ -674,6 +740,5 @@ void mcp_hub_stop(mcp_hub *h)
     plat_workers_join(h->p);
     for (i = 0; i < MCP_HUB_MAX; i++)
         if (h->s[i].state != MCP_HUB_S_FREE) free_server(h, &h->s[i]);
-    free(h->nodes);
-    h->nodes = NULL;
+    free_catalog_scratch(h);
 }

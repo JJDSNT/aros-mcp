@@ -1,0 +1,54 @@
+ok hub && await(hub, 0, 1)
+ok McpHubInfo(hub, 0, &info) == 1 && info.workers == 2
+empty hub: engine 13146, stacks 155648, AvailMem delta 175816
+ok McpQuery(McpLibBase, MCPQ_MANAGED) == 1 && (McpQuery(McpLibBase, MCPQ_WHY) & MCPW_MANAGED)
+add: one worker must remain available to other peers
+ok add(hub, "two-lanes", 8765, NULL, 2) < 0
+ok a > 0 && slow > 0 && wrong > 0 && late > 0
+ok await(hub, (ULONG)a, MCP_HUB_S_READY)
+ok await(hub, (ULONG)slow, MCP_HUB_S_READY)
+ok await(hub, (ULONG)wrong, MCP_HUB_S_STOPPED)
+ok state(hub, (ULONG)wrong, &info) == MCP_HUB_S_STOPPED && strstr(info.peer.why, "401")
+ok await(hub, (ULONG)late, MCP_HUB_S_BACKOFF)
+ok McpHubCatalog(hub, a, &catalog) == -1 && catalog.length && catalog.generation == 1
+ok McpHubCatalog(hub, a, &catalog) == 1 && catalog.generation == 1
+ok strstr(payload, "\"list_volumes\"")
+configured group: AvailMem delta 442864
+ok one > 0 && two > 0 && one != two
+ok small < 0 && why == MCP_HUB_Q_FULL
+ok take(hub, &result, 0) == -1 && result.operation == (ULONG)two && result.length
+ok McpHubInfo(hub, 0, &info) == 1 && info.held_result_bytes == 16384
+ok take(hub, &result, sizeof payload - 1) == 1 && result.operation == (ULONG)two && result.peer == (ULONG)a && result.outcome == MCPR_OK && result.effect == MCPF_DONE && strstr(payload, "volumes")
+ok McpHubCancel(hub, two) == 0
+ok McpHubCancel(hub, one) == 1 && McpHubCancel(hub, one) == 0
+ok take(hub, &result, sizeof payload - 1) == 1 && result.operation == (ULONG)one && result.outcome == MCPR_CANCELLED
+call/release AvailMem delta 66080
+ok McpHubPeer(hub, a, MCPH_Refresh)
+ok await(hub, (ULONG)a, MCP_HUB_S_READY)
+ok McpHubCatalog(hub, a, &catalog) == 1 && catalog.generation > (ULONG)old_generation
+ok server && !McpEpStart(server)
+ok await(hub, (ULONG)late, MCP_HUB_S_READY)
+ok McpHubPeer(hub, late, MCPH_Disable) && await(hub, (ULONG)late, MCP_HUB_S_STOPPED)
+ok McpHubPeer(hub, late, MCPH_Enable) && await(hub, (ULONG)late, MCP_HUB_S_READY)
+ok McpHubPeer(hub, wrong, MCPH_Remove) && await(hub, (ULONG)wrong, -1)
+ok replacement > 0 && replacement != wrong && !McpHubPeer(hub, wrong, MCPH_Disable)
+ok await(hub, (ULONG)replacement, MCP_HUB_S_READY)
+ok McpHubInfo(hub, 0, &info) == 1 && info.workers == 2 && info.held_result_bytes == 0
+four peers: engine 63997, stacks 155648
+ok one > 0 && !McpHubClose(hub)
+ok McpHubSubmit(hub, a, "list_volumes", "{}", &why) < 0
+ok take(hub, &result, sizeof payload - 1) == 1 && result.operation == (ULONG)one && result.outcome == MCPR_CANCELLED
+ok McpEpDispose(server)
+ok hub && await(hub, 0, 1)
+ok first > 0 && second > 0 && short_peer > 0
+ok a > 0 && b > 0 && c > 0
+queued deadline: expected 6, received 6, outcome 3, effect 0
+ok result.operation == (ULONG)c && result.outcome == MCPR_TIMEOUT && result.effect == MCPF_NONE
+ok McpHubCancel(hub, a) == 1 && McpHubCancel(hub, b) == 1
+ok i == 20
+twenty idle groups: AvailMem delta 24
+ok McpQuery(McpLibBase, MCPQ_MANAGED) == 0 && !(McpQuery(McpLibBase, MCPQ_WHY) & MCPW_MANAGED)
+ok FindTask(NULL)->tc_SigAlloc == installed
+ok !loaded()
+PASS: 0 failed
+rc 0

@@ -35,8 +35,9 @@ struct mcp_hub_caller {
 #endif
 };
 
-mcp_hub_caller *mcp_hub_caller_new(const mcp_hub_server *s, const char **why)
+mcp_hub_caller *mcp_hub_caller_new(void *owner, const mcp_hub_server *s, const char **why)
 {
+    (void)owner;
     mcp_hub_caller *c = calloc(1, sizeof *c);
     if (!c) { *why = "no memory"; return NULL; }
     c->anscap = s->answer + 4096;
@@ -102,8 +103,9 @@ static int outcome(int rc)
     return MCP_HUB_R_PROTOCOL;
 }
 
-void mcp_hub_caller_run(mcp_hub_caller *c, const char *method, const char *tool, const char *args, mcp_hub_res *res)
+void mcp_hub_caller_run(mcp_hub_caller *c, const char *method, const char *tool, const char *args, uint32_t deadline, mcp_hub_res *res)
 {
+    (void)deadline;
     mcp_run r;
     int rc;
     memset(&r, 0, sizeof r);

@@ -566,3 +566,20 @@ make an additional native binary with the existing SDK, overriding
 This keeps the normal executable free of the injected failure. The Shell's
 signal diagnostics can appear in command-specific redirected output as well
 as in the parent Shell log.
+
+## Stage C managed HTTP client
+
+Build the native library and `hubtest` with `tools/build-aros.sh`. Stage
+the linked `OUT/mcpserver` as `mcpserver-linked` alongside them, then run
+`tests/aros/hub.script` with the matching image and SDK. The script emits
+progress before network start and before creating peer processes. Read
+`SYS:out/hub.log` for the native check and return code.
+
+To run the B pin in the same session, stage its original `asynctest` as
+`b-pin-test`. To measure the managed tasks' exercised stack depth, also
+build with `AROS_CFLAGS=-DMCP_TEST_HUB_STACK` and stage the two instrumented
+outputs as `mcp-probe.library` and `hub-probe`. The matched test pair
+switches the installed library after the preceding test expunges its
+library. Use the normal variant for memory observations. The stack probe
+covers the sampled plaintext paths and leaves a safety margin around the
+active frame.

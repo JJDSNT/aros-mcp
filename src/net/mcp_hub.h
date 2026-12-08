@@ -39,6 +39,7 @@
 #include <stddef.h>
 #include <stdint.h>
 
+#define MCP_HUB_WORKER_STACK 65536  /* existing bounded worker reservation */
 #define MCP_HUB_MAX 8               /* servers; the maintainer's bound (4 by default, up to 8) */
 #define MCP_HUB_DEFAULT 4
 #define MCP_HUB_REQS 16             /* requests, all servers */
@@ -95,12 +96,12 @@ typedef struct {
     size_t len;
 } mcp_hub_res;
 typedef struct mcp_hub_caller mcp_hub_caller;
-mcp_hub_caller *mcp_hub_caller_new(const mcp_hub_server *s, const char **why);
+mcp_hub_caller *mcp_hub_caller_new(void *owner, const mcp_hub_server *s, const char **why);
 void mcp_hub_caller_free(mcp_hub_caller *c);
 int mcp_hub_caller_arm(mcp_hub_caller *c);          /* 0: ready to run */
 void mcp_hub_caller_cancel(mcp_hub_caller *c);      /* only while armed */
 void mcp_hub_caller_disarm(mcp_hub_caller *c);
-void mcp_hub_caller_run(mcp_hub_caller *c, const char *method, const char *tool, const char *args, mcp_hub_res *r);
+void mcp_hub_caller_run(mcp_hub_caller *c, const char *method, const char *tool, const char *args, uint32_t deadline, mcp_hub_res *r);
 
 enum { MCP_HUB_EV_STATE, MCP_HUB_EV_CATALOG, MCP_HUB_EV_DONE, MCP_HUB_EV_REMOVED };
 typedef struct {

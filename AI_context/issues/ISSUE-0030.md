@@ -1,7 +1,7 @@
 ---
 id: ISSUE-0030
 title: "mcp.library: evolution and stabilization of the public ABI"
-status: doing
+status: review
 priority: medium
 type: design
 owner: jaime
@@ -96,3 +96,13 @@ stack high-water and independent SDK qualification remain open. The unchanged
 m68k call memory plateau check also failed with the same samples in the unmodified
 baseline. The D4 review belongs in aros-agents.
 [Scope and original artifacts](../research/2026-12-08-http-async-a-b.md)
+
+## Stage C candidate
+
+The optional [managed client](../../docs/experimental-managed-client.md)
+incorporates the reusable hub's scheduler, catalogs and reconnection policy
+with a native coordinator and shared execution pool. The [review evidence](../research/2026-12-08-managed-client-c.md)
+covers native hosted and m68k runs, host and OpenCode regressions, stack and
+memory measurements, and binary compatibility with the accepted B pin.
+SMP, managed TLS, independent SDK and whole-path worst-case stack qualification
+remain open. Stage D awaits maintainer review.

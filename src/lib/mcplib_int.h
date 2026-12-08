@@ -6,11 +6,13 @@
 #include "../net/mcp_loop.h"
 #include "../core/mcp_prov.h"
 #include "mcplib_priv.h"
+#include "mcplib_hub.h"
 
 #include <exec/lists.h>
 #include <utility/hooks.h>
 
 #define MAX_OPENERS 16
+#define MCP_HTTP_HOST_BYTES 80
 
 struct McpBase {
     struct Library b_lib;
@@ -18,8 +20,8 @@ struct McpBase {
     ULONG b_holds;                  /* internal references: endpoints not disposed */
     ULONG b_opens, b_closes, b_refused, b_endpoints;
     /* L5: who holds what, by task identity (GetETaskID), under Forbid() */
-    struct MinList b_eps, b_calls, b_finds, b_async;
-    ULONG b_nasync;
+    struct MinList b_eps, b_calls, b_finds, b_async, b_managed;
+    ULONG b_nasync, b_nmanaged;
     struct { ULONG id, count; } b_openers[MAX_OPENERS];
     ULONG b_untracked;              /* opens the table had no room for: never recovered */
     ULONG b_recovered;              /* opens of dead tasks taken off */
@@ -89,4 +91,15 @@ LONG async_take(mcp_async *a, struct McpAsyncResult *out);
 LONG async_release(mcp_async *a, const uint64_t *id);
 LONG async_close(mcp_async *a);
 void async_task_gone(mcp_async *a, ULONG id);
+typedef struct mcp_managed mcp_managed;
+mcp_managed *managed_create(struct McpBase *, struct TagItem *);
+LONG managed_add(mcp_managed *, const mcp_hub_server *, const char **);
+LONG managed_peer_action(mcp_managed *, ULONG, ULONG);
+LONG managed_info(mcp_managed *, ULONG, struct McpHubInfo *);
+LONG managed_catalog(mcp_managed *, ULONG, struct McpHubBuffer *);
+LONG managed_submit(mcp_managed *, ULONG, const char *, const char *, LONG *);
+LONG managed_cancel(mcp_managed *, ULONG);
+LONG managed_take(mcp_managed *, struct McpHubResult *, struct McpHubBuffer *);
+LONG managed_close(mcp_managed *);
+void managed_task_gone(mcp_managed *, ULONG);
 #endif

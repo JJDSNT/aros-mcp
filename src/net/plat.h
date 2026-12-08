@@ -60,6 +60,9 @@ struct plat {
 #endif
 
 int plat_init(plat *p);             /* by the task that will own the sockets; 0 on failure */
+#ifdef __AROS__
+int plat_init_local(plat *p);       /* clock and workers only; select with nfds == 0 */
+#endif
 void plat_done(plat *p);
 void plat_stop(plat *p);            /* from any task: PLAT_BREAK at the next wait */
 

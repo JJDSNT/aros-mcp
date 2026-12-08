@@ -21,8 +21,9 @@ struct mcp_hub_caller {
     uint64_t turn;
 };
 
-mcp_hub_caller *mcp_hub_caller_new(const mcp_hub_server *s, const char **why)
+mcp_hub_caller *mcp_hub_caller_new(void *owner, const mcp_hub_server *s, const char **why)
 {
+    (void)owner;
     mcp_hub_caller *c = calloc(1, sizeof *c);
     ULONG era = s->era == MCP_HUB_ERA_MODERN ? MCPC_ERA_MODERN : s->era == MCP_HUB_ERA_LEGACY ? MCPC_ERA_LEGACY : MCPC_ERA_AUTO;
     if (!c) { *why = "no memory"; return NULL; }
@@ -53,8 +54,9 @@ int mcp_hub_caller_arm(mcp_hub_caller *c) { return McpCallTurn(c->call, &c->turn
 void mcp_hub_caller_cancel(mcp_hub_caller *c) { McpCallCancel(c->call, &c->turn); }
 void mcp_hub_caller_disarm(mcp_hub_caller *c) { (void)c; }
 
-void mcp_hub_caller_run(mcp_hub_caller *c, const char *method, const char *tool, const char *args, mcp_hub_res *r)
+void mcp_hub_caller_run(mcp_hub_caller *c, const char *method, const char *tool, const char *args, uint32_t deadline, mcp_hub_res *r)
 {
+    (void)deadline;
     LONG rc = McpCallRun(c->call, method, tool, args);
     const char *text = NULL;
     ULONG len = 0;

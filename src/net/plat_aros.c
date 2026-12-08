@@ -32,9 +32,15 @@ static void wake_workers(void *c)
     Permit();
 }
 
-static void wake_owner(void *c) { Signal(((plat *)c)->owner, ((plat *)c)->wake_mask); }
+static void wake_owner(void *c)
+{
+    plat *p = c;
+    Forbid();
+    if (p->owner) Signal(p->owner, p->wake_mask);
+    Permit();
+}
 
-int plat_init(plat *p)
+static int init(plat *p, int sockets)
 {
     memset(p, 0, sizeof *p);
     InitSemaphore(&p->sem);
@@ -42,24 +48,27 @@ int plat_init(plat *p)
     p->wake_sig = AllocSignal(-1);
     p->join_sig = AllocSignal(-1);
     if (p->wake_sig >= 0) p->wake_mask = 1UL << p->wake_sig;
-    p->sockbase = OpenLibrary("bsdsocket.library", 4);
+    if (sockets) p->sockbase = OpenLibrary("bsdsocket.library", 4);
     p->ops.lock = lock;
     p->ops.unlock = unlock;
     p->ops.wake_workers = wake_workers;
     p->ops.wake_owner = wake_owner;
     p->ops.ctx = p;
     p->tport = CreateMsgPort();
-    p->timer = (struct timerequest *)CreateIORequest(p->tport, sizeof *p->timer);
+    if (p->tport) p->timer = (struct timerequest *)CreateIORequest(p->tport, sizeof *p->timer);
     if (p->timer && OpenDevice((CONST_STRPTR)"timer.device", UNIT_VBLANK, (struct IORequest *)p->timer, 0)) {
         DeleteIORequest((struct IORequest *)p->timer);
         p->timer = NULL;
     }
-    if (p->wake_sig < 0 || p->join_sig < 0 || !p->sockbase || !p->timer) {
+    if (p->wake_sig < 0 || p->join_sig < 0 || (sockets && !p->sockbase) || !p->timer) {
         plat_done(p);
         return 0;
     }
     return 1;
 }
+
+int plat_init(plat *p) { return init(p, 1); }
+int plat_init_local(plat *p) { return init(p, 0); }
 
 void plat_done(plat *p)
 {
@@ -100,7 +109,7 @@ static void worker_entry(void)
                 p->wk[i].mask = 1UL << sig;
                 p->wk[i].task = me;
                 p->up++;
-                Signal(p->owner, 1UL << p->join_sig);
+                if (p->owner) Signal(p->owner, 1UL << p->join_sig);
                 break;
             }
         Permit();
@@ -110,7 +119,7 @@ static void worker_entry(void)
     if (i < PLAT_MAX_WORKERS) p->wk[i].task = NULL;
     if (sig >= 0) FreeSignal(sig);
     p->running--;
-    Signal(p->owner, 1UL << p->join_sig);
+    if (p->owner) Signal(p->owner, 1UL << p->join_sig);
 }
 
 int plat_workers_start(plat *p, int n, unsigned long stack, void (*fn)(void *, int), void *arg)
@@ -186,12 +195,33 @@ void plat_set_tick(plat *p, unsigned long mask, long (*fn)(void *), void *arg)
     p->tick_arg = arg;
 }
 
+static int local_wait(plat *p, long ms)
+{
+    ULONG timer_mask, mask;
+    if (!ms) return p->stop ? PLAT_BREAK : 0;
+    if (ms < 0) {
+        Wait(p->wake_mask);
+        return p->stop ? PLAT_BREAK : PLAT_WOKE;
+    }
+    timer_mask = 1UL << p->tport->mp_SigBit;
+    p->timer->tr_node.io_Command = TR_ADDREQUEST;
+    p->timer->tr_time.tv_secs = ms / 1000;
+    p->timer->tr_time.tv_micro = (ms % 1000) * 1000;
+    SendIO((struct IORequest *)p->timer);
+    mask = Wait(p->wake_mask | timer_mask);
+    if (!CheckIO((struct IORequest *)p->timer)) AbortIO((struct IORequest *)p->timer);
+    WaitIO((struct IORequest *)p->timer);
+    SetSignal(0, timer_mask);
+    return (mask & p->wake_mask ? PLAT_WOKE : 0) | (p->stop ? PLAT_BREAK : 0);
+}
+
 int plat_select(plat *p, int nfds, fd_set *r, fd_set *w, long ms)
 {
     BASE;
     struct timeval tv;
     ULONG mask = p->wake_mask | SIGBREAKF_CTRL_C | p->tick_mask;
     LONG n;
+    if (!p->sockbase) return local_wait(p, ms);
     if (p->tick) {
         long t = p->tick(p->tick_arg);
         if (t >= 0 && (ms < 0 || t < ms)) ms = t;
