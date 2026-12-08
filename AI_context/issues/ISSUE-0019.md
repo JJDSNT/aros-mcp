@@ -102,3 +102,12 @@ Implementation follows the approved sequence. Local binding work follows the HTT
 
 - 2026-12-08: joint investigation recorded. Proposal and implementation sequence await review.
 - 2026-12-08: maintainer approved the direction and sequence, and requested a review after B before C.
+
+## Acceptance and sequencing (2026-12-08)
+
+The maintainer accepted stages A and B at `108b600` within the demonstrated
+scope and authorized C. D awaits review of C. SMP, native async TLS, whole-path
+stack high-water and independent SDK qualification remain open. The unchanged
+m68k call memory plateau check also failed with the same samples in the unmodified
+baseline. The D4 review belongs in aros-agents.
+[Scope and original artifacts](../research/2026-12-08-http-async-a-b.md)

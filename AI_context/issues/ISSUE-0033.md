@@ -1,7 +1,7 @@
 ---
 id: ISSUE-0033
 title: "Trace the mcpattach command-task signal retained after SECONDS"
-status: review
+status: accepted
 priority: medium
 type: defect
 owner: jaime
@@ -44,3 +44,5 @@ The separate m68k example build is blocked in OpenCode4Aros 1.0.0's
 `oc_aros_crash.c`, which includes the x86_64 exception context and collides
 with the m68k SDK declaration. The MCP library and native m68k async fixture
 build and run independently of that dependency.
+
+The maintainer accepted the correction on 2026-12-08 within the demonstrated scope. The independent checks recorded above remain pending.

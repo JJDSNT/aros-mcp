@@ -4,15 +4,16 @@ Updated: 2026-12-08
 
 ## Now (2026-12-08)
 
-The maintainer approved the joint ISSUE-0030/ISSUE-0019
-[architecture and implementation sequence](../docs/client-execution-and-transports.md).
-The [stage B candidate](research/2026-12-08-http-async-a-b.md) is in review.
-It contains the HTTP lifetime correction and the [experimental native async
-client](../docs/experimental-async-client.md), with composition passing on hosted
-x86_64 and emulated m68k. Stage C awaits review. The independent
-[ISSUE-0032](issues/ISSUE-0032.md) and [ISSUE-0033](issues/ISSUE-0033.md)
-corrections carry their own evidence and validation limits. The aros-agents D4
-decision and public ABI stabilization follow their respective reviews.
+The maintainer accepted stages A and B at `108b600` on 2026-12-08 within
+their demonstrated scope. The [stage B evidence](research/2026-12-08-http-async-a-b.md)
+retains the outstanding SMP, async TLS, whole-path stack and independent SDK
+qualification, plus the identical m68k AvailMem baseline failure. The experimental
+artifact is available for the separate aros-agents D4 review. The maintainer also
+accepted the ISSUE-0032 and ISSUE-0033 corrections, with independent checks still
+recorded in those issues.
+
+Stage C is authorized and in progress. Stage D awaits maintainer review of C.
+[Joint plan](../docs/client-execution-and-transports.md)
 
 ## Previous state (2026-12-07)
 
@@ -286,7 +287,7 @@ what was learned, apart from MCP: [principles](../docs/operation-lifecycle.md).
 | [0027](issues/ISSUE-0027.md) | ardamcp: TLS, authentication, DNS-SD publication | none | done (2026-12-07) | medium |
 | [0028](issues/ISSUE-0028.md) | Hosted AROS: "Insufficient randomness" once on a WebSocket mask | none | open (observation) | low |
 | [0029](issues/ISSUE-0029.md) | Corrective step on Ash's validation of 410340a | none | done | high |
-| [0030](issues/ISSUE-0030.md) | mcp.library: evolution and stabilization of the public ABI | none | B candidate under review | medium |
+| [0030](issues/ISSUE-0030.md) | mcp.library: evolution and stabilization of the public ABI | none | A/B accepted, C in progress | medium |
 | [0031](issues/ISSUE-0031.md) | Evaluate OAuth authorization support (no commitment) | none | backlog | low |
 | [0032](issues/ISSUE-0032.md) | Shared HTTP era probe optional node | none | corrected, independent SDK pending | medium |
 | [0033](issues/ISSUE-0033.md) | mcpattach signal retained after SECONDS | none | candidate tested on hosted | medium |

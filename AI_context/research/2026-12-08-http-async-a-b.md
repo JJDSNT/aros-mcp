@@ -1,6 +1,6 @@
 # HTTP call lifetime and native async client, stages A and B
 
-2026-12-08 · Candidate for the maintainer's B review. Stage C is gated on that review.
+2026-12-08 · Accepted by the maintainer at `108b600` within the demonstrated scope. Stage C authorized.
 [Approved plan](../../docs/client-execution-and-transports.md) ·
 [Experimental integration reference](../../docs/experimental-async-client.md)
 

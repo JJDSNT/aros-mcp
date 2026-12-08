@@ -1,7 +1,7 @@
 ---
 id: ISSUE-0032
 title: "Initialize the shared HTTP era probe's optional result node"
-status: review
+status: accepted
 priority: medium
 type: defect
 owner: jaime
@@ -29,3 +29,5 @@ valid error and DiscoverResult. `make test-era` passed with the existing
 fallback and send-count checks under ASan/UBSan and TSAN. The native
 GCC builds succeeded on hosted x86_64 and m68k. Ash's independent Clang
 SDK and its exact warning command remain to be repeated.
+
+The maintainer accepted the correction on 2026-12-08 within the demonstrated scope. The independent checks recorded above remain pending.

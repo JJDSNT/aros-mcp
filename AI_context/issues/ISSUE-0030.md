@@ -1,7 +1,7 @@
 ---
 id: ISSUE-0030
 title: "mcp.library: evolution and stabilization of the public ABI"
-status: review
+status: doing
 priority: medium
 type: design
 owner: jaime
@@ -86,4 +86,13 @@ fixture passed on project hosted x86_64 and emulated m68k. The [review evidence 
 artifact IDs](../research/2026-12-08-http-async-a-b.md) record the measurements and
 remaining qualification gaps. The [integration reference](../../docs/experimental-async-client.md)
 documents the provisional API and the single-CPU limitation. The two independent
-corrections are reported in ISSUE-0032 and ISSUE-0033. Stage C awaits review.
+corrections are reported in ISSUE-0032 and ISSUE-0033. Stage C follows the acceptance recorded below.
+
+## Acceptance and sequencing (2026-12-08)
+
+The maintainer accepted stages A and B at `108b600` within the demonstrated
+scope and authorized C. D awaits review of C. SMP, native async TLS, whole-path
+stack high-water and independent SDK qualification remain open. The unchanged
+m68k call memory plateau check also failed with the same samples in the unmodified
+baseline. The D4 review belongs in aros-agents.
+[Scope and original artifacts](../research/2026-12-08-http-async-a-b.md)
