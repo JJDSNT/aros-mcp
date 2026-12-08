@@ -48,9 +48,10 @@ The stage B review also records the independent ISSUE-0032 and ISSUE-0033 result
 The [A/B evidence](../AI_context/research/2026-12-08-http-async-a-b.md) records
 the native composition runs and experimental artifacts. The maintainer accepted A and B at `108b600` within the demonstrated scope and authorized C. The maintainer accepted C at `931204e` within its demonstrated scope and authorized D.
 D prioritizes standard Streamable HTTP SSE and stdio, then qualifies Exec, the
-optional bidirectional stdio/Exec adaptation and native WS/WSS. After D review, evaluate the OpenCode integration with the still-experimental
-native interfaces. Bring those results into the consolidated technical review,
-then agree on and qualify any pre-ABI interventions before E. E includes ABI
+optional bidirectional stdio/Exec adaptation and native WS/WSS. After D review, evaluate OpenCode and agents.library/aros-agents D4 in parallel
+against the same experimental library revision. Bring both consumer reports
+into the consolidated review, then agree on and qualify any pre-ABI
+interventions before E. E includes ABI
 stabilization, consistent headers, vectors and SDK, and native AROS-style
 library AutoDocs. [Post-D sequence](client-execution-and-transports.md#sequence-after-stage-d)
 

@@ -455,29 +455,48 @@ native hosted and m68k evidence, and any limitations in the following ledger.
 1. Complete and qualify D, then submit its evidence and limitation ledger for
    review. Keep the experimental interfaces available to consumers. The D
    delivery is the input to the later technical review.
-2. After D review, exercise the implemented bindings with OpenCode. Check which
-   paths can adopt direct native MCP and which OpenCode-specific concerns still
-   require translation, including its event/control API, pairing, catalog and
-   lifecycle behavior. Compare retaining, narrowing or replacing the existing
-   adapter against interoperability, failure behavior and measured resource
-   costs. Keep the pinned integration working until an alternative is qualified.
-3. Review the consolidated limitations using the D ledger and the OpenCode
-   exercise. Include SMP, TLS, stack, memory, execution limits, modularization,
-   independent toolchains and platform-specific evidence. Other consumers and
-   transports remain inputs to that review. Collect baseline measurements
+2. After D review, evaluate the same pinned experimental build with two
+   independent consumer tracks. Each track can start when its required
+   binding and fixture are available, without waiting for the other. Pin the
+   library commit, headers and vectors, and share the same resource and
+   lifecycle reporting format. The post-D exercise leaves the separately
+   authorized D4 review against the B reference available.
+   - **OpenCode.** Exercise transport selection, discovery and catalogs,
+     authentication and pairing, concurrent peers, reconnect and teardown
+     against the pinned integration. Identify direct native MCP paths and
+     OpenCode event/control behavior that still needs translation. Compare
+     retaining, narrowing or replacing the existing adapter by interoperability,
+     failure behavior and measured resource costs. Keep the pinned integration
+     working until an alternative is qualified.
+   - **agents.library and aros-agents D4.** Use the accepted B reference for
+     comparison and review D4 in aros-agents. Demonstrate inbound provider
+     work composing with asynchronous outbound MCP on the same owner, without
+     consumer-managed workers or transport polling. Qualify terminal result
+     ownership and quiescence, competing operations under saturation, cancel
+     and deadlines across the inbound/outbound boundary, and safe owner shutdown.
+     Exercise more than one binding where applicable and document how managed
+     peers fit the D4 use cases. Decisions and changes in aros-agents remain
+     under that repository's review.
+     [D4 outbound handoff](https://github.com/JJDSNT/aros-agents/blob/ec9474e43fe3425f80c47245487519032abe5d78/docs/d4-mcp-outbound-handoff.md)
+3. Consolidate both consumer reports and the D ledger before selecting pre-ABI
+   changes. Each report records its library build, consumer revision,
+   configurations and limitations. Compare shared behavior across the use
+   cases and attribute consumer-specific constraints to the owning layer.
+   Include SMP, TLS, stack, memory, execution limits, modularization, independent
+   toolchains and platform-specific evidence. Collect baseline measurements
    during D so the review can compare actual paths.
 4. Agree on the pre-ABI interventions from those findings. Execute and qualify
-   the changes that affect compatibility, lifecycle, supported configurations
-   or documented guarantees. Document the evidence and disposition of items
-   deferred past E. Re-exercise any affected consumer or transport before
-   freezing its interface.
-5. Start E after these decisions and interventions are reviewed. Publish a
-   consistent ABI, SDK, headers, vectors and AROS AutoDocs for the resulting
-   support matrix.
+   changes affecting compatibility, lifecycle, supported configurations or
+   documented guarantees. Record the disposition of deferred items. For an
+   affected contract, rerun both consumer checks where applicable on the
+   candidate interface, alongside the verified transport and lifecycle suites.
+   Record any outstanding evidence explicitly before making an ABI commitment.
+5. Start E after these reviews and interventions. Publish a consistent ABI,
+   SDK, headers, vectors and AROS AutoDocs for the resulting support matrix.
 
-D remains the implementation scope. The OpenCode review and any work it
-motivates are separate follow-ups. Failure to replace the OpenCode adapter
-can be a valid review outcome when the engine contract still needs it.
+D remains the implementation scope. Consumer evaluations and any work they
+motivate are separate follow-ups. Keeping the OpenCode adapter is a valid
+outcome when the engine contract still needs it.
 
 ### Stage E publication
 

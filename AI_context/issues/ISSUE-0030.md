@@ -111,8 +111,9 @@ review and the consolidated qualification assessment. Its deliverables include
 the public ABI, headers, vectors, SDK and AROS-style library AutoDocs.
 
 
-After the D acceptance review, use the experimental interfaces to evaluate
-the existing OpenCode integration. Feed those results and the D ledger into
-the consolidated technical review. Agree and validate any pre-ABI changes
-before publishing the SDK and AutoDocs in E.
+After the D acceptance review, evaluate OpenCode and agents.library/aros-agents
+D4 in parallel using the same pinned experimental build and the B baseline
+where applicable. Feed both consumer reports and the D ledger into the
+consolidated review. Agree and validate pre-ABI changes against affected
+consumers and transports before publishing the SDK and AutoDocs in E.
 [Post-D sequence](../../docs/client-execution-and-transports.md#sequence-after-stage-d)
