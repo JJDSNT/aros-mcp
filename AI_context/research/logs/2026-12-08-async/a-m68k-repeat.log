@@ -1,0 +1,49 @@
+ok   revision 4 or later
+ok   a call created
+ok   a call is no hold on the library, and this program has no endpoint
+ok   the next turn is 1
+ok   discover: a result, effect done
+ok   the answer is the call's until its next run
+ok   a tool called, its schema looked up first
+ok   cancelled from another task (cancel 1, outcome 4)
+ok   ended at once (246 ms), effect unknown
+ok   a cancelled run gives no answer
+ok   the next turn cancelled ahead
+ok   that run ends before sending, effect none
+ok   the turn after it is not affected
+ok   a cancel after the run: refused, outcome kept
+ok   an old turn cancelled during a new run: nothing happens
+ok   a second runner refused while the first runs
+ok   dispose refused while it runs
+info a run of the tool takes 246 ms; cancels over 0 to 19 ticks
+info answer against cancel: 18 answered, 22 cancelled, 0 other
+ok   answer against cancel: one outcome each, cancel = 1 exactly when cancelled
+ok   both sides of the race were seen
+info timeout against cancel: 18 timed out, 22 cancelled, 0 other
+ok   timeout against cancel: one outcome each, cancel = 1 exactly when cancelled
+ok   that call disposed
+ok   refused connection: effect none
+info memory per round of 10: -16648 0 -135168 -16648 0
+FAIL after a warm-up round, most rounds keep less than 8 bytes a cycle (2 of 4)
+ok   disposed
+ok   create lifetime fixture
+ok   setup has current turn
+ok   terminal outcome before cleanup
+ok   cleanup still pins runner and expunge
+ok   terminal turn cannot be cancelled again
+ok   no borrowed answer during cleanup
+ok   cannot reuse before cleanup
+ok   cannot dispose before cleanup
+ok   returned outcome and disposal after cleanup
+ok   create lifetime fixture
+ok   setup has current turn
+ok   cancel in setup
+ok   terminal outcome before cleanup
+ok   cleanup still pins runner and expunge
+ok   terminal turn cannot be cancelled again
+ok   no borrowed answer during cleanup
+ok   cannot reuse before cleanup
+ok   cannot dispose before cleanup
+ok   returned outcome and disposal after cleanup
+FAIL: 1 failed
+rc 10

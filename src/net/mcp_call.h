@@ -79,6 +79,8 @@ typedef struct {
     size_t reqcap, anscap, lstcap;
     mcp_node *nodes, *lnodes;
     int ncap, lncap;
+    int (*permit_send)(void *arg);  /* optional, before the first requested write */
+    void *permit_arg;
     /* out */
     mcp_doc doc;                    /* the answer, when MCP_CALL_OK: kind, node */
     int kind, node, status;

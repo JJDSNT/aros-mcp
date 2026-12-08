@@ -18,7 +18,8 @@ struct McpBase {
     ULONG b_holds;                  /* internal references: endpoints not disposed */
     ULONG b_opens, b_closes, b_refused, b_endpoints;
     /* L5: who holds what, by task identity (GetETaskID), under Forbid() */
-    struct MinList b_eps, b_calls, b_finds;
+    struct MinList b_eps, b_calls, b_finds, b_async;
+    ULONG b_nasync;
     struct { ULONG id, count; } b_openers[MAX_OPENERS];
     ULONG b_untracked;              /* opens the table had no room for: never recovered */
     ULONG b_recovered;              /* opens of dead tasks taken off */
@@ -73,10 +74,19 @@ mcp_ccall *call_create(struct McpBase *b, struct TagItem *tags);
 void call_task_gone(mcp_ccall *c, ULONG id);
 void call_free(mcp_ccall *c);
 LONG call_run(mcp_ccall *c, const char *method, const char *tool, const char *args);
+LONG call_run_until(mcp_ccall *c, const char *method, const char *tool, const char *args, uint32_t deadline);
 LONG call_cancel(mcp_ccall *c, const uint64_t *turn);
 LONG call_turn(mcp_ccall *c, uint64_t *out);
 IPTR call_query(mcp_ccall *c, ULONG what);
 LONG call_answer(mcp_ccall *c, const char **text, ULONG *len);
 LONG call_dispose(mcp_ccall *c);
 LONG prov_set_wake(mcp_session *s, const uint64_t *gen, struct Task *task, ULONG mask);
+typedef struct mcp_async mcp_async;
+mcp_async *async_create(struct McpBase *b, struct TagItem *tags);
+LONG async_submit(mcp_async *a, const struct McpAsyncRequest *request, uint64_t *out);
+LONG async_cancel(mcp_async *a, const uint64_t *id);
+LONG async_take(mcp_async *a, struct McpAsyncResult *out);
+LONG async_release(mcp_async *a, const uint64_t *id);
+LONG async_close(mcp_async *a);
+void async_task_gone(mcp_async *a, ULONG id);
 #endif

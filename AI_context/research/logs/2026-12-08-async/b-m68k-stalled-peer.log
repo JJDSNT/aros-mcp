@@ -1,0 +1,4 @@
+stopped rc 0: accepted 2 done 1 cancelled 1 timeout 0 refused 0
+test_sleep runs 1
+eras: modern 1 legacy 0 version-refused 0
+memory before 11751664 after 12024728

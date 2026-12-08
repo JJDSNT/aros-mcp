@@ -34,7 +34,7 @@
 #define ALIGN16(n) (((n) + 15) & ~(size_t)15)
 #define CALL_MAGIC 0x4d43434cUL
 
-enum { CS_IDLE, CS_SETUP, CS_RUNNING, CS_ABANDONED };
+enum { CS_IDLE, CS_SETUP, CS_RUNNING, CS_CLEANUP, CS_ABANDONED };
 
 struct mcp_ccall {
     struct MinNode link;            /* in the library's list (L5); first */
@@ -46,6 +46,7 @@ struct mcp_ccall {
     uint64_t turn, cancel_turn;     /* the current or last run; a turn cancelled ahead */
     int decided, outcome;           /* of the current run */
     int effect, kind, status;
+    int precise_send, sending;
     uint32_t elapsed;
     long timeout;
     uint32_t ip;
@@ -66,6 +67,9 @@ struct mcp_ccall {
     const char *tlswhy;             /* the last run's, static in mcptls.library */
     ULONG tlsflags;
     mcp_era era;                    /* ISSUE-0021: the server's era and legacy session, across runs */
+#ifdef MCP_TEST_CALL_LIFETIME
+    void (*test_gate)(int after_decision);
+#endif
     char token[MCP_TOKEN_MAX + 1];  /* ADR 015: "" none; wiped when freed */
 };
 
@@ -177,6 +181,9 @@ mcp_ccall *call_create(struct McpBase *b, struct TagItem *tags)
         c->token[n] = 0;
         c->peer.bearer = c->token;
     }
+#ifdef MCP_TEST_CALL_LIFETIME
+    c->test_gate = (void (*)(int))GetTagData(MCPC_TestGate, 0, tags);
+#endif
     InitSemaphore(&c->sem);
     c->magic = CALL_MAGIC;
     c->outcome = MCPR_NONE;
@@ -188,12 +195,39 @@ mcp_ccall *call_create(struct McpBase *b, struct TagItem *tags)
     return c;
 }
 
-static void not_running(mcp_ccall *c)
+/* Called with the semaphore held. Publish idle only after the runner's last
+ * resource access, and return a snapshot even if the next turn starts now. */
+static LONG finish(mcp_ccall *c)
 {
+    LONG outcome = c->outcome;
     Forbid();
-    if (c->base->b_running) c->base->b_running--;
+    c->state = CS_IDLE;
+    c->base->b_running--;
     c->runner = 0;
+    ReleaseSemaphore(&c->sem);
     Permit();
+    return outcome;
+}
+
+static void wipe(void *memory, size_t length)
+{
+    volatile char *bytes = memory;
+    while (length--) *bytes++ = 0;
+}
+
+/* Enter with the semaphore held and a terminal decision. Cleanup may block
+ * in another library, so keep the handle busy but let observers take the lock. */
+static LONG cleanup(mcp_ccall *c)
+{
+    c->state = CS_CLEANUP;
+    ReleaseSemaphore(&c->sem);
+#ifdef MCP_TEST_CALL_LIFETIME
+    if (c->test_gate) c->test_gate(1);
+#endif
+    plat_done(&c->net);
+    if (c->peer.bearer) wipe(c->req, c->reqcap);
+    ObtainSemaphore(&c->sem);
+    return finish(c);
 }
 
 /* Decides the outcome once; the first decision stays. Under the semaphore. */
@@ -203,6 +237,19 @@ static void decide(mcp_ccall *c, int outcome, int effect)
     c->decided = 1;
     c->outcome = outcome;
     c->effect = effect;
+}
+
+/* Cancellation and the first attempted requested write share the
+ * semaphore. A winning cancel before this point proves no invocation. */
+static int permit_send(void *arg)
+{
+    mcp_ccall *c = arg;
+    int allowed;
+    ObtainSemaphore(&c->sem);
+    allowed = !c->decided;
+    if (allowed) c->sending = 1;
+    ReleaseSemaphore(&c->sem);
+    return allowed;
 }
 
 static int code(int rc)
@@ -222,16 +269,24 @@ static int code(int rc)
 /* The run's network part is the shared one (mcp_run_call, ISSUE-0021): the era found once and
  * kept in the call, the tools/list pages for a tools/call's schema, the request; nothing asked for
  * is sent twice. */
-LONG call_run(mcp_ccall *c, const char *method, const char *tool, const char *args)
+static LONG run(mcp_ccall *c, const char *method, const char *tool, const char *args,
+                const uint32_t *deadline)
 {
     int rc = MCP_CALL_OK;
     mcp_run r;
+    mcp_era era;
+    mcp_peer peer;
+    const char *tlswhy = NULL;
+    ULONG tlsflags = 0;
     if (!(c = valid(c)) || !method) return MCPR_BADARGS;
     ObtainSemaphore(&c->sem);
-    if (c->state == CS_ABANDONED) c->state = CS_IDLE;    /* its runner is gone; usable again */
+    /* An abandoned TLS arena is still registered in mcptls.library. */
+    if (c->state == CS_ABANDONED && !c->tls) c->state = CS_IDLE;
     if (c->state != CS_IDLE) { ReleaseSemaphore(&c->sem); return MCPR_BUSY; }
     c->turn++;
     c->decided = 0;
+    c->precise_send = deadline != NULL;
+    c->sending = 0;
     c->outcome = MCPR_NONE;
     c->kind = MCP_C_INVALID;
     c->status = 0;
@@ -250,31 +305,32 @@ LONG call_run(mcp_ccall *c, const char *method, const char *tool, const char *ar
     Permit();
     ReleaseSemaphore(&c->sem);
 
+#ifdef MCP_TEST_CALL_LIFETIME
+    if (c->test_gate) c->test_gate(0);
+#endif
     if (!plat_init(&c->net)) {
         ObtainSemaphore(&c->sem);
         decide(c, MCPR_NONET, MCPF_NONE);
-        c->state = CS_IDLE;
-        not_running(c);
-        ReleaseSemaphore(&c->sem);
-        return c->outcome;
+        return finish(c);
     }
     ObtainSemaphore(&c->sem);
-    if (c->decided) {                               /* cancelled while setting up */
-        c->state = CS_IDLE;
-        not_running(c);
-        ReleaseSemaphore(&c->sem);
-        plat_done(&c->net);
-        return c->outcome;
-    }
+    if (c->decided) return cleanup(c);              /* cancelled while setting up */
     c->state = CS_RUNNING;                          /* from here a cancel may stop the net */
+    era = c->era;
+    peer = c->peer;
     ReleaseSemaphore(&c->sem);
 
     memset(&r, 0, sizeof r);
+    r.kind = MCP_C_INVALID;
+    if (deadline) {
+        r.permit_send = permit_send;
+        r.permit_arg = c;
+    }
     r.p = &c->net;
     r.ip = c->ip;
     r.port = c->port;
-    r.peer = &c->peer;
-    r.era = &c->era;
+    r.peer = &peer;
+    r.era = &era;
     r.timeout = c->timeout;
     r.req = c->req; r.reqcap = c->reqcap;
     r.ans = c->ans; r.anscap = c->anscap; r.nodes = c->nodes; r.ncap = c->ncap;
@@ -282,31 +338,36 @@ LONG call_run(mcp_ccall *c, const char *method, const char *tool, const char *ar
     if (c->tlsbase) {                               /* this run's client, in this task */
         APTR t = NULL;
         const char *w = (const char *)TlsClientInit(c->tlsbase, c->tlsmem, c->tlssize, 0, c->ca, &t);
-        if (w) { c->tlswhy = w; rc = MCP_CALL_TLS; }
+        if (w) { tlswhy = w; rc = MCP_CALL_TLS; }
         else {
             c->tls = t;
-            if (TlsClientName(c->tlsbase, t, c->tlsname)) { c->tlswhy = "TLS: the name to verify was refused"; rc = MCP_CALL_TLS; }
+            if (TlsClientName(c->tlsbase, t, c->tlsname)) { tlswhy = "TLS: the name to verify was refused"; rc = MCP_CALL_TLS; }
             r.tls = (const mcp_transport *)TlsTransport(c->tlsbase, t);
         }
     }
-    if (rc == MCP_CALL_OK) {
-        rc = mcp_run_call(&r, method, tool, args);
-        c->doc = r.doc;
-        c->node = r.node;
-        c->kind = r.kind;
-        c->status = r.status;
-        c->elapsed = r.elapsed;
+    if (rc == MCP_CALL_OK && deadline) {
+        r.timeout = (int32_t)(*deadline - plat_ms(&c->net));
+        if (r.timeout <= 0) rc = MCP_CALL_TIMEOUT;
     }
+    if (rc == MCP_CALL_OK) rc = mcp_run_call(&r, method, tool, args);
     if (c->tls) {                                   /* freed by this task, whatever the outcome */
-        if (rc == MCP_CALL_TLS && !c->tlswhy) {
-            c->tlswhy = (const char *)TlsClientWhy(c->tlsbase, c->tls);
-            c->tlsflags = (ULONG)TlsQuery(c->tlsbase, c->tls, MCPTLS_Q_FLAGS);
+        if (rc == MCP_CALL_TLS && !tlswhy) {
+            tlswhy = (const char *)TlsClientWhy(c->tlsbase, c->tls);
+            tlsflags = (ULONG)TlsQuery(c->tlsbase, c->tls, MCPTLS_Q_FLAGS);
         }
         TlsFree(c->tlsbase, c->tls);
         c->tls = NULL;
     }
 
     ObtainSemaphore(&c->sem);
+    c->era = era;
+    c->doc = r.doc;
+    c->node = r.node;
+    c->kind = r.kind;
+    c->status = r.status;
+    c->elapsed = r.elapsed;
+    c->tlswhy = tlswhy;
+    c->tlsflags = tlsflags;
     if (rc == MCP_CALL_REJECTED) decide(c, MCPR_REJECTED, MCPF_NONE);
     else if (rc == MCP_CALL_BADARGS) decide(c, MCPR_BADARGS, MCPF_NONE);
     else if (rc == MCP_CALL_STALE) decide(c, MCPR_STALE, MCPF_NONE);    /* refused before carried out */
@@ -316,11 +377,17 @@ LONG call_run(mcp_ccall *c, const char *method, const char *tool, const char *ar
     else if (rc == MCP_CALL_OK) decide(c, MCPR_OK, MCPF_DONE);
     else decide(c, code(rc), !r.sent || rc == MCP_CALL_CONNECT || rc == MCP_CALL_TLS ? MCPF_NONE : MCPF_UNKNOWN);
     if (c->outcome != MCPR_OK) c->kind = MCP_C_INVALID;  /* a cancelled answer is not given */
-    c->state = CS_IDLE;                             /* no cancel touches the net after this */
-    not_running(c);
-    ReleaseSemaphore(&c->sem);
-    plat_done(&c->net);
-    return c->outcome;
+    return cleanup(c);
+}
+
+LONG call_run(mcp_ccall *c, const char *method, const char *tool, const char *args)
+{
+    return run(c, method, tool, args, NULL);
+}
+
+LONG call_run_until(mcp_ccall *c, const char *method, const char *tool, const char *args, uint32_t deadline)
+{
+    return run(c, method, tool, args, &deadline);
 }
 
 LONG call_cancel(mcp_ccall *c, const uint64_t *turn)
@@ -329,10 +396,11 @@ LONG call_cancel(mcp_ccall *c, const uint64_t *turn)
     if (!(c = valid(c)) || !turn) return 0;
     ObtainSemaphore(&c->sem);
     if (*turn == c->turn && (c->state == CS_SETUP || c->state == CS_RUNNING) && !c->decided) {
-        decide(c, MCPR_CANCELLED, c->state == CS_RUNNING ? MCPF_UNKNOWN : MCPF_NONE);
+        decide(c, MCPR_CANCELLED,
+               c->state == CS_RUNNING && (!c->precise_send || c->sending) ? MCPF_UNKNOWN : MCPF_NONE);
         if (c->state == CS_RUNNING) plat_stop(&c->net);
         r = 1;
-    } else if (*turn == c->turn + 1 && c->state == CS_IDLE) {
+    } else if (*turn == c->turn + 1 && c->state == CS_IDLE && c->cancel_turn != *turn) {
         c->cancel_turn = *turn;                     /* the next run ends before it sends */
         r = 1;
     }
@@ -360,7 +428,7 @@ IPTR call_query(mcp_ccall *c, ULONG what)
     case MCPQC_STATUS: r = (IPTR)c->status; break;
     case MCPQC_EFFECT: r = (IPTR)c->effect; break;
     case MCPQC_ELAPSED: r = (IPTR)c->elapsed; break;
-    case MCPQC_RUNNING: r = (IPTR)(c->state == CS_SETUP || c->state == CS_RUNNING); break;
+    case MCPQC_RUNNING: r = (IPTR)(c->state == CS_SETUP || c->state == CS_RUNNING || c->state == CS_CLEANUP); break;
     case MCPQC_TLS_FLAGS: r = (IPTR)c->tlsflags; break;
     case MCPQC_TLS_WHY: r = (IPTR)c->tlswhy; break;
     case MCPQC_ERA: r = (IPTR)c->era.era; break;
@@ -402,11 +470,8 @@ static void release(mcp_ccall *c)
 {
     if (c->tls) return;
     if (c->tlsbase) CloseLibrary(c->tlsbase);
-    {
-        volatile char *v = c->token;
-        size_t n = sizeof c->token;
-        while (n--) *v++ = 0;
-    }
+    if (c->peer.bearer) wipe(c->req, c->reqcap);
+    wipe(c->token, sizeof c->token);
     FreeVec(c);
 }
 
@@ -431,7 +496,7 @@ LONG call_dispose(mcp_ccall *c)
  * system resources were the dead task's. */
 void call_task_gone(mcp_ccall *c, ULONG id)
 {
-    if (c->runner != id || (c->state != CS_SETUP && c->state != CS_RUNNING)) return;
+    if (c->runner != id || (c->state != CS_SETUP && c->state != CS_RUNNING && c->state != CS_CLEANUP)) return;
     c->state = CS_ABANDONED;
     c->decided = 1;
     c->outcome = MCPR_NONE;

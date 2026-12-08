@@ -22,14 +22,14 @@
 
 #define LIBNAME "mcp.library"
 #define LIBVER 0
-#define LIBREV 6
+#define LIBREV 7
 
 struct ExecBase *SysBase;
 struct DosLibrary *DOSBase;
 struct Library *UtilityBase;
 
 static const char libname[] = LIBNAME;
-static const char libid[] = "mcp.library 0.6 (5.12.2026) internal, unstable [" MCP_BUILD "]\r\n";
+static const char libid[] = "mcp.library 0.7 (8.12.2026) internal, unstable [" MCP_BUILD "]\r\n";
 
 void lib_hook_install(struct McpBase *b);
 void lib_hook_remove(struct McpBase *b);
@@ -135,6 +135,7 @@ AROS_LH1(IPTR, Query, AROS_LHA(ULONG, what, D0), struct McpBase *, b, 5, Mcp)
     case MCPQ_RECLAIMED: r = b->b_reclaimed; break;
     case MCPQ_RUNNING: r = b->b_running; break;
     case MCPQ_CALLS: r = b->b_ncalls; break;
+    case MCPQ_ASYNC: r = b->b_nasync; break;
     case MCPQ_HOOKED: r = (IPTR)b->b_hooked; break;
     case MCPQ_ORPHANS: {
         struct MinNode *n;
@@ -301,6 +302,21 @@ AROS_LH3(LONG, FindEntry, AROS_LHA(APTR, f, A0), AROS_LHA(ULONG, i, D0), AROS_LH
 AROS_LH1(LONG, FindDispose, AROS_LHA(APTR, f, A0), struct McpBase *, b, 53, Mcp)
 { AROS_LIBFUNC_INIT (void)b; return find_dispose(f); AROS_LIBFUNC_EXIT }
 
+AROS_LH1(APTR, AsyncCreate, AROS_LHA(struct TagItem *, tags, A0), struct McpBase *, b, 54, Mcp)
+{ AROS_LIBFUNC_INIT return async_create(b, tags); AROS_LIBFUNC_EXIT }
+AROS_LH3(LONG, AsyncSubmit, AROS_LHA(APTR, a, A0), AROS_LHA(const struct McpAsyncRequest *, req, A1),
+         AROS_LHA(uint64_t *, id, A2), struct McpBase *, b, 55, Mcp)
+{ AROS_LIBFUNC_INIT (void)b; return async_submit(a, req, id); AROS_LIBFUNC_EXIT }
+AROS_LH2(LONG, AsyncCancel, AROS_LHA(APTR, a, A0), AROS_LHA(const uint64_t *, id, A1), struct McpBase *, b, 56, Mcp)
+{ AROS_LIBFUNC_INIT (void)b; return async_cancel(a, id); AROS_LIBFUNC_EXIT }
+AROS_LH2(LONG, AsyncTake, AROS_LHA(APTR, a, A0), AROS_LHA(struct McpAsyncResult *, out, A1),
+         struct McpBase *, b, 57, Mcp)
+{ AROS_LIBFUNC_INIT (void)b; return async_take(a, out); AROS_LIBFUNC_EXIT }
+AROS_LH2(LONG, AsyncRelease, AROS_LHA(APTR, a, A0), AROS_LHA(const uint64_t *, id, A1), struct McpBase *, b, 58, Mcp)
+{ AROS_LIBFUNC_INIT (void)b; return async_release(a, id); AROS_LIBFUNC_EXIT }
+AROS_LH1(LONG, AsyncClose, AROS_LHA(APTR, a, A0), struct McpBase *, b, 59, Mcp)
+{ AROS_LIBFUNC_INIT (void)b; return async_close(a); AROS_LIBFUNC_EXIT }
+
 static const APTR functable[] = {
     &AROS_SLIB_ENTRY(Open, Mcp, 1),
     &AROS_SLIB_ENTRY(Close, Mcp, 2),
@@ -355,6 +371,12 @@ static const APTR functable[] = {
     &AROS_SLIB_ENTRY(FindCount, Mcp, 51),
     &AROS_SLIB_ENTRY(FindEntry, Mcp, 52),
     &AROS_SLIB_ENTRY(FindDispose, Mcp, 53),
+    &AROS_SLIB_ENTRY(AsyncCreate, Mcp, 54),
+    &AROS_SLIB_ENTRY(AsyncSubmit, Mcp, 55),
+    &AROS_SLIB_ENTRY(AsyncCancel, Mcp, 56),
+    &AROS_SLIB_ENTRY(AsyncTake, Mcp, 57),
+    &AROS_SLIB_ENTRY(AsyncRelease, Mcp, 58),
+    &AROS_SLIB_ENTRY(AsyncClose, Mcp, 59),
     (APTR)-1
 };
 
@@ -384,6 +406,7 @@ AROS_UFH3(struct Library *, McpInit,
     NEWLIST((struct List *)&b->b_eps);
     NEWLIST((struct List *)&b->b_calls);
     NEWLIST((struct List *)&b->b_finds);
+    NEWLIST((struct List *)&b->b_async);
     lib_hook_install(b);
     return &b->b_lib;
     AROS_USERFUNC_EXIT

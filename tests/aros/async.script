@@ -1,0 +1,16 @@
+; Stage the linked mcpserver as C:mcpserver-linked. It holds no mcp.library.
+Copy C:mcp.library LIBS:
+Execute SYS:System/Network/AROSTCP/S/startnet
+Wait 8
+Copy C:mcpserver-linked RAM:async-peer
+Copy C:mcpserver-linked RAM:async-stall
+Run >SYS:out/async-peer.log RAM:async-peer PORT 8765 EXPOSE list_volumes TEST RUNMS 30000
+Run >SYS:out/async-stall.log RAM:async-stall PORT 8767 EXPOSE test_sleep TEST RUNMS 30000
+Wait 2
+C:asynctest >SYS:out/async.log
+Echo >>SYS:out/async.log "rc $RC"
+Status >ENV:pid COMMAND=RAM:async-peer
+Break $pid C
+Status >ENV:pid COMMAND=RAM:async-stall
+Break $pid C
+Wait 2

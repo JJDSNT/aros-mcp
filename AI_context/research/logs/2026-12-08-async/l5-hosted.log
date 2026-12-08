@@ -1,0 +1,28 @@
+info lifetest
+ok   revision 5 or later
+info task.resource hook: yes
+ok   held only by this program's open (why 1)
+ok   an opener ended without closing: its open taken off (count 1)
+ok   its endpoint was running
+ok   until reclaimed it holds the library, and says so (why 5)
+ok   its creator gone: the endpoint stopped and was freed
+ok   nothing but this program's open (why 1)
+ok   its creator closed its last open: the endpoint freed, the creator still alive
+ok   a session opened
+ok   the provider took the call and holds it
+ok   a call runs: an expunge would be refused for it
+ok   the waiting client is told at once that the provider went (outcome 1, kind 2, HTTP 503, 25 ms)
+ok   no call runs any more
+ok   what the dead provider held stays: pinned, quarantined, not proven (why 19)
+ok   its endpoint cannot be disposed meanwhile
+ok   proven ended by the endpoint's owner: no longer pinned
+ok   then disposed
+ok   its call block stays until the unload; its open was taken off
+ok   at the end only this program's open (why 1)
+info recovered opens 3, reclaimed endpoints 2, calls left 1
+ok   closed: the library unloaded, with everything
+ok   loaded again, fresh
+ok   unloaded again
+info free memory, before the first load minus after the last unload: 68464 bytes
+PASS: 0 failed
+rc 0

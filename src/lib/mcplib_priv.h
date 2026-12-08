@@ -2,6 +2,7 @@
  * mcp.library. Not a public header; vectors, tags and numbers change without notice. */
 #ifndef MCPLIB_PRIV_H
 #define MCPLIB_PRIV_H
+#include <stdint.h>
 #include <exec/types.h>
 #include <utility/tagitem.h>
 #include <aros/libcall.h>
@@ -21,12 +22,14 @@
 #define MCPQ_CALLS     11           /* call blocks alive (freed at unload if never disposed) */
 #define MCPQ_ORPHANS   12           /* endpoints abandoned, not yet freed */
 #define MCPQ_HOOKED    13           /* 1: task.resource tells of tasks that go */
+#define MCPQ_ASYNC     14           /* async contexts alive */
 
 #define MCPW_OPENERS   1            /* live opens */
 #define MCPW_ENDPOINTS 2            /* endpoints in use by someone */
 #define MCPW_ORPHANS   4            /* abandoned endpoints still stopping, or with a pinned session */
 #define MCPW_RUNNING   8            /* client calls running */
 #define MCPW_PINNED    16           /* a provider session is pinned: lent calls, quarantine unproven */
+#define MCPW_ASYNC     32           /* an async context still retains a library hold */
 
 /* EpCreate tags. Every bound has the default profile's value unless given; the small
  * profile is a starting point for small machines. The endpoint's memory is one block
@@ -121,6 +124,9 @@
 #define MCPX_SLOT     5
 
 /* CallCreate tags (L4). A call is the client's, independent of any endpoint. */
+#ifdef MCP_TEST_CALL_LIFETIME
+#define MCPC_TestGate (MCPA_Base + 97)  /* void (*)(int after_decision), test builds only */
+#endif
 #define MCPC_Address       (MCPA_Base + 80)  /* IPv4, host order; default loopback */
 #define MCPC_Port          (MCPA_Base + 81)  /* default 8765 */
 #define MCPC_Path          (MCPA_Base + 82)  /* default "/mcp" */
@@ -207,6 +213,33 @@
 #define MCPC_RESET_SESSION  1       /* the legacy session answered 404 */
 #define MCPC_RESET_MODERN_REFUSAL 2 /* auto: a legacy request refused as a modern server does */
 #define MCPC_RESET_LEGACY_REFUSAL 3 /* auto: a modern request refused as a legacy server does */
+
+/* Experimental single-peer async context. Takes MCPC_* peer/size tags.
+ * Only the creating task uses these vectors, and it keeps the library open.
+ * Own and retain the wake bit until Close returns 1. Wake is a hint: Take
+ * until empty before waiting. The library drives all network progress.
+ * One credit per context, including completed/unreleased results. */
+#define MCPA_AsyncWake (MCPA_Base + 110)  /* ULONG, one owner-allocated signal bit */
+#define MCPA_AsyncLabAuth (MCPA_Base + 111) /* explicit lab allowance for a plaintext token */
+#define MCP_ASYNC_CONTEXTS 8
+#define MCP_ASYNC_METHOD_MAX 63
+#define MCP_ASYNC_TOOL_MAX 127
+#define MCP_ASYNC_ARGS_MAX 8192
+#define MCP_ASYNC_TIMEOUT_MAX 86400000
+
+struct McpAsyncRequest {
+    const char *method;
+    const char *tool;
+    const char *args;
+    ULONG timeout_ms;               /* 0 uses MCPC_TimeoutMs. Includes queue and exchanges. */
+};
+
+struct McpAsyncResult {
+    uint64_t id;
+    LONG outcome, effect, kind, status;
+    const char *text;                /* the call owns it until Release */
+    ULONG length;
+};
 
 /* FindCreate tags (ISSUE-0014): discovery of endpoints announced by DNS-SD. */
 #define MCPD_Max           (MCPA_Base + 100) /* entries kept, and instances followed in one run; default 16, at most 256 */
@@ -322,7 +355,10 @@ extern struct Library *McpLibBase;
     AROS_LC4(LONG, ProvSetWake, AROS_LCA(mcp_session *, (s), A0), AROS_LCA(const uint64_t *, (gen), A1), \
              AROS_LCA(struct Task *, (task), A2), AROS_LCA(ULONG, (mask), D0), struct Library *, McpLibBase, 36, Mcp)
 
-/* Client calls (L4). Run in the owner's task; Turn and Cancel from any task. */
+/* Client calls. Run blocks its runner; Turn and Cancel can run in another
+ * task. RUNNING includes teardown even when OUTCOME is already terminal.
+ * Keep the handle and library open until all users have left the vectors.
+ * Serialize disposal against new users and answer reads against the next run. */
 #define McpCallCreate(tags) \
     AROS_LC1(APTR, CallCreate, AROS_LCA(struct TagItem *, (tags), A0), struct Library *, McpLibBase, 40, Mcp)
 #define McpCallRun(c, method, tool, args) \
@@ -339,6 +375,25 @@ extern struct Library *McpLibBase;
              struct Library *, McpLibBase, 45, Mcp)
 #define McpCallDispose(c) \
     AROS_LC1(LONG, CallDispose, AROS_LCA(APTR, (c), A0), struct Library *, McpLibBase, 46, Mcp)
+
+/* AsyncSubmit returns MCPR_OK for admission (one result follows), or a
+ * refusal. Take returns 1 once per result, 0 if empty. Release validates id.
+ * Close stops admission and requests cancellation, returning 0 while work
+ * or result storage remains. Continue draining and call Close again.
+ * Close returns 1 on destruction, -1 on invalid owner. */
+#define McpAsyncCreate(tags) \
+    AROS_LC1(APTR, AsyncCreate, AROS_LCA(struct TagItem *, (tags), A0), struct Library *, McpLibBase, 54, Mcp)
+#define McpAsyncSubmit(a, req, out) \
+    AROS_LC3(LONG, AsyncSubmit, AROS_LCA(APTR, (a), A0), AROS_LCA(const struct McpAsyncRequest *, (req), A1), \
+             AROS_LCA(uint64_t *, (out), A2), struct Library *, McpLibBase, 55, Mcp)
+#define McpAsyncCancel(a, id) \
+    AROS_LC2(LONG, AsyncCancel, AROS_LCA(APTR, (a), A0), AROS_LCA(const uint64_t *, (id), A1), struct Library *, McpLibBase, 56, Mcp)
+#define McpAsyncTake(a, out) \
+    AROS_LC2(LONG, AsyncTake, AROS_LCA(APTR, (a), A0), AROS_LCA(struct McpAsyncResult *, (out), A1), struct Library *, McpLibBase, 57, Mcp)
+#define McpAsyncRelease(a, id) \
+    AROS_LC2(LONG, AsyncRelease, AROS_LCA(APTR, (a), A0), AROS_LCA(const uint64_t *, (id), A1), struct Library *, McpLibBase, 58, Mcp)
+#define McpAsyncClose(a) \
+    AROS_LC1(LONG, AsyncClose, AROS_LCA(APTR, (a), A0), struct Library *, McpLibBase, 59, Mcp)
 
 /* Discovery (ISSUE-0014). Run in the owner's task; Turn and Cancel from any task. */
 #define McpFindCreate(tags) \

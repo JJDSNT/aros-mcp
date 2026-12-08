@@ -39,3 +39,8 @@ A build with an invalid unit injected at OpenDevice returned 20, with no bridge 
 or Shell signal warning. The sourced allocation now reaches DeleteIORequest on that path.
 The original Ash QEMU/Clang lane and repeated GUI command runs remain independent checks.
 [Evidence and commands](../research/2026-12-08-ash-validation-f5a7252.md)
+
+The separate m68k example build is blocked in OpenCode4Aros 1.0.0's
+`oc_aros_crash.c`, which includes the x86_64 exception context and collides
+with the m68k SDK declaration. The MCP library and native m68k async fixture
+build and run independently of that dependency.

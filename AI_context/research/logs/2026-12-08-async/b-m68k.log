@@ -1,0 +1,77 @@
+create: async client requires one allocated wake bit and a bounded timeout
+ok !peer(8765, 0)
+ok a && stalled
+ok McpQuery(McpLibBase, MCPQ_ASYNC) == 2 && (McpQuery(McpLibBase, MCPQ_WHY) & MCPW_ASYNC)
+two contexts AvailMem delta 204328
+ok McpAsyncSubmit(a, &discover, &id) == MCPR_OK
+ok McpAsyncSubmit(a, &discover, &stale) == MCPR_BUSY
+ok get(a, &result) && result.id == id && result.outcome == MCPR_OK && result.text && result.length
+ok !McpAsyncTake(a, &result)
+ok McpAsyncSubmit(a, &discover, &stale) == MCPR_BUSY
+ok !McpAsyncRelease(a, &stale) && McpAsyncRelease(a, &id)
+first async result ms 97
+ok McpAsyncSubmit(stalled, &quick, &id) == MCPR_OK
+ok get(stalled, &result) && result.id == id && result.outcome == MCPR_TIMEOUT
+ok McpAsyncRelease(stalled, &id)
+ok submitted == MCPR_OK && cancelled && !duplicate
+ok get(a, &result) && result.id == id && result.outcome == MCPR_CANCELLED && result.effect == MCPF_NONE
+ok McpAsyncRelease(a, &id)
+ok ep
+ok !why
+ok session && McpEpSessionGen(session, &generation)
+ok McpProvSetWake(session, &generation, FindTask(NULL), wake)
+ok inbound && other
+ok McpAsyncSubmit(stalled, &sleep, &stalled_id) == MCPR_OK
+ok McpAsyncSubmit(inbound, &parent, &parent_id) == MCPR_OK
+ok loan && !strcmp(loan->tool->name, "parent")
+ok McpAsyncSubmit(child, &discover, &child_id) == MCPR_OK
+ok McpAsyncSubmit(other, &independent, &other_id) == MCPR_OK
+ok second && !strcmp(second->tool->name, "independent")
+ok answer(second, "\"independent\"")
+ok result.id == child_id && result.outcome == MCPR_OK && result.effect == MCPF_DONE
+ok McpAsyncRelease(child, &result.id)
+ok result.id == other_id && result.outcome == MCPR_OK && result.text && strstr(result.text, "independent")
+ok McpAsyncRelease(other, &result.id)
+ok completed_child && completed_other && !McpAsyncTake(stalled, &result)
+ok answer(loan, completed_child ? "\"child answered\"" : "\"child failed\"")
+ok get(inbound, &result) && result.id == parent_id && result.outcome == MCPR_OK && result.text && strstr(result.text, "child answered")
+ok McpAsyncRelease(inbound, &result.id)
+composition ms 641
+ok McpAsyncSubmit(inbound, &parent, &parent_id) == MCPR_OK
+ok loan && McpAsyncCancel(inbound, &parent_id) && !McpAsyncCancel(inbound, &parent_id)
+ok get(inbound, &result) && result.id == parent_id && result.outcome == MCPR_CANCELLED && result.effect == MCPF_UNKNOWN && !result.text
+ok McpAsyncRelease(inbound, &result.id)
+ok !McpAsyncTake(inbound, &result)
+ok McpEpDispose(ep)
+ok i == 20
+20 sync/async calls p50/p95 ms: 72/81 and 83/89
+ok McpAsyncSubmit(a, &discover, &id) == MCPR_OK && get(a, &result)
+ok loaded() && (McpQuery(McpLibBase, MCPQ_WHY) & MCPW_ASYNC)
+ok !McpAsyncClose(a) && McpAsyncSubmit(a, &discover, &stale) == MCPR_CLOSED
+ok McpAsyncRelease(a, &id)
+ok cycle != NULL
+ok cycle != NULL
+ok cycle != NULL
+ok cycle != NULL
+ok cycle != NULL
+ok cycle != NULL
+ok cycle != NULL
+ok cycle != NULL
+ok cycle != NULL
+ok cycle != NULL
+ok cycle != NULL
+ok cycle != NULL
+ok cycle != NULL
+ok cycle != NULL
+ok cycle != NULL
+ok cycle != NULL
+ok cycle != NULL
+ok cycle != NULL
+ok cycle != NULL
+ok cycle != NULL
+twenty idle context cycles AvailMem delta 0
+ok McpQuery(McpLibBase, MCPQ_ASYNC) == 0 && !(McpQuery(McpLibBase, MCPQ_WHY) & MCPW_ASYNC)
+ok FindTask(NULL)->tc_SigAlloc == allocated
+ok !loaded()
+PASS: 0 failed
+rc 0

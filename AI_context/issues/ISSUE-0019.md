@@ -1,7 +1,7 @@
 ---
 id: ISSUE-0019
 title: "More transports for mcp.library: stdio and Exec message ports"
-status: proposed
+status: ready
 priority: medium
 type: feature
 owner: jaime
@@ -80,7 +80,7 @@ agent speak HTTP to the same endpoint.
 - Failure: a second copy of request handling; a transport that bypasses the pool, its bounds or its
   cancellation; an Exec endpoint that needs bsdsocket.library.
 
-# Proposal under review (2026-12-08)
+# Approved direction (2026-12-08)
 
 The [joint architecture proposal](../../docs/client-execution-and-transports.md) sketches
 a common bounded message boundary before public vector design in ISSUE-0030. It proposes
@@ -92,7 +92,7 @@ stdio-to-Exec bridge remain conditional on demonstrated ownership and authority.
 
 ISSUE-0012 completed L1–L6. HTTP async qualification and D4 can proceed without waiting
 for either local binding. Keep the ABI provisional through both binding prototypes.
-Implementation awaits review.
+Implementation follows the approved sequence. Local binding work follows the HTTP stages.
 
 # Log
 
@@ -101,3 +101,4 @@ Implementation awaits review.
 - 2026-12-06: refine generic ingress/egress research; preserve stdio and Exec scope, independent of OpenCode pilot and optional native WS/WSS research. Compare both client and server roles before public ABI selection.
 
 - 2026-12-08: joint investigation recorded. Proposal and implementation sequence await review.
+- 2026-12-08: maintainer approved the direction and sequence, and requested a review after B before C.

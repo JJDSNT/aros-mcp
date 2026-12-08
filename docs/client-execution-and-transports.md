@@ -1,6 +1,6 @@
 # Client execution and transports
 
-2026-12-08 · Proposal for maintainer review · [ISSUE-0030](../AI_context/issues/ISSUE-0030.md) · [ISSUE-0019](../AI_context/issues/ISSUE-0019.md)
+2026-12-08 · Architecture and sequence approved by the maintainer · [ISSUE-0030](../AI_context/issues/ISSUE-0030.md) · [ISSUE-0019](../AI_context/issues/ISSUE-0019.md)
 
 Integrate the reusable parts of `mcp_hub` into an optional client subsystem of
 `mcp.library`. Give both single-peer callers and managed groups access to one
@@ -11,7 +11,7 @@ lifetime boundary for local transports before choosing public vectors. D4 can
 resume after the HTTP increment proves safe native composition.
 
 This is a source investigation at `63b2f13` with a separate comparison against
-Ash's `f5a7252`. It proposes implementation and acceptance gates for approval.
+Ash's `f5a7252`. The maintainer approved the architecture and sequence. Each implementation gate still requires its own acceptance.
 [Decisions](decisions.md) · [Provider separation](adr-011.md) · [Lifecycle principles](operation-lifecycle.md)
 
 ## Current interfaces and consumers
@@ -385,6 +385,26 @@ tested existing HTTP behavior while tracking those gaps. Re-run applicable fixtu
 report their scope by role, transport, era and method. MRTR continuation, when implemented,
 needs its own contract separate from replay of a lost invocation.
 [Modern Streamable HTTP](https://modelcontextprotocol.io/specification/2026-07-28/basic/transports/streamable-http) · [Existing conformance evidence](../AI_context/research/2026-12-07-i0004-conformance.md)
+
+### Execution through the stage B review
+
+The maintainer authorized both Ash follow-ups within the same work period as A and B.
+They have independent source changes and acceptance evidence. Stage C waits for review
+of B and the reported status of both follow-ups.
+
+- ISSUE-0032 is a shared HTTP client correction. Run its bad-response fixtures with
+  the A HTTP regression and repeat the compiler warning gate with Ash's Clang/SDK.
+  Keep the fix independent of the async vectors and preserve era-selection behavior.
+- ISSUE-0033 has two separable paths. First verify the application unwinds a failed
+  timer `OpenDevice` after allocating its request. Separately trace the normal
+  SECONDS exit with PAIR and TOKENFILE-only reuse in the pinned port build. Verify
+  command-task curl/TLS teardown on successful and failed PAIR. Record actual
+  signal ownership and the before/after Shell mask. The exact Ash warning remains
+  unassigned without the original inputs or a matching trace.
+- A and B can use the existing native harness and share HTTP regression runs.
+  The OpenCode port build, engine and independent SDK can be prepared or qualified
+  separately. Report any missing build inputs or unavailable external validation
+  at the B review, keeping the issue open with the remaining acceptance work.
 
 ### Acceptance and regression oracle
 

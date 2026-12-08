@@ -1,7 +1,7 @@
 ---
 id: ISSUE-0030
 title: "mcp.library: evolution and stabilization of the public ABI"
-status: proposed
+status: review
 priority: medium
 type: design
 owner: jaime
@@ -48,9 +48,9 @@ the ABI checks).
 
 # Not now
 
-Implementation and ABI stabilization await maintainer approval.
+A and B are authorized. Review B before C. Public ABI stabilization follows the later acceptance gates.
 
-# Proposal under review (2026-12-08)
+# Approved direction (2026-12-08)
 
 The [joint architecture proposal](../../docs/client-execution-and-transports.md) evaluates
 the existing vectors, native completion mechanisms and cost of incorporating the hub.
@@ -74,3 +74,16 @@ as recorded in the proposal. The two Ash findings are tracked independently in
   should enforce it is to be judged with the ABI. No decision is taken.
 
 - 2026-12-08: joint investigation recorded. Proposal and implementation sequence await review.
+- 2026-12-08: maintainer approved the direction and sequence, and requested a review after B before C.
+
+## Stage B candidate
+
+Stage A adds a cleanup state that retains the run and prevents reuse or disposal until
+native cleanup completes. Stage B adds experimental single-peer HTTP async vectors
+54–59 to `mcp.library 0.7`. A consumer supplies an owner-task wake bit and drains
+results while the library owns progress and worker lifetime. The native composition
+fixture passed on project hosted x86_64 and emulated m68k. The [review evidence and
+artifact IDs](../research/2026-12-08-http-async-a-b.md) record the measurements and
+remaining qualification gaps. The [integration reference](../../docs/experimental-async-client.md)
+documents the provisional API and the single-CPU limitation. The two independent
+corrections are reported in ISSUE-0032 and ISSUE-0033. Stage C awaits review.

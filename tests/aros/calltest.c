@@ -64,6 +64,75 @@ static void start_other(APTR c, int action, int ticks)
 }
 static void wait_other(void) { int i; for (i = 0; i < 500 && !other.done; i++) Delay(1); }
 
+#ifdef MCP_TEST_CALL_LIFETIME
+static APTR gated_call;
+static struct Task *gate_owner;
+static volatile struct Task *gate_runner;
+static volatile LONG gate_outcome;
+static volatile int gate_stage;
+
+static void call_gate(int after_decision)
+{
+    gate_runner = FindTask(NULL);
+    SetSignal(0, SIGBREAKF_CTRL_F);
+    gate_stage = after_decision + 1;
+    Signal(gate_owner, SIGBREAKF_CTRL_F);
+    Wait(SIGBREAKF_CTRL_F);
+}
+
+static void gated_entry(void)
+{
+    gate_outcome = McpCallRun(gated_call, "server/discover", NULL, NULL);
+    Forbid();
+    gate_stage = 3;
+    Signal(gate_owner, SIGBREAKF_CTRL_F);
+}
+
+static void check_cleanup(int cancel_setup)
+{
+    struct TagItem tags[] = {
+        { MCPC_TestGate, (IPTR)call_gate }, { MCPC_Era, MCPC_ERA_MODERN }, { TAG_DONE, 0 }
+    };
+    struct TagItem process[] = {
+        { NP_Entry, (IPTR)gated_entry }, { NP_Name, (IPTR)"call lifetime" },
+        { NP_StackSize, 16384 }, { TAG_DONE, 0 }
+    };
+    uint64_t turn;
+    const char *text;
+    ULONG len;
+    LONG expected = cancel_setup ? MCPR_CANCELLED : MCPR_OK;
+
+    gated_call = McpCallCreate(tags);
+    CHECK(gated_call, "create lifetime fixture");
+    if (!gated_call) return;
+    gate_owner = FindTask(NULL);
+    gate_stage = 0;
+    SetSignal(0, SIGBREAKF_CTRL_F);
+    if (!CreateNewProc(process)) {
+        CHECK(0, "create lifetime runner");
+        McpCallDispose(gated_call);
+        return;
+    }
+    while (gate_stage < 1) Wait(SIGBREAKF_CTRL_F);
+    CHECK(McpCallTurn(gated_call, &turn) && turn == 1, "setup has current turn");
+    if (cancel_setup) CHECK(McpCallCancel(gated_call, &turn), "cancel in setup");
+    Signal((struct Task *)gate_runner, SIGBREAKF_CTRL_F);
+    while (gate_stage < 2) Wait(SIGBREAKF_CTRL_F);
+    CHECK(McpCallQuery(gated_call, MCPQC_OUTCOME) == (IPTR)expected, "terminal outcome before cleanup");
+    CHECK(McpCallQuery(gated_call, MCPQC_RUNNING) == 1 &&
+          (McpQuery(McpLibBase, MCPQ_WHY) & MCPW_RUNNING), "cleanup still pins runner and expunge");
+    CHECK(McpCallTurn(gated_call, &turn) && turn == 1 &&
+          !McpCallCancel(gated_call, &turn), "terminal turn cannot be cancelled again");
+    CHECK(!McpCallAnswer(gated_call, &text, &len), "no borrowed answer during cleanup");
+    CHECK(McpCallRun(gated_call, "server/discover", NULL, NULL) == MCPR_BUSY, "cannot reuse before cleanup");
+    CHECK(!McpCallDispose(gated_call), "cannot dispose before cleanup");
+    Signal((struct Task *)gate_runner, SIGBREAKF_CTRL_F);
+    while (gate_stage < 3) Wait(SIGBREAKF_CTRL_F);
+    CHECK(gate_outcome == expected && !McpCallQuery(gated_call, MCPQC_RUNNING) &&
+          McpCallDispose(gated_call), "returned outcome and disposal after cleanup");
+}
+#endif
+
 int main(void)
 {
     APTR c, q;
@@ -192,6 +261,10 @@ int main(void)
     CHECK(k_ok >= 3, "after a warm-up round, most rounds keep less than 8 bytes a cycle (%d of 4)", k_ok);
 
     CHECK(McpCallDispose(c) == 1, "disposed");
+#ifdef MCP_TEST_CALL_LIFETIME
+    check_cleanup(0);
+    check_cleanup(1);
+#endif
     CloseLibrary(McpLibBase);
     printf("%s: %d failed\n", fails ? "FAIL" : "PASS", fails);
     return fails ? 10 : 0;

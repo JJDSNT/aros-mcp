@@ -545,3 +545,24 @@ with `-j1`.
   [note](../AI_context/research/2026-12-07-i0004-conformance.md). Failures are expected for what we
   do not offer: read the classes before taking a failure for a defect.
 
+
+## Stage A/B library and mcpattach lifetime fixtures
+
+For the deterministic HTTP cleanup test, add `AROS_CFLAGS=-DMCP_TEST_CALL_LIFETIME`
+to `tools/build-aros.sh` and run `tests/aros/call.script` against `OUT/lib`.
+For the async composition and resource test, use a normal build, copy the
+linked `OUT/mcpserver` to `OUT/lib/mcpserver-linked`, then run
+`tests/aros/async.script` with `OUT/lib`. The fixtures' own return code and
+`PASS` marker are authoritative. The emulator harness can exit cleanly even
+if the DOS script wrote a failing fixture return code.
+
+The hosted authentication lane can check ISSUE-0033 with
+`ATTACH_LIFETIME=1 CHECK=aros_auth_check.py`. To exercise the OpenDevice failure,
+make an additional native binary with the existing SDK, overriding
+`AROS_CC` with the compiler path followed by
+`-DMCPATTACH_TEST_TIMER_OPEN_FAILURE`, and supply the normal
+`AROS_BUILD_ID` explicitly. Use a separate absolute `OUT`. Stage its
+`mcpattach` as `C:mcpattach-timer-fail` and set `ATTACH_TIMER_FAIL=1`.
+This keeps the normal executable free of the injected failure. The Shell's
+signal diagnostics can appear in command-specific redirected output as well
+as in the parent Shell log.

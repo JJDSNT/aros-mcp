@@ -4,13 +4,15 @@ Updated: 2026-12-08
 
 ## Now (2026-12-08)
 
-The joint ISSUE-0030/ISSUE-0019 [proposal](../docs/client-execution-and-transports.md)
-is ready for maintainer review. It prioritizes optional hub integration and a pinned
-native HTTP async contract as the aros-agents D4 gate. The stdio and Exec cases inform
-the provisional interface. Implementation and public ABI stabilization await approval.
-The [Ash follow-up](research/2026-12-08-ash-validation-f5a7252.md) traces two findings
-to separate work items, ISSUE-0032 and ISSUE-0033. The probe defect is confirmed in
-source, and the signal's allocation site in Ash's run still needs a native trace.
+The maintainer approved the joint ISSUE-0030/ISSUE-0019
+[architecture and implementation sequence](../docs/client-execution-and-transports.md).
+The [stage B candidate](research/2026-12-08-http-async-a-b.md) is in review.
+It contains the HTTP lifetime correction and the [experimental native async
+client](../docs/experimental-async-client.md), with composition passing on hosted
+x86_64 and emulated m68k. Stage C awaits review. The independent
+[ISSUE-0032](issues/ISSUE-0032.md) and [ISSUE-0033](issues/ISSUE-0033.md)
+corrections carry their own evidence and validation limits. The aros-agents D4
+decision and public ABI stabilization follow their respective reviews.
 
 ## Previous state (2026-12-07)
 
@@ -273,7 +275,7 @@ what was learned, apart from MCP: [principles](../docs/operation-lifecycle.md).
 | [0016](issues/ISSUE-0016.md) | Evaluate application.library before any new registry | none | doing | high |
 | [0017](issues/ISSUE-0017.md) | Refactor for the provider contract (R1 to R5, R7) | none | done | critical |
 | [0018](issues/ISSUE-0018.md) | ARDA as the first use case of mcp.library | none | done (2026-12-06; limitations recorded) | high |
-| [0019](issues/ISSUE-0019.md) | More transports: stdio and Exec message ports | none | proposal under review | medium |
+| [0019](issues/ISSUE-0019.md) | More transports: stdio and Exec message ports | none | approved plan, binding work pending | medium |
 | [0020](issues/ISSUE-0020.md) | TLS follow-ups: m68k, blocking, provisioning, packaging | none | backlog (after dual-era) | medium |
 | [0021](issues/ISSUE-0021.md) | Dual-era MCP: 2025-11-25 and 2026-07-28, client and server | none | done (D0 to D3) | critical |
 | [0022](issues/ISSUE-0022.md) | Dual-era follow-ups: deferred protocol limitations | none | backlog | medium |
@@ -284,10 +286,10 @@ what was learned, apart from MCP: [principles](../docs/operation-lifecycle.md).
 | [0027](issues/ISSUE-0027.md) | ardamcp: TLS, authentication, DNS-SD publication | none | done (2026-12-07) | medium |
 | [0028](issues/ISSUE-0028.md) | Hosted AROS: "Insufficient randomness" once on a WebSocket mask | none | open (observation) | low |
 | [0029](issues/ISSUE-0029.md) | Corrective step on Ash's validation of 410340a | none | done | high |
-| [0030](issues/ISSUE-0030.md) | mcp.library: evolution and stabilization of the public ABI | none | proposal under review | medium |
+| [0030](issues/ISSUE-0030.md) | mcp.library: evolution and stabilization of the public ABI | none | B candidate under review | medium |
 | [0031](issues/ISSUE-0031.md) | Evaluate OAuth authorization support (no commitment) | none | backlog | low |
-| [0032](issues/ISSUE-0032.md) | Shared HTTP era probe optional node | none | open | medium |
-| [0033](issues/ISSUE-0033.md) | mcpattach signal retained after SECONDS | none | open (native attribution pending) | medium |
+| [0032](issues/ISSUE-0032.md) | Shared HTTP era probe optional node | none | corrected, independent SDK pending | medium |
+| [0033](issues/ISSUE-0033.md) | mcpattach signal retained after SECONDS | none | candidate tested on hosted | medium |
 
 ## Pinned revisions
 

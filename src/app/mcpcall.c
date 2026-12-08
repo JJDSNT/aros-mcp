@@ -155,7 +155,7 @@ int main(int argc, char **argv)
     static mcp_era era;
     char host[64];
     mcp_peer peer = { "mcpcall", "0.1", host, NULL, 0, NULL, NULL, NULL };
-    mcp_run r;
+    mcp_run r = {0};
     int rc;
 
     if (argc < 5 || !parse_ip(argv[1], &r.ip)) {

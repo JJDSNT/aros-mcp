@@ -18,8 +18,8 @@ int mcp_call(plat *p, uint32_t ip, uint16_t port, const char *req, size_t len, m
     return mcp_call_tls(p, ip, port, req, len, rx, timeout_ms, NULL);
 }
 
-int mcp_call_tls(plat *p, uint32_t ip, uint16_t port, const char *req, size_t len, mcp_rx *rx, long timeout_ms,
-                 const mcp_transport *tls)
+static int call_wire(plat *p, uint32_t ip, uint16_t port, const char *req, size_t len, mcp_rx *rx, long timeout_ms,
+                     const mcp_transport *tls, mcp_run *operation)
 {
     uint32_t start = plat_ms(p);
     size_t sent = 0;
@@ -87,6 +87,13 @@ int mcp_call_tls(plat *p, uint32_t ip, uint16_t port, const char *req, size_t le
             continue;
         }
         if (sent < len && (FD_ISSET(fd, &w) || opened)) {
+            if (operation && !operation->sent) {
+                if (!operation->permit_send(operation->permit_arg)) {
+                    rc = MCP_CALL_BREAK;
+                    break;
+                }
+                operation->sent = 1;
+            }
             k = opened ? tls->send(tls->ctx, 0, req + sent, len - sent) : plat_send(p, fd, req + sent, len - sent);
             if (k == PLAT_ERROR) { rc = MCP_CALL_SEND; break; }
             if (k > 0) sent += (size_t)k;
@@ -108,20 +115,26 @@ int mcp_call_tls(plat *p, uint32_t ip, uint16_t port, const char *req, size_t le
     return st == MCP_RX_DONE ? MCP_CALL_OK : st == MCP_RX_LIMIT ? MCP_CALL_LIMIT : MCP_CALL_PROTOCOL;
 }
 
+int mcp_call_tls(plat *p, uint32_t ip, uint16_t port, const char *req, size_t len, mcp_rx *rx, long timeout_ms,
+                 const mcp_transport *tls)
+{
+    return call_wire(p, ip, port, req, len, rx, timeout_ms, tls, NULL);
+}
+
 /* ---- ISSUE-0021: one run, in either era ---- */
 
 static long left_ms(const mcp_run *r, uint32_t start) { return r->timeout - (long)(plat_ms(r->p) - start); }
 
 /* One exchange; the answer read into ans. */
 static int exchange(mcp_run *r, uint32_t start, size_t n, mcp_rx *rx, int id, char *buf, size_t cap,
-                    mcp_node *nodes, int ncap)
+                    mcp_node *nodes, int ncap, mcp_run *operation)
 {
     long left = left_ms(r, start);
     mcp_rx_init(rx, id, buf, cap, nodes, ncap);
     if (!n) return MCP_CALL_BADARGS;
     if (left <= 0) return MCP_CALL_TIMEOUT;
     {
-        int rc = mcp_call_tls(r->p, r->ip, r->port, r->req, n, rx, left, r->tls);
+        int rc = call_wire(r->p, r->ip, r->port, r->req, n, rx, left, r->tls, operation);
         /* ADR 015: refused for its credentials, never read as an era's answer */
         if ((rc == MCP_CALL_OK || rc == MCP_CALL_PROTOCOL) && rx->status == 401) return MCP_CALL_AUTH;
         return rc;
@@ -155,7 +168,7 @@ static int ensure(mcp_run *r, uint32_t start)
     if (e->era == MCP_ERA_UNKNOWN && e->mode == MCP_ERA_UNKNOWN) {      /* auto: the probe */
         r->peer->legacy = 0;
         n = mcp_client_request(r->peer, 1, "server/discover", NULL, NULL, NULL, -1, r->req, r->reqcap);
-        rc = exchange(r, start, n, &rx, 1, r->ans, r->anscap, r->nodes, r->ncap);
+        rc = exchange(r, start, n, &rx, 1, r->ans, r->anscap, r->nodes, r->ncap, NULL);
         e->probes++;
         r->status = rx.status;
         if (rc != MCP_CALL_OK && rc != MCP_CALL_PROTOCOL) return rc;
@@ -179,7 +192,7 @@ static int ensure(mcp_run *r, uint32_t start)
         e->sid[0] = 0;
         e->era = MCP_ERA_UNKNOWN;
         n = mcp_client_initialize(r->peer, 1, r->req, r->reqcap);
-        rc = exchange(r, start, n, &rx, 1, r->ans, r->anscap, r->nodes, r->ncap);
+        rc = exchange(r, start, n, &rx, 1, r->ans, r->anscap, r->nodes, r->ncap, NULL);
         e->inits++;
         r->status = rx.status;
         if (rc != MCP_CALL_OK && rc != MCP_CALL_PROTOCOL) return rc;
@@ -190,7 +203,7 @@ static int ensure(mcp_run *r, uint32_t start)
         e->era = MCP_ERA_LEGACY;
         set_peer(r);
         n = mcp_client_initialized(r->peer, r->req, r->reqcap);
-        rc = exchange(r, start, n, &rx, 0, r->ans, r->anscap, r->nodes, r->ncap);
+        rc = exchange(r, start, n, &rx, 0, r->ans, r->anscap, r->nodes, r->ncap, NULL);
         r->status = rx.status;
         if (rc != MCP_CALL_OK) { e->era = MCP_ERA_UNKNOWN; e->version = NULL; return rc == MCP_CALL_PROTOCOL ? MCP_CALL_ERA : rc; }
         if (rx.status < 200 || rx.status > 299) { e->era = MCP_ERA_UNKNOWN; e->version = NULL; return MCP_CALL_ERA; }
@@ -243,7 +256,7 @@ static int lookup(mcp_run *r, uint32_t start, const char *tool, const mcp_doc **
         mcp_rx lrx;
         mcp_doc ld;
         int node = -1, list, t, kind;
-        rc = exchange(r, start, n, &lrx, 1, r->lst, r->lstcap, r->lnodes, r->lncap);
+        rc = exchange(r, start, n, &lrx, 1, r->lst, r->lstcap, r->lnodes, r->lncap, NULL);
         r->status = lrx.status;
         kind = rc == MCP_CALL_OK ? mcp_rx_answer(&lrx, &ld, &node) : MCP_C_INVALID;
         if (stale(r, rc, &lrx, kind, &ld, node)) return MCP_CALL_STALE;
@@ -286,8 +299,9 @@ int mcp_run_call(mcp_run *r, const char *method, const char *tool, const char *a
         if (rc != MCP_CALL_OK) break;
         n = mcp_client_request(r->peer, 2, method, tool, args, schema, snode, r->req, r->reqcap);
         if (!n) { rc = MCP_CALL_BADARGS; break; }
-        r->sent = 1;
-        rc = exchange(r, start, n, &rx, 2, r->ans, r->anscap, r->nodes, r->ncap);
+        if (!r->permit_send) r->sent = 1;
+        rc = exchange(r, start, n, &rx, 2, r->ans, r->anscap, r->nodes, r->ncap,
+                      r->permit_send ? r : NULL);
         r->status = rx.status;
         if (rc == MCP_CALL_OK || rc == MCP_CALL_PROTOCOL) {
             int kind = rc == MCP_CALL_OK ? mcp_rx_answer(&rx, &r->doc, &r->node) : MCP_C_INVALID;
