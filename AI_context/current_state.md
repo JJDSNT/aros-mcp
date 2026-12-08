@@ -7,8 +7,9 @@ Updated: 2026-12-08
 Stage D expansion is paused at `b8e30b7`, with its scope and evidence retained.
 The [consumer review and proposed sequence](../docs/consumer-integration-review.md)
 prioritize the first D4 slice on the current experimental interface and an
-OpenCode integration assessment in parallel. The proposal awaits review
-before new functionality. ISSUE-0016 remains an independent investigation
+OpenCode integration assessment in parallel. The maintainer approved the checkpoint and selected D4 first, then
+aros-inference E5. OpenCode follow-up is deferred. Only demonstrated D4
+blockers justify MCP implementation changes in this priority window. ISSUE-0016 remains an independent investigation
 unless it identifies a concrete ABI impact. E remains deferred.
 
 ### Accepted stages and retained transport work

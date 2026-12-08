@@ -1,8 +1,17 @@
 # Consumer integration review and proposed sequence
 
-2026-12-08 · Decision requested before further implementation · MCP code baseline
+2026-12-08 · Maintainer approved the consumer-first checkpoint · MCP code baseline
 `b8e30b7` · aros-agents source `ec9474e43fe3425f80c47245487519032abe5d78` ·
 OpenCode engine v2.4.5 and the checked-in OpenCode4Aros examples.
+
+## Approved priority
+
+Complete aros-agents D4 first and then advance aros-inference E5. Exercise
+the existing experimental MCP interfaces with the real agents.library.
+Change MCP implementation only for a reproduced blocker on the D4
+profile. The original parallel OpenCode proposal below records options
+for later work. Its current validation is sufficient for this priority
+window. Keep transport expansion suspended and the public ABI provisional.
 
 ## Checkpoint and scope
 
@@ -116,6 +125,26 @@ the tool contract supplies that evidence. Agent policy owns the correlation
 between a parent's authority and the child's configured credentials. [MCP provider loan contract](../src/core/mcp_prov.h) ·
 [Operation lifecycle](operation-lifecycle.md)
 
+### Native D4 checkpoint
+
+The hosted x86_64 probe with the real agents.library v3 passed 58 checks
+using unchanged experimental MCP vectors. The same D2 agent held an
+inbound provider loan across an outbound `tools/call list_volumes`; a
+separate inbound operation on that agent progressed while a different MCP
+peer was stalled. Authority denial and credit saturation refused admission.
+A separate cancellation case showed immediate D2 terminal status, retained
+work until returned, a late MCP loan return and clean shutdown. The
+outbound tool was read-only. The cancellation case deliberately suppressed
+the child before submission. It does not qualify cancellation of a D2
+operation with a sent child. The probe belongs to aros-agents at
+`tests/d4/mcp_probe.c`. No MCP implementation changes were needed.
+
+Remaining D4 work is consumer-side: integrate the optional production
+adapter, bind its owner wake/drain path, exercise cancellation of a sent
+child and failure/cleanup, and demonstrate a D3 proposal through the same
+authorization path. E5 follows D4. Transport expansion and OpenCode
+follow-up remain paused.
+
 ## OpenCode
 
 Direct Streamable HTTP already serves reachable native or other configured
@@ -190,7 +219,7 @@ application.library dependency on this evidence. If the investigation identifies
 no effect on public signatures, ownership, identity or lifecycle, continue it
 independently of E. [ISSUE-0016 evidence](../AI_context/issues/ISSUE-0016.md)
 
-## Proposed implementation order for review
+## Original intervention proposal
 
 1. Keep the D checkpoint and existing ABI references available. Revisit D4
    first in aros-agents using B-compatible vectors from the pinned checkpoint.
@@ -199,7 +228,7 @@ independently of E. [ISSUE-0016 evidence](../AI_context/issues/ISSUE-0016.md)
    send, cancellation on each side, late replies, separate result/effect,
    positive denial oracle and deterministic teardown. Add one D3
    result-to-proposal-to-tool case after the basic path works.
-2. In parallel, validate OpenCode direct HTTP for reachable authorized peers
+2. For a later review, validate OpenCode direct HTTP for reachable authorized peers
    and compare an attachment that uses the native managed client. Establish
    direct/attached scenario parity, including auth/TLS failure reasons and
    unaffected peers. These probes have separate consumer drivers and use the

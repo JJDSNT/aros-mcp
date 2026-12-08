@@ -127,3 +127,9 @@ accepted experimental HTTP composition contract. The composed same-agent
 adapter remains to be proven in aros-agents. Keep the public ABI experimental
 and complete the transport and consolidated reviews before E.
 [Consumer review and proposed interventions](../../docs/consumer-integration-review.md)
+
+
+The maintainer approved D4 as the current priority, followed by
+aros-inference E5. MCP changes in this window require a reproduced D4
+blocker. OpenCode review resumes later. The D transport and E ABI gates
+remain intact.
