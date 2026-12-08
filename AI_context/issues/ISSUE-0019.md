@@ -1,14 +1,14 @@
 ---
 id: ISSUE-0019
 title: "More transports for mcp.library: stdio and Exec message ports"
-status: backlog
+status: proposed
 priority: medium
 type: feature
 owner: jaime
 milestone: none
 created_at: 2026-12-05
-updated_at: 2026-12-06
-blockers: [ISSUE-0012]
+updated_at: 2026-12-08
+blockers: []
 depends_on: [ISSUE-0012]
 ---
 
@@ -23,7 +23,7 @@ over AROSTCP. Two more transports would widen who can use an endpoint:
 - **Exec message ports**, AROS's own way between tasks: an endpoint reachable by programs on the
   same machine without AROSTCP running at all, JSON-RPC carried in messages.
 
-**Backlog:** see the independent OpenCode pilot in [opencode-interoperability.md](../../docs/opencode-interoperability.md). This transport work does not gate that pilot.
+**Related work:** see the independent OpenCode pilot in [opencode-interoperability.md](../../docs/opencode-interoperability.md). This transport work does not gate that pilot.
 
 # What
 
@@ -80,8 +80,24 @@ agent speak HTTP to the same endpoint.
 - Failure: a second copy of request handling; a transport that bypasses the pool, its bounds or its
   cancellation; an Exec endpoint that needs bsdsocket.library.
 
+# Proposal under review (2026-12-08)
+
+The [joint architecture proposal](../../docs/client-execution-and-transports.md) sketches
+a common bounded message boundary before public vector design in ISSUE-0030. It proposes
+stdio with process ownership and per-request protocol cancellation, then cooperative
+Exec IPC with retained endpoint references, bounded admission and explicit message
+return. Both roles reuse protocol and provider execution. Exec completion signaling
+belongs to the async interface and can be used with any binding. Named ports and the
+stdio-to-Exec bridge remain conditional on demonstrated ownership and authority.
+
+ISSUE-0012 completed L1–L6. HTTP async qualification and D4 can proceed without waiting
+for either local binding. Keep the ABI provisional through both binding prototypes.
+Implementation awaits review.
+
 # Log
 
 - 2026-12-05: recorded at the maintainer's request; waits for L6 of ISSUE-0012; no priority changed.
 
 - 2026-12-06: refine generic ingress/egress research; preserve stdio and Exec scope, independent of OpenCode pilot and optional native WS/WSS research. Compare both client and server roles before public ABI selection.
+
+- 2026-12-08: joint investigation recorded. Proposal and implementation sequence await review.

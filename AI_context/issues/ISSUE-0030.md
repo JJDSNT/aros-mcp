@@ -1,13 +1,13 @@
 ---
 id: ISSUE-0030
 title: "mcp.library: evolution and stabilization of the public ABI"
-status: backlog
+status: proposed
 priority: medium
 type: design
 owner: jaime
 milestone: none
 created_at: 2026-12-07
-updated_at: 2026-12-07
+updated_at: 2026-12-08
 blockers: []
 depends_on: [ISSUE-0012]
 ---
@@ -19,7 +19,7 @@ public header or version promise. L6 and the later work left questions that a pu
 answer. This issue gathers them. **It takes no architectural decision in advance**: each point is
 to be judged from real consumers, as the maintainer's guideline 6 of ISSUE-0012 asks.
 
-# Points to settle (none decided)
+# Original points to settle
 
 - **Modularization:** the library is monolithic, so a plain program pays for code it does not use
   (principle 22, [L6](../research/2026-12-05-l6-cost.md)). Whether, and how, to split it:
@@ -48,7 +48,23 @@ the ABI checks).
 
 # Not now
 
-No implementation and no ABI freeze until the maintainer opens this front.
+Implementation and ABI stabilization await maintainer approval.
+
+# Proposal under review (2026-12-08)
+
+The [joint architecture proposal](../../docs/client-execution-and-transports.md) evaluates
+the existing vectors, native completion mechanisms and cost of incorporating the hub.
+The proposed first delivery reuses the hub's execution experience for a bounded,
+optional MCP-owned HTTP client. It preserves the synchronous path and defines retained
+results, owner-task wake and drain, and quiescence before disposal. The managed catalog
+and reconnect policy follow over the same execution path.
+
+ISSUE-0019 supplies transport requirements to the provisional contract before public
+ABI selection. D4 can resume after the single-peer HTTP composition gate and review
+of the pinned experimental SDK. The other bindings and public ABI stabilization can
+follow. Evaluate publication, plaintext enforcement, SDK compatibility and packaging
+as recorded in the proposal. The two Ash findings are tracked independently in
+[ISSUE-0032](ISSUE-0032.md) and [ISSUE-0033](ISSUE-0033.md).
 
 # Log
 
@@ -56,3 +72,5 @@ No implementation and no ABI freeze until the maintainer opens this front.
 - 2026-12-07: from ISSUE-0010 and ISSUE-0027 (closed), recorded here: the plaintext policy (TLS or
   `LABPLAIN` off loopback) lives in the programs' shared `src/app/mcp_secopt`. Whether mcp.library
   should enforce it is to be judged with the ABI. No decision is taken.
+
+- 2026-12-08: joint investigation recorded. Proposal and implementation sequence await review.

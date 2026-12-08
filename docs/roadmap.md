@@ -15,7 +15,7 @@ Status (2026-12-07): the gates' internal work is closed in ISSUE-0001 (core), 00
 0003 (hosted server) and 0012 (the internal mcp.library, L1 to L6). M3's DNS-SD is in ISSUE-0014, done. ISSUE-0004 ran the official conformance
 tool for both revisions and the Inspector (done 2026-12-07); no full conformance is claimed. OAuth is
 an evaluation in the backlog ([ISSUE-0031](../AI_context/issues/ISSUE-0031.md)). The public ABI is not stable ([ISSUE-0030](../AI_context/issues/ISSUE-0030.md),
-backlog). Plaintext off loopback needs TLS or the lab's `LABPLAIN`
+proposal under review). Plaintext off loopback needs TLS or the lab's `LABPLAIN`
 ([ISSUE-0010](../AI_context/issues/ISSUE-0010.md), done 2026-12-07). `ardamcp` has TLS, Bearer and
 https publication ([ISSUE-0027](../AI_context/issues/ISSUE-0027.md), done).
 
@@ -34,3 +34,11 @@ This workstream is not a gate in the table above and does not change it. Plan an
 Neither phase waits for aros-websockets, the TLS consolidation or the m68k entropy work: those stay
 independent fronts. The example is not part of
 mcp.library's ABI.
+
+## Native client and transports (proposal under review)
+
+The [joint investigation](client-execution-and-transports.md) proposes bounded native
+outbound execution and staged integration of the hub under ISSUE-0030. ISSUE-0019
+supplies stdio and Exec requirements before ABI stabilization. D4 can resume on the
+verified experimental HTTP client and deferred-provider composition gate. The local
+bindings and public SDK review follow their own acceptance gates.
