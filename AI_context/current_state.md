@@ -19,8 +19,11 @@ compatibility run. Stage D is authorized for Streamable HTTP SSE, native stdio a
 roles, a bidirectional stdio/Exec adapter, and native WS/WSS in both roles.
 The first [stage D increment](research/2026-12-08-stage-d-sse-resume.md)
 covers bounded legacy SSE client resumption and passes the official
-`sse-retry` scenario. Stage E awaits the Stage D review and consolidated
-qualification assessment.
+`sse-retry` scenario. The [stdio framing and message tests](research/2026-12-08-stage-d-stdio.md)
+exercise direct host and native DOS pipes; library execution and cancellation
+are still in D. The [post-D sequence](../docs/client-execution-and-transports.md#sequence-after-stage-d)
+places the OpenCode review and the consolidated assessment before any
+pre-ABI interventions and stage E.
 [Joint plan](../docs/client-execution-and-transports.md)
 
 ## Previous state (2026-12-07)

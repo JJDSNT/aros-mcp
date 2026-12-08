@@ -99,34 +99,24 @@ static void mirror(sbuf *b, const mcp_doc *s, int schema, const mcp_doc *a, int 
     }
 }
 
-enum { K_REQUEST, K_INIT, K_NOTE };
-
-static size_t build(const mcp_peer *peer, int id, const char *method, const char *tool, const char *args,
-                    const mcp_doc *schema, int schema_node, mcp_span cursor, char *out, size_t cap, int kind)
+size_t mcp_client_message(const mcp_peer *peer, int id, const char *method, const char *tool,
+                          mcp_span args, mcp_span cursor, char *out, size_t cap, int kind)
 {
-    mcp_node an[128];
-    mcp_doc ad;
     mcp_writer w;
-    sbuf b;
-    size_t room;
-
-    if (args && (mcp_json_parse(args, strlen(args), an, 128, &ad) != MCP_JSON_OK || an[0].type != MCP_J_OBJ))
-        return 0;
-    /* The body is built first, at the front, then moved behind the head. */
     mcp_w_init(&w, out, cap);
     mcp_w_obj(&w);
     mcp_w_key(&w, "jsonrpc");
     mcp_w_cstr(&w, "2.0");
-    if (kind != K_NOTE) {
+    if (kind != MCP_MSG_NOTIFICATION) {
         mcp_w_key(&w, "id");
         mcp_w_int(&w, id);
     }
     mcp_w_key(&w, "method");
     mcp_w_cstr(&w, method);
-    if (kind == K_NOTE) goto body_done;
+    if (kind == MCP_MSG_NOTIFICATION) goto body_done;
     mcp_w_key(&w, "params");
     mcp_w_obj(&w);
-    if (kind == K_INIT) {
+    if (kind == MCP_MSG_INITIALIZE) {
         mcp_w_key(&w, "protocolVersion");
         mcp_w_cstr(&w, MCP_LEGACY_VERSION);
         mcp_w_key(&w, "capabilities");
@@ -161,12 +151,9 @@ meta_done:
     if (tool) {
         mcp_w_key(&w, "name");
         mcp_w_cstr(&w, tool);
-        if (args) {
-            mcp_span raw;
-            raw.p = args;
-            raw.n = strlen(args);
+        if (args.p) {
             mcp_w_key(&w, "arguments");
-            mcp_w_raw(&w, raw);
+            mcp_w_raw(&w, args);
         }
     }
     if (cursor.p) {
@@ -177,13 +164,26 @@ params_done:
     mcp_w_obj_end(&w);
 body_done:
     mcp_w_obj_end(&w);
-    if (w.err) return 0;
+    return w.err ? 0 : w.len;
+}
 
-    /* Head into the tail of the buffer, then rotate. */
-    memmove(out + cap - w.len, out, w.len);
-    room = cap - w.len;
+static size_t build(const mcp_peer *peer, int id, const char *method, const char *tool, const char *args,
+                    const mcp_doc *schema, int schema_node, mcp_span cursor, char *out, size_t cap, int kind)
+{
+    mcp_node an[128];
+    mcp_doc ad;
+    mcp_span raw = { args, args ? strlen(args) : 0 };
+    sbuf b;
+    size_t len;
+
+    if (args && (mcp_json_parse(args, raw.n, an, 128, &ad) != MCP_JSON_OK || an[0].type != MCP_J_OBJ))
+        return 0;
+    len = mcp_client_message(peer, id, method, tool, raw, cursor, out, cap, kind);
+    if (!len) return 0;
+    /* Build the HTTP envelope in the same output buffer. */
+    memmove(out + cap - len, out, len);
     b.p = out;
-    b.cap = room;
+    b.cap = cap - len;
     b.len = 0;
     b.bad = 0;
     sstr(&b, "POST ");
@@ -197,7 +197,7 @@ body_done:
         sstr(&b, peer->bearer);
         sstr(&b, "\r\n");
     }
-    if (kind == K_INIT) ;                   /* the version is in the body; no session yet */
+    if (kind == MCP_MSG_INITIALIZE) ;                   /* the version is in the body; no session yet */
     else if (peer->legacy) {
         sstr(&b, "MCP-Protocol-Version: ");
         sstr(&b, peer->lversion ? peer->lversion : MCP_LEGACY_VERSION);
@@ -219,30 +219,30 @@ body_done:
         if (schema && args) mirror(&b, schema, schema_node, &ad, 0);
     }
     sstr(&b, "Content-Length: ");
-    snum(&b, w.len);
+    snum(&b, len);
     sstr(&b, "\r\n\r\n");
     if (b.bad) return 0;
-    memmove(out + b.len, out + cap - w.len, w.len);
-    return b.len + w.len;
+    memmove(out + b.len, out + cap - len, len);
+    return b.len + len;
 }
 
 size_t mcp_client_request(const mcp_peer *peer, int id, const char *method, const char *tool,
                           const char *args, const mcp_doc *schema, int schema_node, char *out, size_t cap)
 {
     mcp_span none = { NULL, 0 };
-    return build(peer, id, method, tool, args, schema, schema_node, none, out, cap, K_REQUEST);
+    return build(peer, id, method, tool, args, schema, schema_node, none, out, cap, MCP_MSG_REQUEST);
 }
 
 size_t mcp_client_initialize(const mcp_peer *peer, int id, char *out, size_t cap)
 {
     mcp_span none = { NULL, 0 };
-    return build(peer, id, "initialize", NULL, NULL, NULL, -1, none, out, cap, K_INIT);
+    return build(peer, id, "initialize", NULL, NULL, NULL, -1, none, out, cap, MCP_MSG_INITIALIZE);
 }
 
 size_t mcp_client_initialized(const mcp_peer *peer, char *out, size_t cap)
 {
     mcp_span none = { NULL, 0 };
-    return build(peer, 0, "notifications/initialized", NULL, NULL, NULL, -1, none, out, cap, K_NOTE);
+    return build(peer, 0, "notifications/initialized", NULL, NULL, NULL, -1, none, out, cap, MCP_MSG_NOTIFICATION);
 }
 
 static int cursor_ok(const char *p, size_t n)
@@ -324,7 +324,7 @@ size_t mcp_client_list(const mcp_peer *peer, int id, const mcp_doc *last, int re
         if (n < 0 || last->nodes[n].type != MCP_J_STR) return 0;
         cursor = mcp_json_raw(last, n);
     }
-    return build(peer, id, "tools/list", NULL, NULL, NULL, -1, cursor, out, cap, K_REQUEST);
+    return build(peer, id, "tools/list", NULL, NULL, NULL, -1, cursor, out, cap, MCP_MSG_REQUEST);
 }
 
 /* ---- x-mcp-header rules for tools/list ---- */
@@ -485,15 +485,17 @@ static void head_done(mcp_rx *rx)
 }
 
 /* Is the message in buf the answer to our request? */
-static int ours(mcp_rx *rx, mcp_doc *d)
+static int answer_id(const mcp_doc *d, int id)
 {
     int64_t v;
-    int n;
-    if (mcp_json_parse(rx->buf, rx->len, rx->nodes, rx->node_cap, d) != MCP_JSON_OK ||
-        d->nodes[0].type != MCP_J_OBJ || mcp_json_get(d, 0, "method") >= 0)
-        return 0;
-    n = mcp_json_get(d, 0, "id");
-    return n >= 0 && d->nodes[n].type == MCP_J_NUM && mcp_json_int(d, n, &v) == MCP_INT_OK && v == rx->id;
+    int n = mcp_json_get(d, 0, "id");
+    return n >= 0 && d->nodes[n].type == MCP_J_NUM && mcp_json_int(d, n, &v) == MCP_INT_OK && v == id;
+}
+
+static int answer_envelope(const char *buf, size_t len, mcp_node *nodes, int cap, mcp_doc *d)
+{
+    return mcp_json_parse(buf, len, nodes, cap, d) == MCP_JSON_OK &&
+           d->nodes[0].type == MCP_J_OBJ && mcp_json_get(d, 0, "method") < 0;
 }
 
 static void sse_resume_field(mcp_sse_resume *resume, const char *p, size_t n)
@@ -557,7 +559,8 @@ static void body_byte(mcp_rx *rx, char c)
             rx->resume->has_pending = 0;
         }
         rx->len = rx->line ? rx->line - 1 : 0;      /* last newline */
-        if (rx->has_data && ours(rx, &d)) { rx->st = S_DONE; return; }
+        if (rx->has_data && answer_envelope(rx->buf, rx->len, rx->nodes, rx->node_cap, &d) &&
+            answer_id(&d, rx->id)) { rx->st = S_DONE; return; }
         rx->len = rx->line = 0;
         rx->has_data = 0;
         return;
@@ -644,21 +647,19 @@ int mcp_rx_feed(mcp_rx *rx, const char *p, size_t n)
            rx->st == S_LIMIT ? MCP_RX_LIMIT : MCP_RX_MORE;
 }
 
-int mcp_rx_answer(mcp_rx *rx, mcp_doc *d, int *node)
+static int decode_answer(const mcp_doc *d, int id, int allow_unidentified, int *node)
 {
     int64_t code;
     int e, r, t, mine;
-    if (rx->st != S_DONE) return MCP_C_INVALID;
-    mine = ours(rx, d);
-    if (d->count == 0 || d->nodes[0].type != MCP_J_OBJ ||
-        !mcp_json_str_eq(d, mcp_json_get(d, 0, "jsonrpc"), "2.0", 3))
+    if (!mcp_json_str_eq(d, mcp_json_get(d, 0, "jsonrpc"), "2.0", 3))
         return MCP_C_INVALID;
+    mine = answer_id(d, id);
     e = mcp_json_get(d, 0, "error");
     r = mcp_json_get(d, 0, "result");
     if ((e >= 0) == (r >= 0)) return MCP_C_INVALID;
     if (e >= 0) {
         /* An error may lack the id when the server could not read it. */
-        if (!mine && mcp_json_get(d, 0, "id") >= 0) return MCP_C_INVALID;
+        if (!mine && (!allow_unidentified || mcp_json_get(d, 0, "id") >= 0)) return MCP_C_INVALID;
         t = mcp_json_get(d, e, "code");
         if (!is_type(d, t, MCP_J_NUM) || mcp_json_int(d, t, &code) != MCP_INT_OK ||
             !is_type(d, mcp_json_get(d, e, "message"), MCP_J_STR))
@@ -666,10 +667,29 @@ int mcp_rx_answer(mcp_rx *rx, mcp_doc *d, int *node)
         *node = e;
         return MCP_C_ERROR;
     }
-    if (!mine || rx->status != 200 || !is_type(d, r, MCP_J_OBJ)) return MCP_C_INVALID;
+    if (!mine || !is_type(d, r, MCP_J_OBJ)) return MCP_C_INVALID;
     t = mcp_json_get(d, r, "resultType");
     /* We declare no capability that could make input_required legitimate. */
     if (t >= 0 && !mcp_json_str_eq(d, t, "complete", 8)) return MCP_C_INVALID;
     *node = r;
     return MCP_C_RESULT;
+}
+
+
+int mcp_client_message_answer(const char *buf, size_t len, int id, mcp_node *nodes, int cap,
+                              mcp_doc *d, int *node)
+{
+    if (!answer_envelope(buf, len, nodes, cap, d)) return MCP_C_INVALID;
+    return decode_answer(d, id, 0, node);
+}
+
+int mcp_rx_answer(mcp_rx *rx, mcp_doc *d, int *node)
+{
+    int kind, result;
+    if (rx->st != S_DONE || !answer_envelope(rx->buf, rx->len, rx->nodes, rx->node_cap, d))
+        return MCP_C_INVALID;
+    kind = decode_answer(d, rx->id, 1, &result);
+    if (kind == MCP_C_RESULT && rx->status != 200) return MCP_C_INVALID;
+    if (kind != MCP_C_INVALID) *node = result;
+    return kind;
 }

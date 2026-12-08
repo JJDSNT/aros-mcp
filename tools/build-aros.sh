@@ -36,6 +36,8 @@ $cc -o "$out/memhog" tests/aros/memhog.c
 $cc -o "$out/starttest" tests/aros/starttest.c src/net/mcp_loop.c $core
 [ "$nodnssd" = 1 ] || $cc -o "$out/pubtest" tests/aros/pubtest.c src/net/mcp_loop.c src/net/plat_aros.c $core
 $cc -o "$out/uptime" tests/aros/uptime.c
+$cc -o "$out/stdio_peer" tests/host/stdio_peer.c src/transport/mcp_stdio.c $core
+$cc -o "$out/stdio_pair" tests/aros/stdio_pair.c
 $cc -o "$out/holdmidi" tests/aros/holdmidi.c
 $cc -o "$out/modhost" tests/aros/modhost.c src/net/mcp_loop.c src/net/plat_aros.c $core
 $cc -fno-tree-loop-distribute-patterns -nostartfiles -nostdlib -o "$out/modasync" tests/aros/modasync.c

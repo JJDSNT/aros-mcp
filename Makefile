@@ -11,6 +11,14 @@ B = build
 NET = src/net/mcp_loop.c src/net/plat_posix.c
 all: $(B)/mcpcall $(B)/test_client $(B)/test_core $(B)/test_pool $(B)/test_prov $(B)/test_ledger $(B)/test_park $(B)/test_parity $(B)/test_start $(B)/test_clock $(B)/two_loops $(B)/two_loops_tsan $(B)/fuzz $(B)/json_cli $(B)/posix_server $(B)/posix_server_tsan
 
+.PHONY: test-stdio
+STDIO = src/transport/mcp_stdio.c
+$(B)/stdio_peer: tests/host/stdio_peer.c $(DEPS) $(STDIO) src/transport/mcp_stdio.h
+	@mkdir -p $(B)
+	$(CC) $(WARN) $(SAN) -o $@ $< $(STDIO) $(CORE)
+test-stdio: $(B)/stdio_peer
+	python3 tests/host/stdio_check.py $(B)/stdio_peer
+
 $(B)/mcpcall: src/app/mcpcall.c $(DEPS) src/net/mcp_call.c $(NET)
 	@mkdir -p $(B)
 	$(CC) $(WARN) $(SAN) -o $@ $< $(CORE) src/net/mcp_call.c src/net/plat_posix.c -lpthread
@@ -89,6 +97,10 @@ $(ERAPY):
 $(B)/era-node/node_modules:
 	mkdir -p $(B)/era-node && cd $(B)/era-node && npm init -y >/dev/null && \
 	  npm install --silent @modelcontextprotocol/sdk@1.32.2 @modelcontextprotocol/server-everything@2026.8.31
+.PHONY: test-stdio-sdk
+test-stdio-sdk: $(B)/stdio_peer $(B)/era-node/node_modules
+	cp tests/host/stdio_sdk.mjs $(B)/era-node/stdio_sdk.mjs
+	python3 tests/host/stdio_check.py $(B)/stdio_peer $(B)/era-node/stdio_sdk.mjs
 # D2: the client, kept across runs (ASan, TSAN; TLS in a build with mbedTLS, in test-era-tls).
 $(B)/era_client: tests/host/era_client.c $(DEPS) $(NET) src/net/mcp_call.c $(wildcard src/net/*.h)
 	$(CC) $(WARN) $(SAN) -o $@ $< $(CORE) $(NET) src/net/mcp_call.c -lpthread

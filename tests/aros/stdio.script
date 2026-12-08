@@ -1,0 +1,23 @@
+; Direct stdio over DOS pipes in both roles, with no MCP gateway.
+Stack 32768
+Echo >SYS:out/stage.modern-start x
+C:stdio_pair >SYS:out/modern.log modern
+Echo >SYS:out/stage.legacy-start x
+C:stdio_pair >SYS:out/legacy.log legacy
+Set rounds 0
+Lab again
+If EXISTS SYS:out/modern.eof
+  If EXISTS SYS:out/legacy.eof
+    Skip complete
+  EndIf
+EndIf
+Eval $rounds + 1 TO ENV:rounds
+If VAL $rounds GT 10
+  Echo >SYS:out/stage.eof-timeout x
+  Skip end
+EndIf
+Wait 1
+Skip again BACK
+Lab complete
+Echo >SYS:out/stage.complete x
+Lab end

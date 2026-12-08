@@ -18,6 +18,12 @@ typedef struct {
     const char *bearer;
 } mcp_peer;
 
+/* Shared JSON-RPC encoding. args is an already validated JSON object or
+ * absent; cursor is an already validated JSON string or absent. */
+enum { MCP_MSG_REQUEST, MCP_MSG_INITIALIZE, MCP_MSG_NOTIFICATION };
+size_t mcp_client_message(const mcp_peer *peer, int id, const char *method, const char *tool,
+                          mcp_span args, mcp_span cursor, char *out, size_t cap, int kind);
+
 /* initialize (2025-11-25, capabilities {}, clientInfo) and notifications/initialized. */
 size_t mcp_client_initialize(const mcp_peer *peer, int id, char *out, size_t cap);
 size_t mcp_client_initialized(const mcp_peer *peer, char *out, size_t cap);
@@ -84,6 +90,9 @@ void mcp_rx_init(mcp_rx *rx, int id, char *buf, size_t cap, mcp_node *nodes, int
 int mcp_rx_feed(mcp_rx *rx, const char *p, size_t n);
 
 enum { MCP_C_RESULT, MCP_C_ERROR, MCP_C_INVALID };
+/* Headerless response decoder. Both results and errors must match id. */
+int mcp_client_message_answer(const char *buf, size_t len, int id, mcp_node *nodes, int cap,
+                              mcp_doc *d, int *node);
 /* After DONE: MCP_C_RESULT with *node the result object, MCP_C_ERROR with
  * *node the error object, else MCP_C_INVALID. */
 int mcp_rx_answer(mcp_rx *rx, mcp_doc *d, int *node);
