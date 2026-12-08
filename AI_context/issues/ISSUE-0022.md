@@ -1,13 +1,13 @@
 ---
 id: ISSUE-0022
 title: "Dual-era follow-ups: deferred protocol limitations of ISSUE-0021"
-status: backlog
+status: doing
 priority: medium
 type: feature
 owner: jaime
 milestone: none
 created_at: 2026-12-06
-updated_at: 2026-12-07
+updated_at: 2026-12-08
 blockers: []
 depends_on: [ISSUE-0021]
 ---
@@ -20,7 +20,7 @@ with these limitations stated ([ADR 013](../../docs/adr-013.md), notes
 None blocks the measured interoperability (the Python and TypeScript SDKs, server-everything,
 Claude Code's own client). Each needs evidence before it is changed.
 
-# What (deferred, not scheduled)
+# Remaining transport and protocol work
 
 Server, legacy era:
 1. **A closed connection still cancels** a legacy request (2025-11-25 says it SHOULD NOT be taken
@@ -68,3 +68,10 @@ Elsewhere:
   Our client does not reconnect by GET after a graceful SSE close; resumable legacy streams
   (item 1) are missing on the client side too. Two server warnings about no session id belong to
   items 1 and 3.
+
+- 2026-12-08: stage D added bounded client resumption for an established legacy
+  POST stream with a committed event ID. One GET uses the original authority,
+  negotiated version, session, credentials and deadline. The POST is never
+  repeated. The official `sse-retry` scenario passed all three checks. Legacy
+  server resumption, explicit cancellation, unprompted streams and reverse
+  requests remain open. [Qualification](../research/2026-12-08-stage-d-sse-resume.md)

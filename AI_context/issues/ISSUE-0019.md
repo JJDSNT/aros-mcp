@@ -1,7 +1,7 @@
 ---
 id: ISSUE-0019
-title: "More transports for mcp.library: stdio and Exec message ports"
-status: ready
+title: "More transports for mcp.library and Streamable HTTP SSE consolidation"
+status: doing
 priority: medium
 type: feature
 owner: jaime
@@ -57,7 +57,7 @@ Both reuse what exists; nothing of the protocol is written twice:
 
 ## A stdio adapter as a bridge to Exec endpoints
 
-To evaluate: a small program that an agent on the command line starts as its stdio server, which
+The initial stdio-to-Exec mode is a small program that an agent on the command line starts as its stdio server, which
 forwards each message to a shared endpoint on an Exec port, so that one endpoint (one set of
 providers, one policy) serves local programs and command-line agents alike. Questions: identity
 and policy of the bridged client (the endpoint's decision, not the bridge's claim), cancellation
@@ -87,8 +87,8 @@ a common bounded message boundary before public vector design in ISSUE-0030. It 
 stdio with process ownership and per-request protocol cancellation, then cooperative
 Exec IPC with retained endpoint references, bounded admission and explicit message
 return. Both roles reuse protocol and provider execution. Exec completion signaling
-belongs to the async interface and can be used with any binding. Named ports and the
-stdio-to-Exec bridge remain conditional on demonstrated ownership and authority.
+belongs to the async interface and can be used with any binding. Named ports require demonstrated lifetime and authority. The expanded scope
+below requires the bridge and defines its acceptance gate.
 
 ISSUE-0012 completed L1–L6. HTTP async qualification and D4 can proceed without waiting
 for either local binding. Keep the ABI provisional through both binding prototypes.
@@ -106,12 +106,30 @@ Implementation follows the approved sequence. Local binding work follows the HTT
 ## Acceptance and sequencing (2026-12-08)
 
 The maintainer accepted stages A and B at `108b600` within the demonstrated
-scope and authorized C. D awaits review of C. SMP, native async TLS, whole-path
+scope and authorized C. SMP, native async TLS, whole-path
 stack high-water and independent SDK qualification remain open. The unchanged
 m68k call memory plateau check also failed with the same samples in the unmodified
 baseline. The D4 review belongs in aros-agents.
 [Scope and original artifacts](../research/2026-12-08-http-async-a-b.md)
 
-The C candidate is recorded in [stage C evidence](../research/2026-12-08-managed-client-c.md).
-Transport implementation remains at the D review boundary. The coordinator
-uses a native clock and wait path separate from the HTTP execution workers.
+The maintainer accepted C at `931204e` within the scope of the native and host
+runs. The coordinator uses a native clock and wait path separate from the HTTP
+execution workers. [Stage C evidence](../research/2026-12-08-managed-client-c.md)
+
+## Authorized stage D scope
+
+Qualify both roles of stdio, Exec Message Ports, and the custom native WS/WSS
+binding. Add a selectable bridge from conventional stdio clients to Exec services
+and from native Exec clients to conventional stdio servers. Exercise both paths
+with cancellation, peer and process loss, bounded admission and safe close.
+Consolidate Streamable HTTP SSE for both supported eras with ISSUE-0005,
+ISSUE-0011 and ISSUE-0022. Use the common MCP core and preserve the stage B
+experimental reference. [Implementation sequence and acceptance](../../docs/client-execution-and-transports.md#stage-d-bindings-and-qualification)
+
+
+## Stage D evidence
+
+The [first SSE client increment](../research/2026-12-08-stage-d-sse-resume.md)
+passed the official 2025-11-25 `sse-retry` fixture and the native plaintext
+client fixture on hosted x86_64 and m68k. The acceptance gate remains open
+for the remaining SSE work and all new bindings.

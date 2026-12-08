@@ -97,7 +97,7 @@ m68k call memory plateau check also failed with the same samples in the unmodifi
 baseline. The D4 review belongs in aros-agents.
 [Scope and original artifacts](../research/2026-12-08-http-async-a-b.md)
 
-## Stage C candidate
+## Stage C acceptance
 
 The optional [managed client](../../docs/experimental-managed-client.md)
 incorporates the reusable hub's scheduler, catalogs and reconnection policy
@@ -105,4 +105,7 @@ with a native coordinator and shared execution pool. The [review evidence](../re
 covers native hosted and m68k runs, host and OpenCode regressions, stack and
 memory measurements, and binary compatibility with the accepted B pin.
 SMP, managed TLS, independent SDK and whole-path worst-case stack qualification
-remain open. Stage D awaits maintainer review.
+remain open. The maintainer accepted C at `931204e` within the demonstrated
+scope. Stage D is authorized under ISSUE-0019. Stage E remains gated on that
+review and the consolidated qualification assessment. Its deliverables include
+the public ABI, headers, vectors, SDK and AROS-style library AutoDocs.

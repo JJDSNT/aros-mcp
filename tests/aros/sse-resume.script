@@ -1,0 +1,11 @@
+; Stage D: a legacy SSE POST whose result is delivered only on the resumed GET.
+Copy C:mcp.library LIBS:
+Execute SYS:System/Network/AROSTCP/S/startnet
+Wait 10
+Echo >SYS:out/go x
+Wait 3
+Set MCP_ERA legacy
+Set MCP_TIMEOUT 6000
+Set MCP_ELAPSED 1
+C:mcpcall >SYS:out/sse-result 192.168.166.1 19100 /mcp tools/call count "{}"
+Echo >SYS:out/sse-finished x

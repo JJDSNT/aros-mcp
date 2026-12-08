@@ -51,12 +51,25 @@ int mcp_client_tool_ok(const mcp_doc *d, int tool);
 enum { MCP_RX_MORE, MCP_RX_DONE, MCP_RX_BAD, MCP_RX_LIMIT };
 #define MCP_SID_MAX 128             /* a session id longer than this is refused */
 
+#define MCP_SSE_ID_MAX 128
 typedef struct {
+    char cursor[MCP_SSE_ID_MAX + 1];
+    char pending[MCP_SSE_ID_MAX + 1];
+    unsigned long retry_ms;
+    int has_pending;
+} mcp_sse_resume;
+
+/* Legacy Streamable HTTP GET. The cursor must fit the header-safe subset. */
+size_t mcp_client_resume(const mcp_peer *peer, const char *cursor, char *out, size_t cap);
+
+typedef struct {
+    mcp_sse_resume *resume;          /* optional, caller-owned state for one POST stream */
     char *buf;                      /* head while it is read, then one message */
     size_t cap, len;
     mcp_node *nodes;
     int node_cap;
     int id, status, sse, framing, st;
+    int stream_ended;               /* SSE ended without the matching answer */
     size_t left;                    /* bytes of the body or chunk */
     size_t line;                    /* SSE: start of the current line */
     size_t total;                   /* whole body, bounded */

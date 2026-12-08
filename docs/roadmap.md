@@ -46,7 +46,11 @@ bindings and public SDK review follow their own acceptance gates.
 The stage B review also records the independent ISSUE-0032 and ISSUE-0033 results and any outstanding validation.
 
 The [A/B evidence](../AI_context/research/2026-12-08-http-async-a-b.md) records
-the native composition runs and experimental artifacts. The maintainer accepted A and B at `108b600` within the demonstrated scope and authorized C. Stage D awaits review of C.
+the native composition runs and experimental artifacts. The maintainer accepted A and B at `108b600` within the demonstrated scope and authorized C. The maintainer accepted C at `931204e` within its demonstrated scope and authorized D.
+D prioritizes standard Streamable HTTP SSE and stdio, then qualifies Exec, the
+bidirectional stdio/Exec bridge and native WS/WSS. E is gated on the review of D
+and its consolidated technical findings. E includes ABI stabilization, consistent
+headers, vectors and SDK, and native AROS-style library AutoDocs.
 
 The [stage C candidate](../AI_context/research/2026-12-08-managed-client-c.md)
 adds optional managed HTTP peers and a shared worker pool. Its scope and

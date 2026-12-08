@@ -16,7 +16,7 @@ py = sys.executable
 node_dir = os.environ.get("ERA_NODE", os.path.join(here, "..", "..", "build", "era-node"))
 scratch = os.environ.get("ERA_SCRATCH", os.path.join(here, "..", "..", "build", "era-scratch"))
 os.makedirs(scratch, exist_ok=True)
-OK, TIMEOUT, BREAK, STALE, ERA = 0, 3, 4, 11, 12
+OK, TIMEOUT, BREAK, CLOSED, STALE, ERA = 0, 3, 4, 5, 11, 12
 RESULT, ERROR, INVALID = 0, 1, 2
 MODERN, LEGACY = 1, 2
 fails = 0
@@ -112,6 +112,27 @@ def ok_run(r, era, probes, inits, text=None, legacy_shape=None):
     if legacy_shape is True: good = good and '"resultType"' not in r["answer"]
     if legacy_shape is False: good = good and '"resultType":"complete"' in r["answer"]
     return good
+
+
+# A closed legacy POST stream can be resumed without repeating the tool.
+for response in ("ok", "refuse"):
+    s = stub("--session", "--resume", response, "--retry-ms", "80")
+    r = run(s, "legacy", "call:count:{}")
+    observed = stats(s)
+    check(f"legacy SSE resume {response}: one POST and one GET with the committed cursor",
+          len(r) == 1 and r[0]["rc"] == (OK if response == "ok" else CLOSED) and r[0]["sent"] == 1
+          and r[0]["elapsed"] >= 80 and observed["executed_calls"] == 1
+          and observed["received"].get("tools/call") == 1 and observed["received"].get("GET") == 1, r)
+    s.stop()
+
+for stop, expected in ((0, TIMEOUT), (150, BREAK)):
+    s = stub("--session", "--resume", "ok", "--retry-ms", "2000")
+    r = run(s, "legacy", "call:count:{}", timeout=500 if not stop else 3000, cancel=stop)
+    observed = stats(s)
+    check("legacy SSE retry delay respects " + ("cancellation" if stop else "original deadline"),
+          len(r) == 1 and r[0]["rc"] == expected and r[0]["sent"] == 1
+          and observed["executed_calls"] == 1 and "GET" not in observed["received"], r)
+    s.stop()
 
 
 # ---- ours, dual-era ----

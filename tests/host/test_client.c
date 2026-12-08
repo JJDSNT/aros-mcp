@@ -41,6 +41,29 @@ static int feed(const char *s, size_t cap, int eof)
 #define CLOSE(b) H "\r\n" b
 #define R(b) feed(CLOSE(b), 4096, 1)
 
+static void t_sse_resume(void)
+{
+    static const char bytes[] = S "\r\nretry: 90\r\nid: a:b\rdata:\r\r"
+        "retry: 2x\nid: ignored\0value\n\nid: incomplete\n";
+    static const char reset[] = S "\r\nid: token\n\nid\n\n";
+    char buf[512];
+    mcp_sse_resume resume = {0};
+    size_t i;
+    mcp_rx_init(&rx, 7, buf, sizeof buf, N, 512);
+    rx.resume = &resume;
+    for (i = 0; i < sizeof bytes - 1; i++) {
+        st = mcp_rx_feed(&rx, bytes + i, 1);
+        if (st != MCP_RX_MORE) break;
+    }
+    CHECK(i == sizeof bytes - 1);
+    CHECK(mcp_rx_feed(&rx, NULL, 0) == MCP_RX_BAD && rx.stream_ended);
+    CHECK(!strcmp(resume.cursor, "a:b") && resume.retry_ms == 90);
+    memset(&resume, 0, sizeof resume);
+    mcp_rx_init(&rx, 7, buf, sizeof buf, N, 512);
+    rx.resume = &resume;
+    CHECK(mcp_rx_feed(&rx, reset, sizeof reset - 1) == MCP_RX_MORE && !resume.cursor[0]);
+}
+
 static void t_rx(void)
 {
     char b[512];
@@ -268,7 +291,7 @@ static void t_era(void)
 
 int main(void)
 {
-    t_rx(); t_request(); t_tools(); t_era();
+    t_rx(); t_sse_resume(); t_request(); t_tools(); t_era();
     /* noise: no crash, no hang */
     {
         unsigned s = 1;

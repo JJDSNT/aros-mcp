@@ -125,6 +125,50 @@ int mcp_call_tls(plat *p, uint32_t ip, uint16_t port, const char *req, size_t le
 
 static long left_ms(const mcp_run *r, uint32_t start) { return r->timeout - (long)(plat_ms(r->p) - start); }
 
+/* Resume only an established legacy request, on the original origin and
+ * deadline. One GET is allowed. No resubmission of the original POST. */
+static int legacy_exchange(mcp_run *r, uint32_t start, size_t n, mcp_rx *rx, mcp_run *operation)
+{
+    mcp_sse_resume resume = {0};
+    long left = left_ms(r, start);
+    uint32_t ended;
+    int rc;
+    if (left <= 0) return MCP_CALL_TIMEOUT;
+    rx->resume = &resume;
+    rc = call_wire(r->p, r->ip, r->port, r->req, n, rx, left, r->tls, operation);
+    rx->resume = NULL;
+    if (rx->status != 200 || !rx->sse || !resume.cursor[0] ||
+        (rc != MCP_CALL_CLOSED && !rx->stream_ended))
+        return rc;
+
+    n = mcp_client_resume(r->peer, resume.cursor, r->req, r->reqcap);
+    if (!n) return MCP_CALL_LIMIT;
+
+    ended = plat_ms(r->p);
+    for (;;) {
+        fd_set rd, wr;
+        long delay = (long)resume.retry_ms - (long)(plat_ms(r->p) - ended);
+        left = left_ms(r, start);
+        if (left <= 0) return MCP_CALL_TIMEOUT;
+        if (delay <= 0) break;
+        FD_ZERO(&rd);
+        FD_ZERO(&wr);
+        if (plat_select(r->p, 0, &rd, &wr, delay < left ? delay : left) & PLAT_BREAK)
+            return MCP_CALL_BREAK;
+    }
+
+    mcp_rx_init(rx, rx->id, rx->buf, rx->cap, rx->nodes, rx->node_cap);
+    rc = call_wire(r->p, r->ip, r->port, r->req, n, rx, left, r->tls, NULL);
+    /* A refusal on GET says nothing about the effect of the earlier POST.
+     * Prevent the era/session fallback from treating it as a POST refusal. */
+    if (rx->status != 200 || !rx->sse) {
+        rx->status = 200;
+        return rc == MCP_CALL_BREAK || rc == MCP_CALL_TIMEOUT || rc == MCP_CALL_LIMIT ?
+               rc : MCP_CALL_CLOSED;
+    }
+    return rc;
+}
+
 /* One exchange; the answer read into ans. */
 static int exchange(mcp_run *r, uint32_t start, size_t n, mcp_rx *rx, int id, char *buf, size_t cap,
                     mcp_node *nodes, int ncap, mcp_run *operation)
@@ -134,7 +178,9 @@ static int exchange(mcp_run *r, uint32_t start, size_t n, mcp_rx *rx, int id, ch
     if (!n) return MCP_CALL_BADARGS;
     if (left <= 0) return MCP_CALL_TIMEOUT;
     {
-        int rc = call_wire(r->p, r->ip, r->port, r->req, n, rx, left, r->tls, operation);
+        int rc = id && r->era->era == MCP_ERA_LEGACY && r->era->version ?
+                 legacy_exchange(r, start, n, rx, operation) :
+                 call_wire(r->p, r->ip, r->port, r->req, n, rx, left, r->tls, operation);
         /* ADR 015: refused for its credentials, never read as an era's answer */
         if ((rc == MCP_CALL_OK || rc == MCP_CALL_PROTOCOL) && rx->status == 401) return MCP_CALL_AUTH;
         return rc;

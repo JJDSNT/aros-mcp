@@ -12,10 +12,15 @@ artifact is available for the separate aros-agents D4 review. The maintainer als
 accepted the ISSUE-0032 and ISSUE-0033 corrections, with independent checks still
 recorded in those issues.
 
-The [stage C candidate](research/2026-12-08-managed-client-c.md) is in
-review. The optional managed client reuses the hub engine and the native HTTP
+The maintainer accepted [stage C](research/2026-12-08-managed-client-c.md) at
+`931204e` within its implemented and qualified scope. The optional managed client reuses the hub engine and the native HTTP
 runner. Hosted and m68k passed the native fixtures and the original B binary
-compatibility run. Stage D awaits maintainer review of C.
+compatibility run. Stage D is authorized for Streamable HTTP SSE, native stdio and Exec in both
+roles, a bidirectional stdio/Exec adapter, and native WS/WSS in both roles.
+The first [stage D increment](research/2026-12-08-stage-d-sse-resume.md)
+covers bounded legacy SSE client resumption and passes the official
+`sse-retry` scenario. Stage E awaits the Stage D review and consolidated
+qualification assessment.
 [Joint plan](../docs/client-execution-and-transports.md)
 
 ## Previous state (2026-12-07)
@@ -279,7 +284,7 @@ what was learned, apart from MCP: [principles](../docs/operation-lifecycle.md).
 | [0016](issues/ISSUE-0016.md) | Evaluate application.library before any new registry | none | doing | high |
 | [0017](issues/ISSUE-0017.md) | Refactor for the provider contract (R1 to R5, R7) | none | done | critical |
 | [0018](issues/ISSUE-0018.md) | ARDA as the first use case of mcp.library | none | done (2026-12-06; limitations recorded) | high |
-| [0019](issues/ISSUE-0019.md) | More transports: stdio and Exec message ports | none | approved plan, binding work pending | medium |
+| [0019](issues/ISSUE-0019.md) | Transport consolidation: SSE, stdio, Exec, bridge and WS/WSS | none | stage D authorized; client SSE increment | medium |
 | [0020](issues/ISSUE-0020.md) | TLS follow-ups: m68k, blocking, provisioning, packaging | none | backlog (after dual-era) | medium |
 | [0021](issues/ISSUE-0021.md) | Dual-era MCP: 2025-11-25 and 2026-07-28, client and server | none | done (D0 to D3) | critical |
 | [0022](issues/ISSUE-0022.md) | Dual-era follow-ups: deferred protocol limitations | none | backlog | medium |

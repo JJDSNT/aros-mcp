@@ -1,5 +1,8 @@
 # Stage C managed HTTP client
 
+The maintainer accepted this delivery at `931204e` within the scope of the
+evidence below and authorized stage D. Outstanding qualification remains open.
+
 2026-12-08 · Candidate for maintainer review · [ISSUE-0030](../issues/ISSUE-0030.md) ·
 [Approved sequence](../../docs/client-execution-and-transports.md)
 

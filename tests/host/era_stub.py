@@ -27,11 +27,14 @@ ap.add_argument("--version", default="2025-11-25")
 ap.add_argument("--slow-probe", type=int, default=0)
 ap.add_argument("--slow-init", type=int, default=0)
 ap.add_argument("--sse", action="store_true")
+ap.add_argument("--resume", choices=("ok", "refuse"))
+ap.add_argument("--retry-ms", type=int, default=25)
 ap.add_argument("--host", default="127.0.0.1")   # the address to listen on (O10: the hosted bench's tap)
 o = ap.parse_args()
 
 lock = threading.Lock()
 stats = {"received": {}, "executed_calls": 0, "sessions_minted": 0, "headers": []}
+resumable = {}          # event id -> (session, version, authorization, response)
 sessions = {}           # id -> tools/* requests carried out
 TOOLS = [{"name": "echo", "description": "Echo", "inputSchema": {"type": "object", "properties": {"text": {"type": "string"}}}},
          {"name": "count", "description": "Counts the calls carried out", "inputSchema": {"type": "object"}}]
@@ -64,7 +67,19 @@ class H(BaseHTTPRequestHandler):
         self.wfile.write(data)
 
     def do_GET(self):
-        self.send(405, b"", "text/plain")
+        if not o.resume:
+            return self.send(405, b"", "text/plain")
+        cursor = self.headers.get("Last-Event-ID")
+        identity = tuple(self.headers.get(k) for k in ("Mcp-Session-Id", "MCP-Protocol-Version", "Authorization"))
+        with lock:
+            stats["received"]["GET"] = stats["received"].get("GET", 0) + 1
+            record = resumable.pop(cursor, None)
+            save()
+        if o.resume == "refuse":
+            return self.send(401, b"Refused GET", "text/plain")
+        if not record or record[:3] != identity or self.path != "/mcp" or self.headers.get("Accept") != "text/event-stream":
+            return self.send(400, b"Unexpected resume headers", "text/plain")
+        return self.send(200, b"data: " + json.dumps(record[3]).encode() + b"\n\n", "text/event-stream")
 
     def do_DELETE(self):
         self.send(405, b"", "text/plain")
@@ -132,7 +147,15 @@ class H(BaseHTTPRequestHandler):
                 sessions[sid] += 1
                 if o.expire_after and sessions[sid] >= o.expire_after:
                     del sessions[sid]
-        return self.send(200, {"jsonrpc": "2.0", "id": mid, "result": r})
+        answer = {"jsonrpc": "2.0", "id": mid, "result": r}
+        if o.resume and m == "tools/call":
+            cursor = uuid.uuid4().hex
+            identity = tuple(self.headers.get(k) for k in ("Mcp-Session-Id", "MCP-Protocol-Version", "Authorization"))
+            with lock:
+                resumable[cursor] = (*identity, answer)
+            return self.send(200, f"retry: {o.retry_ms}\nid: {cursor}\ndata:\n\nid: uncommitted\n".encode(),
+                             "text/event-stream")
+        return self.send(200, answer)
 
 
 save()

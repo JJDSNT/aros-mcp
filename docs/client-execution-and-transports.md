@@ -372,19 +372,88 @@ cancel control need a reserved path so delayed consumers cannot block cleanup.
 | A. HTTP contract and baseline | Record the common message and ownership sketch using HTTP, stdio and Exec as design inputs. Re-run L1–L6 baselines at the reviewed revision. Add deterministic gates for call return vs. dispose, next run, query and expunge. Fix the run ownership boundary while retaining existing blocking call behavior. |
 | B. Native async for one configured peer | Reuse the hub scheduler/worker and cancellation experience over the current HTTP runner. Introduce provisional vectors and an owner wake plus drain, a retained bounded result, and observable quiescence/close. Prove an existing deferred provider and outbound client compose on one native owner. This is the D4 gate. |
 | C. Managed peers | Integrate catalog, refresh, isolation and reconnect policy over the same operations. Keep the compatibility wrapper until host hub and OpenCode attachment parity are demonstrated. Compare lazy components and packaging. Qualify multiple independent contexts and resource accounting across contexts. |
-| D. stdio and Exec | With HTTP fixtures unchanged, qualify neutral protocol ingress/egress via stdio in both roles. Compare supported DOS pipes and their abort semantics. Then qualify cooperative Exec in both roles, with separate tests of completion ports. Prove local operation without TCP. The bounded Exec ownership prototype can proceed independently once A defines the common boundary. |
-| E. SDK and ABI review | Stabilize only after multiple consumers and both local binding prototypes have exercised ownership, peer identity, cancellation and results. Select packaging using native measurements. Publish a header with supported SDK/layout matrix, version plus feature negotiation, register assignments, ownership and deprecation rules. Append vectors or introduce a documented incompatible version when semantics/layout require it. Keep private APIs version-pinned until then. |
+| D. Transport consolidation and expansion | Prioritize Streamable HTTP SSE and stdio. Qualify native Exec, a bidirectional stdio/Exec adapter, and the custom WS/WSS binding in both roles. Retain the HTTP and A–C regressions. See the stage D qualification plan below. |
+| E. SDK and ABI review | Start only after the stage D and consolidated technical review. Stabilize the ABI and consolidate the public headers, vectors, SDK and native AROS-style AutoDocs against the implemented contracts. Select packaging using native measurements. Publish a header with supported SDK/layout matrix, version plus feature negotiation, register assignments, ownership and deprecation rules. Append vectors or introduce a documented incompatible version when semantics/layout require it. Keep private APIs version-pinned until then. |
 
-ISSUE-0030 owns A–C and ABI review. ISSUE-0019 contributes its boundary requirements
-to A and owns its binding prototypes and qualification. No circular implementation
-dependency is required. Keep SSE/subscriptions, MRTR and deferred legacy limitations
-under ISSUE-0005, ISSUE-0011 and ISSUE-0022. These remain known protocol gaps. Modern
-HTTP requires both JSON and SSE in the client, with request-stream cancellation.
-Legacy HTTP uses its own GET/session and explicit cancellation rules. Preserve the
-tested existing HTTP behavior while tracking those gaps. Re-run applicable fixtures and
-report their scope by role, transport, era and method. MRTR continuation, when implemented,
-needs its own contract separate from replay of a lost invocation.
-[Modern Streamable HTTP](https://modelcontextprotocol.io/specification/2026-07-28/basic/transports/streamable-http) · [Existing conformance evidence](../AI_context/research/2026-12-07-i0004-conformance.md)
+ISSUE-0030 owns A–C and public interface review. ISSUE-0019 owns transport
+qualification, including the existing SSE work tracked by ISSUE-0005,
+ISSUE-0011 and ISSUE-0022. The maintainer accepted stage C at `931204e` within
+its demonstrated scope. [Stage C evidence](../AI_context/research/2026-12-08-managed-client-c.md)
+
+### Stage D bindings and qualification
+
+1. **Streamable HTTP SSE.** Keep modern streams request-scoped, support JSON
+   and SSE in the client, and exercise response streaming, allowed related
+   notifications, subscription streams and disconnect cancellation. For the
+   2025-11-25 era exercise explicit cancellation, session scoping, optional GET
+   streams, permitted server requests, and cursor-based reconnect within the
+   original deadline. MRTR continuation has an independent effect contract. The
+   2024 HTTP+SSE transport requires a demonstrated compatibility need.
+   [Modern Streamable HTTP](https://modelcontextprotocol.io/specification/2026-07-28/basic/transports/streamable-http) ·
+   [Legacy Streamable HTTP](https://modelcontextprotocol.io/specification/2025-11-25/basic/transports)
+2. **stdio.** Share JSON-RPC encoding, classification and provider dispatch
+   across transports. Exercise a native client that owns the child's process and
+   DOS handles, and a native server on inherited handles. The pipe handler's
+   lack of `ACTION_WAIT_CHAR` makes read interruption and handle ownership
+   acceptance tests for any packet or independent reader design. Validate UTF-8
+   newline framing, stdout reserved for messages, stderr diagnostics, peer EOF,
+   deadlines and per-request cancellation in both supported eras.
+   [Modern stdio](https://modelcontextprotocol.io/specification/2026-07-28/basic/transports/stdio)
+3. **Exec and stdio interoperability.** Use a cooperative local endpoint with
+   bounded admission, a pinned endpoint reference, and explicit message return
+   before reclamation. Keep transport ports distinct from async completion ports.
+   Start with an optional adapter using the two native bindings over one bounded
+   forwarding path, configured either as stdio server toward an Exec service
+   or as Exec server owning a stdio subprocess. Initially bind one stdio
+   connection to one admitted Exec attachment. Place the child, bounded buffers
+   and outstanding request table under that route's ownership. Shared child
+   multiplexing would require independent identity, version and cancellation
+   evidence. Correlate per route and direction, preserving string and integer
+   JSON-RPC IDs and the native operation identity. Forward negotiated
+   capabilities within an era supported by both legs. Bind authority to the
+   configured endpoint and locally verified ingress context. Reserve forwarding
+   capacity for cancellation and teardown. Exercise both
+   directions without TCP/IP, including requests, permitted reverse requests
+   and notifications, cancel versus completion, saturation, peer exit and
+   late replies. Retain mappings and message storage until both legs quiesce.
+   An in-library bridge is an alternative if native ownership or measurements
+   show the adapter cannot meet these criteria.
+4. **Native WS/WSS.** Qualify RFC 6455 upgrade, framing, fragmentation, control
+   frames, close and TLS for client and server. Document endpoint selection,
+   negotiated binding identifier, one MCP JSON-RPC message per text message,
+   version negotiation, cancellation, authority, authentication and limits.
+   Establish interoperability with a separately implemented peer speaking the
+   same custom binding. Assess the generic WebSocket prototypes in
+   `aros-websockets`; the experimental OpenCode event/control endpoint is a
+   separate application contract with its own authentication and lifecycle.
+   Confirm code provenance, entropy availability and dependencies before
+   importing pieces or introducing a native library dependency.
+   [RFC 6455](https://www.rfc-editor.org/rfc/rfc6455)
+
+Preserve the stage B artifact and existing mcp.library behavior. At the stage D
+review report official fixtures by era and role, independent peer checks,
+native hosted and m68k evidence, and any limitations in the following ledger.
+
+| Qualification area | Baseline and follow-up |
+|---|---|
+| SMP and lifecycle | Existing native runs exercised single execution environments. Repeat concurrent shutdown, cancellation, transport loss and expunge races on SMP. |
+| TLS | Native async and managed TLS remain open. Qualify TLS and WSS on the transport side and verify ownership and cancellation under concurrent runs. |
+| Resources and stack | C measured exercised plaintext paths. Measure stack high-water including TLS, nested calls and bridge paths, plus signals, ports, buffers, task counts and quiescence. |
+| Memory, latency and scale | Compare simple HTTP, local bindings, bridge and managed workloads under pressure. Account for worker reservations, idle cost and saturation. Retain the baseline m68k AvailMem failure in comparisons. |
+| Modularization | Measure image and runtime costs of selecting each binding, including TLS and network dependencies. Decide packaging from measurements before ABI stabilization. |
+| Independent builds | Repeat with Clang and an independent SDK. Preserve the outstanding Ash checks in their original issues. |
+
+### Stage E publication
+
+After review of D and its qualification ledger, establish the supported ABI
+matrix and publish consistent headers, vectors and SDK artifacts. Write one
+native AutoDoc per public entry point with calling convention, ownership,
+lifetime, permitted contexts, outcomes and related entries. Use the structured
+sections in AROS `rom/exec/putmsg.c` and the AROSTCP bsdsocket AutoDocs as
+references. Compare source extraction (including the AROS tree's
+`tools/dtdesc/c_iff/autodoc.pl`) and the Developer/Autodocs artifact layout used
+by OpenURL before selecting a reproducible generation and packaging path.
+Cross-check the published inventory against the SDK and vector table.
 
 ### Execution through the stage B review
 

@@ -245,6 +245,39 @@ size_t mcp_client_initialized(const mcp_peer *peer, char *out, size_t cap)
     return build(peer, 0, "notifications/initialized", NULL, NULL, NULL, -1, none, out, cap, K_NOTE);
 }
 
+static int cursor_ok(const char *p, size_t n)
+{
+    size_t i;
+    if (!n || n > MCP_SSE_ID_MAX) return 0;
+    for (i = 0; i < n; i++)
+        if ((unsigned char)p[i] < 0x21 || (unsigned char)p[i] > 0x7e) return 0;
+    return 1;
+}
+
+size_t mcp_client_resume(const mcp_peer *peer, const char *cursor, char *out, size_t cap)
+{
+    sbuf b = { out, cap, 0, 0 };
+    if (!peer->legacy || !cursor_ok(cursor, strlen(cursor))) return 0;
+    sstr(&b, "GET ");
+    sstr(&b, peer->path);
+    sstr(&b, " HTTP/1.1\r\nHost: ");
+    sstr(&b, peer->host);
+    sstr(&b, "\r\nConnection: close\r\nAccept: text/event-stream\r\nMCP-Protocol-Version: ");
+    sstr(&b, peer->lversion ? peer->lversion : MCP_LEGACY_VERSION);
+    if (peer->session) {
+        sstr(&b, "\r\nMCP-Session-Id: ");
+        sstr(&b, peer->session);
+    }
+    if (peer->bearer) {
+        sstr(&b, "\r\nAuthorization: Bearer ");
+        sstr(&b, peer->bearer);
+    }
+    sstr(&b, "\r\nLast-Event-ID: ");
+    sstr(&b, cursor);
+    sstr(&b, "\r\n\r\n");
+    return b.bad ? 0 : b.len;
+}
+
 long mcp_client_code(const mcp_doc *d, int error)
 {
     int64_t v;
@@ -463,6 +496,33 @@ static int ours(mcp_rx *rx, mcp_doc *d)
     return n >= 0 && d->nodes[n].type == MCP_J_NUM && mcp_json_int(d, n, &v) == MCP_INT_OK && v == rx->id;
 }
 
+static void sse_resume_field(mcp_sse_resume *resume, const char *p, size_t n)
+{
+    if (n == 2 && !memcmp(p, "id", 2)) {
+        resume->pending[0] = 0;
+        resume->has_pending = 1;
+    } else if (n >= 3 && !memcmp(p, "id:", 3)) {
+        p += 3;
+        n -= 3;
+        if (n && *p == ' ') { p++; n--; }
+        if (memchr(p, 0, n)) return;    /* SSE ignores id fields containing NUL */
+        if (!cursor_ok(p, n)) n = 0;    /* never resume from a superseded cursor */
+        memcpy(resume->pending, p, n);
+        resume->pending[n] = 0;
+        resume->has_pending = 1;
+    } else if (n > 6 && n < 32 && !memcmp(p, "retry:", 6)) {
+        unsigned long ms = 0;
+        size_t i = p[6] == ' ' ? 7 : 6;
+        if (i == n) return;
+        for (; i < n; i++) {
+            if (p[i] < '0' || p[i] > '9') return;
+            if (ms < 0x7ffffffful)
+                ms = ms > 214748363ul ? 0x7ffffffful : ms * 10 + (unsigned long)(p[i] - '0');
+        }
+        resume->retry_ms = ms;
+    }
+}
+
 static void body_byte(mcp_rx *rx, char c)
 {
     mcp_doc d;
@@ -478,12 +538,24 @@ static void body_byte(mcp_rx *rx, char c)
     rx->last_cr = c == '\r';
     if (c != '\n' && c != '\r') {
         /* Comments and unknown fields are not kept beyond their name. */
-        if (rx->len - rx->line >= 5 && memcmp(rx->buf + rx->line, "data:", 5)) return;
+        size_t n = rx->len - rx->line;
+        const char *p = rx->buf + rx->line;
+        if (n >= 5 && memcmp(p, "data:", 5)) {
+            if (!rx->resume) return;
+            if (!memcmp(p, "id:", 3)) {
+                /* Keep one extra byte to detect an oversized value. */
+                if (n >= MCP_SSE_ID_MAX + 5) return;
+            } else if (memcmp(p, "retry", 5) || n >= 32) return;
+        }
         if (rx->len >= rx->cap) { rx->st = S_LIMIT; return; }
         rx->buf[rx->len++] = c;
         return;
     }
     if (rx->len == rx->line) {              /* blank: dispatch */
+        if (rx->resume && rx->resume->has_pending) {
+            memcpy(rx->resume->cursor, rx->resume->pending, sizeof rx->resume->cursor);
+            rx->resume->has_pending = 0;
+        }
         rx->len = rx->line ? rx->line - 1 : 0;      /* last newline */
         if (rx->has_data && ours(rx, &d)) { rx->st = S_DONE; return; }
         rx->len = rx->line = 0;
@@ -498,15 +570,27 @@ static void body_byte(mcp_rx *rx, char c)
         rx->buf[rx->len++] = '\n';
         rx->line = rx->len;
         rx->has_data = 1;
-    } else
+    } else {
+        if (rx->resume)
+            sse_resume_field(rx->resume, rx->buf + rx->line, rx->len - rx->line);
         rx->len = rx->line;
+    }
+}
+
+static void body_end(mcp_rx *rx)
+{
+    rx->stream_ended = rx->sse;
+    rx->st = rx->sse ? S_BAD : S_DONE;
 }
 
 int mcp_rx_feed(mcp_rx *rx, const char *p, size_t n)
 {
     size_t i;
-    if (n == 0 && rx->st == S_BODY && rx->framing == F_CLOSE && !rx->sse) rx->st = S_DONE;
-    else if (n == 0 && rx->st < S_DONE) rx->st = S_BAD;     /* truncated */
+    if (n == 0 && rx->st == S_BODY && rx->framing == F_CLOSE) body_end(rx);
+    else if (n == 0 && rx->st < S_DONE) {
+        rx->stream_ended = rx->sse && rx->st != S_HEAD;
+        rx->st = S_BAD;
+    }
     for (i = 0; i < n && rx->st < S_DONE; i++) {
         char c = p[i];
         switch (rx->st) {
@@ -518,7 +602,7 @@ int mcp_rx_feed(mcp_rx *rx, const char *p, size_t n)
         case S_BODY:
             body_byte(rx, c);
             if (rx->st == S_BODY && rx->framing == F_LENGTH && --rx->left == 0)
-                rx->st = rx->sse ? S_BAD : S_DONE;
+                body_end(rx);
             break;
         case S_CHUNK_SIZE: {
             int h = c >= '0' && c <= '9' ? c - '0' : lower(c) >= 'a' && lower(c) <= 'f' ? lower(c) - 'a' + 10 : -1;
@@ -552,7 +636,7 @@ int mcp_rx_feed(mcp_rx *rx, const char *p, size_t n)
             if (c == '\r') break;
             if (c != '\n') { rx->left++; break; }
             if (rx->left) { rx->left = 0; break; }
-            rx->st = rx->sse ? S_BAD : S_DONE;
+            body_end(rx);
             break;
         }
     }
