@@ -149,7 +149,7 @@ static int ensure(mcp_run *r, uint32_t start)
 {
     mcp_era *e = r->era;
     mcp_rx rx;
-    int rc, kind, node;
+    int rc, kind, node = -1;
     size_t n;
     if (e->era == MCP_ERA_UNKNOWN && e->mode == MCP_ERA_MODERN) e->era = MCP_ERA_MODERN;
     if (e->era == MCP_ERA_UNKNOWN && e->mode == MCP_ERA_UNKNOWN) {      /* auto: the probe */

@@ -173,7 +173,8 @@ for kind in ("400plain", "400json", "404", "405", "200err"):
                   hs and all(h["version"] == "2025-11-25" and h["session"] and not h["mcp_method"] and not h["meta"] for h in hs), hs[:3])
         st.stop()
 
-for kind, why in (("500", "a 500"), ("modern32022", "-32022 naming 2026-07-28 only")):
+for kind, why, status in (("500", "a 500", 500), ("200wrongid", "a mismatched response ID", 200),
+                          ("modern32022", "-32022 naming 2026-07-28 only", 400)):
     st = stub("--probe", kind)
     r = run(st, "auto", "call:count:{}")
     d = stats(st)
@@ -181,7 +182,7 @@ for kind, why in (("500", "a 500"), ("modern32022", "-32022 naming 2026-07-28 on
           len(r) == 1 and r[0]["rc"] == ERA and r[0]["sent"] == 0 and r[0]["probes"] == 1 and r[0]["inits"] == 0 and
           list(d["received"]) == ["server/discover"], (r, d["received"]))
     check(f"  observed: no era, no fallback; the probe's status and code kept",
-          len(r) == 1 and era_why(r[0], W_NONE, 0) and r[0]["pstatus"] in (500, 400), r)
+          len(r) == 1 and era_why(r[0], W_NONE, 0) and r[0]["pstatus"] == status, r)
     st.stop()
 
 st = stub("--version", "2025-06-18", "--session")

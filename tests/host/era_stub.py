@@ -4,7 +4,7 @@ Streamable HTTP, small and configurable, for the client's era rules. It counts e
 receives and every tools/call it carries out, and writes the counts to STATS (JSON) after each.
 
   --probe KIND      the answer to a request before initialize: 400plain (default), 400json, 404,
-                    405, 200err (a JSON-RPC -32601 in a 200), 500, modern32022 (400, -32022 naming
+                    405, 200err (a JSON-RPC -32601 in a 200), 200wrongid, 500, modern32022 (400, -32022 naming
                     2026-07-28 only)
   --session         mint an MCP-Session-Id at initialize and require it afterwards (404 when unknown)
   --expire-after N  forget the session after N tools/* requests carried out
@@ -107,6 +107,9 @@ class H(BaseHTTPRequestHandler):
             if p == "404": return self.send(404, b"Not Found", "text/plain")
             if p == "405": return self.send(405, b"", "text/plain")
             if p == "200err": return self.send(200, {"jsonrpc": "2.0", "id": mid, "error": {"code": -32601, "message": "Method not found"}})
+            if p == "200wrongid":
+                return self.send(200, {"jsonrpc": "2.0", "id": mid + 1,
+                                       "result": {"supportedVersions": ["2026-07-28"]}})
             if p == "500": return self.send(500, b"oops", "text/plain")
             if p == "modern32022": return self.send(400, {"jsonrpc": "2.0", "id": mid, "error": {"code": -32022,
                                    "message": "Unsupported protocol version", "data": {"supported": ["2026-07-28"], "requested": "x"}}})
