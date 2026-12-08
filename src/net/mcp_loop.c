@@ -35,37 +35,6 @@ const mcp_profile mcp_profile_default = { 8, 2, 0, 4096, 16384, 16384, 512, 3276
 /* About 24 KB in all. Enough for small tools; larger requests are refused, see above. */
 const mcp_profile mcp_profile_small = { 2, 1, 0, 2048, 4096, 4096, 128, 8192 };
 
-/* The token's context while a worker serves one request. */
-typedef struct { mcp_req *r; int in; } serving;
-
-static int is_cancelled(void *v) { return mcp_req_cancelled(((serving *)v)->r); }
-
-static int turn(void *v)
-{
-    serving *s = v;
-    s->in = mcp_req_enter(s->r);
-    return s->in;
-}
-
-static void got_id(void *ctx, mcp_span id)
-{
-    mcp_req *r = ((serving *)ctx)->r;
-    mcp_pool *p = r->pool;
-    p->ops.lock(p->ops.ctx);
-    ((mcp_job *)r->data)->id = id;
-    p->ops.unlock(p->ops.ctx);
-}
-
-static void got_era(void *ctx, int seen)
-{
-    mcp_req *r = ((serving *)ctx)->r;
-    mcp_pool *p = r->pool;
-    p->ops.lock(p->ops.ctx);
-    ((mcp_job *)r->data)->legacy = seen == MCP_SEEN_LEGACY;
-    ((mcp_job *)r->data)->seen = seen;
-    p->ops.unlock(p->ops.ctx);
-}
-
 static void worker(void *arg, int index)
 {
     mcp_loop *l = arg;
@@ -73,35 +42,10 @@ static void worker(void *arg, int index)
         mcp_req *r = mcp_pool_take(&l->pool);
         if (r) {
             mcp_job *j = r->data;
-            mcp_token tok;
-            serving sv;
-            sv.r = r;
-            sv.in = 0;
-            tok.cancelled = is_cancelled;
-            tok.id = got_id;
-            tok.era = got_era;
-            tok.enter = turn;
-            tok.ctx = &sv;
-            tok.req = r;
-            {
-                long left = (long)(int32_t)(j->deadline - plat_ms(l->p));
-                tok.left_ms = left > 0 ? (uint32_t)left : 1;
-            }
-            if (r->call) {
-                j->status = l->server->dir->complete(&l->wserver[index], r, j->id, j->legacy,
-                                                     j->out, l->prof.out, &j->out_len);
-                mcp_req_finish(r);
-                mcp_req_release(r);
-                continue;
-            }
-            int st = mcp_server_handle(&l->wserver[index], &j->q.meta, &tok,
-                                          j->in + j->head_len, j->q.content_length,
-                                          j->out, l->prof.out, &j->out_len);
-            if (st == MCP_DEFERRED) continue;   /* parked or deferred: not ours now */
-            if (sv.in) mcp_req_leave(&l->pool);
-            j->status = st;
-            mcp_req_finish(r);
-            mcp_req_release(r);     /* the job is not ours from here on */
+            long left = (long)(int32_t)(j->deadline - plat_ms(l->p));
+            mcp_span body = { j->in + j->head_len, j->q.content_length };
+            mcp_dispatch(r, &l->wserver[index], &j->result, &j->q.meta, body,
+                         j->out, l->prof.out, left > 0 ? (uint32_t)left : 1);
         } else if (mcp_pool_stopping(&l->pool))
             return;
         else
@@ -124,7 +68,7 @@ static void drop(mcp_loop *l, mcp_conn *c)
 static void respond(mcp_loop *l, mcp_conn *c, int status, size_t body)
 {
     mcp_job *j = c->req->data;
-    j->out_len = body;
+    j->result.out_len = body;
     j->rhead_len = mcp_http_head(j->head, status, body);
     j->sent = 0;
     c->state = C_WRITE;
@@ -154,7 +98,7 @@ static void failed(mcp_loop *l, mcp_conn *c, int status, const char *msg)
     size_t n = 0;
     mcp_span id;
     p->ops.lock(p->ops.ctx);
-    id = ((mcp_job *)c->req->data)->id;
+    id = ((mcp_job *)c->req->data)->result.id;
     p->ops.unlock(p->ops.ctx);
     if (id.p) mcp_server_failure(id, msg, mcp_req_effect(c->req), b, sizeof b, &n);
     c_send(l, c, h, mcp_http_head(h, status, n));
@@ -173,6 +117,7 @@ static void reading(mcp_loop *l, mcp_conn *c)
     long k, e;
 
     if (!j->head_len) {
+        int status;
         k = c_recv(l, c, j->in + j->in_len, l->prof.head - j->in_len);
         if (k == PLAT_AGAIN) return;
         if (k <= 0) { drop(l, c); return; }
@@ -184,9 +129,9 @@ static void reading(mcp_loop *l, mcp_conn *c)
             return;
         }
         j->head_len = (size_t)e;
-        j->status = mcp_http_parse(&l->cfg.http, j->in, j->head_len, &j->q);
-        if (j->status == 401) l->n_auth_refused++;
-        if (j->status) { respond(l, c, j->status, 0); return; }
+        status = mcp_http_parse(&l->cfg.http, j->in, j->head_len, &j->q);
+        if (status == 401) l->n_auth_refused++;
+        if (status) { respond(l, c, status, 0); return; }
         if (j->q.expect_continue &&
             c_send(l, c, "HTTP/1.1 100 Continue\r\n\r\n", 25) != 25) { drop(l, c); return; }
         if (j->in_len > j->head_len + j->q.content_length) {
@@ -210,9 +155,9 @@ static void reading(mcp_loop *l, mcp_conn *c)
 static void writing(mcp_loop *l, mcp_conn *c)
 {
     mcp_job *j = c->req->data;
-    while (j->sent < j->rhead_len + j->out_len) {
+    while (j->sent < j->rhead_len + j->result.out_len) {
         const char *p = j->sent < j->rhead_len ? j->head + j->sent : j->out + (j->sent - j->rhead_len);
-        size_t n = j->sent < j->rhead_len ? j->rhead_len - j->sent : j->rhead_len + j->out_len - j->sent;
+        size_t n = j->sent < j->rhead_len ? j->rhead_len - j->sent : j->rhead_len + j->result.out_len - j->sent;
         long k = c_send(l, c, p, n);
         if (k == PLAT_AGAIN) return;
         if (k <= 0) { drop(l, c); return; }
@@ -270,11 +215,8 @@ static void accept_one(mcp_loop *l, int ls)
         c->req = mcp_pool_create(&l->pool);
         if (!c->req) break;
         j = c->req->data;
-        j->id.p = NULL;
-        j->id.n = 0;
-        j->legacy = 0;
-        j->seen = MCP_SEEN_NONE;
-        j->in_len = j->head_len = j->out_len = j->rhead_len = j->sent = 0;
+        memset(&j->result, 0, sizeof j->result);
+        j->in_len = j->head_len = j->rhead_len = j->sent = 0;
         c->fd = fd;
         c->slot = i;
         c->loop = l;
@@ -433,10 +375,10 @@ int mcp_loop_run(mcp_loop *l, plat *p, void (*ready)(void *), void *ready_arg)
                 int o = mcp_req_outcome(c->req);
                 if (o == MCP_O_DONE) {
                     l->n_done++;
-                    if (j->seen == MCP_SEEN_MODERN) l->n_modern++;
-                    else if (j->seen == MCP_SEEN_LEGACY) l->n_legacy++;
-                    else if (j->seen == MCP_SEEN_VERSION) l->n_version++;
-                    respond(l, c, j->status, j->out_len);
+                    if (j->result.seen == MCP_SEEN_MODERN) l->n_modern++;
+                    else if (j->result.seen == MCP_SEEN_LEGACY) l->n_legacy++;
+                    else if (j->result.seen == MCP_SEEN_VERSION) l->n_version++;
+                    respond(l, c, j->result.status, j->result.out_len);
                 } else if (o == MCP_O_GONE) {
                     l->n_gone++;
                     failed(l, c, 503, "The provider went away");

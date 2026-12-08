@@ -67,3 +67,44 @@ release the caller's result wait and preserve underlying I/O ownership
 until return. Test these cases before exposing the native transport API.
 
 [Stage D acceptance plan](../../docs/client-execution-and-transports.md#stage-d-bindings-and-qualification)
+
+
+## DOS packet lifecycle and shared dispatch
+
+The native peer now submits `ACTION_READ` and `ACTION_WRITE` via `SendPkt`
+on its DOS pipe handles. The private DOS adapter supports one outstanding
+packet per lane and multiple lanes on the owner's reply port. The submitter
+retains the packet, buffer, submitted handle and port until the exact reply
+has been taken. The port carries DOS I/O completion. The MCP transport
+payload is still the stdio byte stream.
+
+The native lifecycle test puts an empty read and a saturated write on
+different pipes sharing the same reply port. A FIFO control packet proves
+the handler has seen both. Queuing another request on either live lane is
+rejected. Closing the opposite writer returns EOF to the pending read.
+Closing the opposite reader returns a partial pending write, then a fresh
+write reports `ERROR_OBJECT_NOT_FOUND`. The test checks the port is drained
+and compares the owner's Exec signal allocation mask after each of ten
+port creation and disposal cycles. The fixture uses owned `PIPE:` handles;
+this evidence does not cover an arbitrary inherited DOS handler. AROS
+`rom/dos/abortpkt.c` documents and implements `AbortPkt` as a no-op at the
+tested revision. The shutdown strategy depends on obtaining packet replies,
+including when logical cancellation has already completed.
+
+The HTTP worker and stdio fixture share `mcp_dispatch` for the pooled
+request lifecycle. It handles the worker's cancellation token, request ID
+and era, synchronous turns, deferred completion and worker reference
+release. Framing, scheduling I/O, and sending the answer stay in the binding.
+The stdio fixture runs one slot sequentially with the same dispatcher; it
+provides no evidence yet for MCP cancellation while a provider is executing.
+The existing HTTP metadata checks and status mapping remain in their existing
+paths.
+
+The final hosted x86_64 and m68k runs passed 150 lifecycle checks each, in
+addition to both MCP era exchanges and clean EOF. Use the same
+`stdio.script` native command above and inspect `WORK/out/pending.log`.
+Host `test`, `test-era`, `test-hub`, `test-stdio-sdk`, `check-noalloc` and
+`check-plain` also passed.
+The integration still needs a library-managed I/O owner, shared worker
+admission, process supervision, protocol cancellation and close/quiescence
+tests for retained resources.

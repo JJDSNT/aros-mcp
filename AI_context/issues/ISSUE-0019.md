@@ -141,3 +141,10 @@ Bounded stdio framing and shared client message encoding/decoding are
 exercised by direct host and native DOS-pipe fixtures in both eras. Native
 library execution and cancellation remain open.
 [Scope and reproduction](../research/2026-12-08-stage-d-stdio.md)
+
+
+Native stdio now has proof of DOS packet return at cooperative opposite-end
+closure and uses the same pooled message dispatcher as HTTP in the fixture.
+Arbitrary inherited handlers, subprocess supervision and library-managed
+concurrent progress remain to be qualified.
+[DOS lifecycle and shared dispatch](../research/2026-12-08-stage-d-stdio.md#dos-packet-lifecycle-and-shared-dispatch)

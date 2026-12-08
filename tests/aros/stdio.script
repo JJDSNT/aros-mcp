@@ -19,5 +19,7 @@ EndIf
 Wait 1
 Skip again BACK
 Lab complete
+Echo >SYS:out/stage.pending-start x
+C:stdio_pending >SYS:out/pending.log
 Echo >SYS:out/stage.complete x
 Lab end

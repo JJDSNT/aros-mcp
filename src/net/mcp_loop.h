@@ -5,6 +5,7 @@
 #define MCP_LOOP_H
 #include "plat.h"
 #include "../core/mcp_http.h"
+#include "../core/mcp_dispatch.h"
 
 /* Bounds of one endpoint. Each is a stated limit with a stated answer when it is
  * reached: conns 503, head 431, body 413, nodes -32600, out an isError result, rate
@@ -68,12 +69,9 @@ typedef struct {
 typedef struct {
     char *in, *out;
     char head[MCP_HTTP_HEAD_MAX];
-    size_t in_len, head_len, out_len, rhead_len, sent;
-    int status;
+    size_t in_len, head_len, rhead_len, sent;
     uint32_t deadline;              /* as the connection's while it runs */
-    mcp_span id;                    /* under the pool's lock; p NULL until known */
-    int legacy;                     /* the request's era, told with it (ISSUE-0021) */
-    int seen;                       /* MCP_SEEN_*: counted by the net task once answered */
+    mcp_dispatch_result result;
     mcp_http_req q;
 } mcp_job;
 

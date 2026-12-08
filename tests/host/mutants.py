@@ -194,7 +194,7 @@ M = [
  ("client", "&& v == rx->id;", ";"),
  ("client", "else if (n == 0 && rx->st < S_DONE) rx->st = S_BAD;", ""),
  ("loop", "long left = (long)(int32_t)(j->deadline - plat_ms(l->p));", "long left = l->cfg.run_ms;"),
- ("loop", "tok.left_ms = left > 0 ? (uint32_t)left : 1;", "tok.left_ms = 0;"),
+ ("loop", "j->out, l->prof.out, left > 0 ? (uint32_t)left : 1);", "j->out, l->prof.out, 0);"),
  ("loop", "j->deadline = c->deadline = plat_ms(l->p) + (uint32_t)l->cfg.run_ms;", "c->deadline = plat_ms(l->p) + (uint32_t)l->cfg.run_ms;"),
  ("loop", "(int32_t)(now - c->deadline) >= 0", "now >= c->deadline"),
  ("loop", "left = (long)(int32_t)(c->deadline - now);", "left = (long)(c->deadline - now);"),
@@ -228,7 +228,7 @@ def run1(item):
         s = open(p).read()
         if a not in s: return "STALE", f, a, b
         open(p, "w").write(s.replace(a, b, 1))
-        src = [f"{t}/src/core/mcp_{x}.c" for x in ("json", "schema", "server", "http", "pool", "prov", "host", "client")]
+        src = [f"{t}/src/core/mcp_{x}.c" for x in ("json", "schema", "server", "http", "pool", "prov", "host", "client", "dispatch")]
         for test in (["pool", "prov", "ledger", "park"] if f in ("pool", "prov") else ["parity"] if f == "host" else ["client"] if f == "client" else ["clock", "start"] if f == "loop" else ["core", "parity"]):
             # the models find by invariant; sanitizers only slow them down
             san = [] if f in ("pool", "prov") else ["-g", "-fsanitize=address,undefined", "-fno-sanitize-recover=all"]

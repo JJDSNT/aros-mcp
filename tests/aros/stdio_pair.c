@@ -1,18 +1,9 @@
 /* Native stdio fixture: two DOS pipes and ordinary DOS child execution. */
-#include <dos/dos.h>
+#include "../../src/transport/mcp_dos_pipe.h"
 #include <dos/dostags.h>
 #include <proto/dos.h>
 #include <stdio.h>
 #include <string.h>
-
-static int open_pipe(BPTR *reader, BPTR *writer)
-{
-    char name[128];
-    *writer = Open("PIPE:*", MODE_NEWFILE);
-    if (!*writer || !NameFromFH(*writer, name, sizeof name)) return 0;
-    *reader = Open(name, MODE_OLDFILE);
-    return *reader != 0;
-}
 
 int main(int argc, char **argv)
 {
@@ -22,7 +13,7 @@ int main(int argc, char **argv)
 
     if (argc != 2 || (strcmp(argv[1], "modern") && strcmp(argv[1], "legacy"))) return RETURN_FAIL;
     modern = !strcmp(argv[1], "modern");
-    if (open_pipe(&request_read, &request_write) && open_pipe(&answer_read, &answer_write)) {
+    if (mcp_dos_pipe_create(&request_read, &request_write) && mcp_dos_pipe_create(&answer_read, &answer_write)) {
         errors = Open(modern ? "SYS:out/modern.stderr" : "SYS:out/legacy.stderr", MODE_NEWFILE);
         if (errors && SystemTags(modern ? "C:stdio_peer serve SYS:out/modern.eof" :
                                         "C:stdio_peer serve SYS:out/legacy.eof",

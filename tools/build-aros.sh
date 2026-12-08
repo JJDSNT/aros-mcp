@@ -36,8 +36,9 @@ $cc -o "$out/memhog" tests/aros/memhog.c
 $cc -o "$out/starttest" tests/aros/starttest.c src/net/mcp_loop.c $core
 [ "$nodnssd" = 1 ] || $cc -o "$out/pubtest" tests/aros/pubtest.c src/net/mcp_loop.c src/net/plat_aros.c $core
 $cc -o "$out/uptime" tests/aros/uptime.c
-$cc -o "$out/stdio_peer" tests/host/stdio_peer.c src/transport/mcp_stdio.c $core
-$cc -o "$out/stdio_pair" tests/aros/stdio_pair.c
+$cc -DMCP_STDIO_DOS -o "$out/stdio_peer" tests/host/stdio_peer.c src/transport/mcp_stdio.c src/transport/mcp_dos_pipe.c $core
+$cc -o "$out/stdio_pair" tests/aros/stdio_pair.c src/transport/mcp_dos_pipe.c
+$cc -o "$out/stdio_pending" tests/aros/stdio_pending.c src/transport/mcp_dos_pipe.c
 $cc -o "$out/holdmidi" tests/aros/holdmidi.c
 $cc -o "$out/modhost" tests/aros/modhost.c src/net/mcp_loop.c src/net/plat_aros.c $core
 $cc -fno-tree-loop-distribute-patterns -nostartfiles -nostdlib -o "$out/modasync" tests/aros/modasync.c
@@ -57,7 +58,7 @@ $cc -o "$out/sendmidi" tests/poc/providers/sendmidi.c
 lib=$out/lib; mkdir -p "$lib"
 $mod0 -DMCP_HUB_NATIVE -o "$lib/mcp.library" src/lib/mcplib.c src/lib/mcplib_ep.c src/lib/mcplib_call.c src/lib/mcplib_async.c src/lib/mcplib_hub.c src/lib/mcplib_find.c src/lib/mcplib_life.c src/lib/mcplib_crt.c \
     src/net/mcp_loop.c src/net/mcp_call.c src/net/mcp_hub.c src/core/mcp_client.c \
-    src/net/plat_aros.c src/core/mcp_json.c src/core/mcp_schema.c src/core/mcp_server.c src/core/mcp_http.c src/core/mcp_pool.c \
+    src/net/plat_aros.c src/core/mcp_json.c src/core/mcp_schema.c src/core/mcp_server.c src/core/mcp_http.c src/core/mcp_pool.c src/core/mcp_dispatch.c \
     src/core/mcp_prov.c src/core/mcp_host.c -DMCP_PUBLISH_IN_LIBRARY src/app/mcp_publish.c $rt
 $cc -DMCP_VIA_LIB -o "$lib/mcpserver" src/app/mcpserver.c src/app/mcp_secopt.c
 $cc -o "$lib/eptest" tests/aros/eptest.c src/net/mcp_call.c src/net/plat_aros.c $core

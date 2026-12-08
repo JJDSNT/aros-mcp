@@ -195,7 +195,8 @@ check-plain:
 	$(CC) -std=gnu99 -O2 -c -o $(B)/pl_loop.o src/net/mcp_loop.c
 	$(CC) -std=gnu99 -O2 -c -o $(B)/pl_server.o src/core/mcp_server.c
 	$(CC) -std=gnu99 -O2 -c -o $(B)/pl_pool.o src/core/mcp_pool.c
-	! nm -u $(B)/pl_loop.o $(B)/pl_server.o $(B)/pl_pool.o | grep -E 'mcp_(prov|host)_'
+	$(CC) -std=gnu99 -O2 -c -o $(B)/pl_dispatch.o src/core/mcp_dispatch.c
+	! nm -u $(B)/pl_loop.o $(B)/pl_server.o $(B)/pl_pool.o $(B)/pl_dispatch.o | grep -E 'mcp_(prov|host)_'
 	$(CC) -std=gnu99 -O2 -w -DPLAIN -o $(B)/plainbench tests/bench/provbench.c src/net/plat_posix.c src/core/mcp_json.c src/core/mcp_schema.c src/core/mcp_server.c src/core/mcp_pool.c -lpthread
 	! nm $(B)/plainbench | grep -E 'mcp_(prov|host)_'
 
