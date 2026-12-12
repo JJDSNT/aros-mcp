@@ -12,3 +12,7 @@ Follow the [shared endianness policy](https://github.com/JJDSNT/aros-sdk/blob/ma
 Use the existing audit/portability workstream; do not create a duplicate audit. Keep unqualified targets explicitly pending.
 
 Audit focus: reuse M4 in docs/roadmap.md and docs/portability.md; audit transport framing, binary extensions, socket/TLS dependencies and application/native ABI boundaries. Record exact revisions, configurations, findings, corrective actions, byte-vector/interoperability tests and actual LE/BE qualification or blockers. Preserve approved priorities and Express scope.
+
+## AROS toolchains, SDKs and shared workspaces
+
+AROS toolchains, SDKs and working rules live in `~/aros-sdk` (own git repository, https://github.com/JJDSNT/aros-sdk). Follow `~/aros-sdk/POLICY.md` and `~/aros-sdk/WORKFLOW.md`; read and update `~/aros-sdk/WORKSPACES.md` before creating, switching, building in, testing with or deleting any AROS worktree, build, image or shared host resource. Work only in directories your agent owns.
