@@ -2,103 +2,98 @@
 
 **Native infrastructure for agentic computing on AROS.**
 
-AROS MCP brings the [Model Context Protocol](https://modelcontextprotocol.io/) to AROS as
-part of the system rather than as a bridge running elsewhere. Applications, system
-services, scripts and AI agents meet through one shared mechanism, in both directions:
-AROS **provides** capabilities to agents, AROS **consumes** capabilities of other systems,
-and the two **discover** each other on the network.
+AROS MCP brings the [Model Context Protocol](https://modelcontextprotocol.io/) to AROS as reusable native system infrastructure. Applications, services and scripts can expose their capabilities to MCP clients and consume capabilities offered by other systems without implementing their own protocol stack.
 
-An application should not need its own MCP stack to take part. It describes what it can
-do; the protocol, the limits, the network and the life of each request are the
-infrastructure's business.
+Built around `mcp.library`, the project addresses bidirectional interoperability, operation and component lifecycles, bounded execution, discovery, security and protocol evolution. Native subsystems retain ownership of their APIs and operations.
 
-> Experimental. There is working code, and no stable API or ABI. An endpoint can require a Bearer
-> token over TLS ([ADR 015](docs/adr-015.md)); without one it is protected only by where it
-> listens. TLS needs an entropy source (not on m68k today). Use it on a trusted test bench only.
-> No claim of protocol conformance is made.
+> **Status:** Experimental, with working native components and demonstrated interoperability. The API and ABI are provisional. Full protocol conformance and production readiness are not claimed. Use only in trusted test environments.
 
-## What it is for
+## Architectural principles
 
-- **System administration.** Ask for the volumes of a machine, inspect services, carry
-  out maintenance with the consent each step deserves.
-- **MIDI and music.** An agent composes and arranges for the instruments that are really
-  there, while the sequencer keeps the time. No note travels through MCP.
-- **Audiovisual production.** Prepare, assemble and supervise work; media itself moves on
-  its own paths.
-- **Blender and other creative tools.** AROS applications call tools offered by programs
-  on other systems, and offer their own.
-- **ARexx.** Existing ports become capabilities through explicit descriptions, and scripts
-  gain access to tools anywhere.
-- **Desktop assistants.** A companion on the Workbench, or an agent across the room, using
-  the same capabilities, whatever model is behind it.
+- **Bidirectional interoperability.** Native client and server roles share protocol infrastructure. AROS can provide capabilities to external hosts and consume remote tools independently of any particular model or agent runtime.
+- **Explicit lifecycle management.** Accepted operations have one local terminal outcome. Cancellation, completion and quiescence are distinct; cancellation does not undo effects, and an interrupted remote operation may have an unknown effect. Borrowed storage remains accounted for until returned or proven safe to reclaim. Library expunge is deferred while outstanding ownership prevents safe unloading.
+- **Modular provider architecture.** Providers, endpoints and transports have separate responsibilities. Direct callbacks, independent tasks and loaded modules can coexist, including deferred answers through provider sessions.
+- **Bounded execution.** Admission, queues, worker counts, deadlines, result storage and provider budgets are explicit. Session generations and request serials distinguish stale responses. Quarantine retains accounting for outstanding loans rather than reclaiming potentially live storage.
+- **Native asynchronous execution.** Sequential clients retain a direct blocking path; optional library-owned processes support asynchronous HTTP calls and managed groups of peers. Consumers receive completion notifications without having to drive network progress themselves.
+- **Dynamic discovery.** Native DNS-SD publication, browsing and change monitoring complement MCP capability discovery. Discovery is neither authentication nor authorization.
+- **Security and trust.** Explicit exposure, input validation, bounded resources, optional verified TLS and endpoint authentication establish protocol-level boundaries. These do not constitute native memory isolation.
+- **Proportional resource use.** Optional facilities are used only where needed. Smaller resource profiles should refuse work sooner rather than silently weaken the contract.
+- **Protocol evolution.** A shared core handles the demonstrated 2025-11-25 and 2026-07-28 protocol revisions, with observable version selection and no automatic replay of an uncertain requested operation.
 
-These are directions, not a list of finished integrations. See
-[use cases](docs/use-cases.md).
+See [architectural decisions](docs/decisions.md), [ADR 011](docs/adr-011.md) and [operation lifecycle](docs/operation-lifecycle.md).
 
-## How it fits together
+## Architecture
 
 ```mermaid
 flowchart LR
-    subgraph outside [Other systems]
-        agent["AI agent or host"]
-        remote["MCP servers<br/>e.g. Blender"]
+    subgraph external [External environments]
+        host["MCP clients and agent hosts"]
+        remote["MCP servers"]
     end
     subgraph aros [AROS]
-        subgraph endpoint [Endpoint]
-            policy["identity, exposure,<br/>limits, publication"]
+        app["Applications, services and scripts"]
+        subgraph lib ["mcp.library"]
+            endpoint["Endpoints: exposure, policy, limits"]
+            provider["Provider sessions and dispatch"]
+            client["Native client"]
+            async["Optional async and managed clients"]
         end
-        subgraph providers [Providers]
-            plain["plain callback"]
-            task["another task"]
-            module["loaded module"]
-        end
-        client["Native client"]
-        app["Applications, scripts,<br/>services"]
-        native["CAMD, DOS, ARexx<br/>and other native APIs"]
-        dnssd["dnssd.library"]
+        native["Native providers and system APIs"]
+        dns["dnssd.library"]
+        tls["mcptls.library"]
     end
-    agent -- "transport" --> policy
-    policy --> plain & task & module
-    plain & task & module --> native
-    app --> client -- "transport" --> remote
-    policy -. "announce" .-> dnssd
-    dnssd -. "discover" .- agent
+    host <-->|Streamable HTTP| endpoint
+    endpoint <--> provider
+    provider <--> native
+    app --> client
+    app --> async
+    async --> client
+    client <-->|Streamable HTTP| remote
+    endpoint -. publication .-> dns
+    app -. discovery .-> dns
+    endpoint -. optional TLS .-> tls
+    client -. optional TLS .-> tls
 ```
 
-Three things are kept apart ([ADR 011](docs/adr-011.md)):
+The diagram shows logical responsibilities, not a frozen ABI or a complete transport matrix.
 
-- A **provider** owns capabilities and the code that answers for them.
-- An **endpoint** is where MCP is spoken: identity, policy, limits, publication.
-- A **transport** carries bytes.
+A **provider** owns capabilities and their implementation. An **endpoint** aggregates and exposes capabilities under its identity, policy and limits. A **transport** carries messages. Aggregation is not workflow composition: joining capabilities into application behavior remains the responsibility of the application or agent runtime.
 
-Providers of different kinds live side by side. A small program registers a function and
-is done; it does not link what it does not use. A service may answer later from its own
-task, come and go, or be loaded and unloaded. Faulty ones are bounded in what they consume
-through the contract; that is accounting, not memory protection. Which model suits which
-component is deliberately left open.
+The library uses native AROS mechanisms for tasks, signals, synchronization and lifecycle tracking. Optional TLS is provided by `mcptls.library`; discovery uses `dnssd.library`. Domain-specific providers remain outside the generic infrastructure.
 
-Subsystems keep their own APIs and go on cooperating through them. Joining capabilities
-into something meaningful is the agent's work, not the infrastructure's.
+## Implementation status
 
-AROS MCP is **independent of AI**: no model, inference engine or agent host is included or
-assumed, local or remote. Discovery uses the system's own DNS-SD, and finding a service is
-never a reason to trust it.
-
-## Where it stands
-
-| | Demonstrated on AROS | Planned or open |
+| Area | Demonstrated or implemented within qualified scope | Open or planned |
 |---|---|---|
-| Provide | server over Streamable HTTP in both MCP eras (2025-11-25 and 2026-07-28), several endpoints in one program, tools, era counters | resources, prompts, change notifications |
-| Consume | native client in both eras (auto, modern, legacy), with why an era was chosen; Claude Code, the Python and TypeScript SDKs and the OpenCode engine as clients of AROS | multi round-trip requests |
-| Discover | publish, browse and follow changes over DNS-SD; builds without DNS-SD for SDKs that lack it | several interfaces |
-| Providers | plain callbacks, another task, loaded module with deferred answers; small CAMD and ARexx providers | registration and activation, providers with resources and bulk data |
-| Trust | per-tool exposure, test tools only with `TEST`, bounded resources, strict input checking, optional TLS (server and verified client, hosted AROS), Bearer token over TLS on endpoints ([ADR 015](docs/adr-015.md)), the OpenCode bridge paired with the engine instead of holding its password | OAuth, several tokens per endpoint, TLS on m68k, policy by declared effects |
-| Form | `mcp.library` (internal, provisional), `mcptls.library`, programs | public SDK and ABI, system provider |
-| Applications | [OpenCode4Aros](examples/opencode4aros/README.md), phase 1 closed (2026-12-06): AROS tools for the OpenCode engine through a bridge (the port's own WebSocket), in the port's Zune app, headless or windowed, paired with the engine; and the engine dialling AROS directly with a Bearer token | phase 2 (O6 to O10) **done 2026-12-07**: discovery followed over time, one "MCP servers" list, servers managed on the engine or bridged by the app (several at once, generic `mcp_hub`), on OpenCode4Aros 1.0.0, validated in both directions (O10); limits in [ISSUE-0024](AI_context/issues/ISSUE-0024.md) |
+| Server | Streamable HTTP, multiple endpoints, tools, protocol revision counters | Resources, prompts, change notifications |
+| Client | Native sequential calls, automatic and explicit revision selection, observable outcomes | Multi-round-trip requests |
+| Execution | Bounded asynchronous HTTP client and optional managed multi-peer client (stages A–C accepted) | Async TLS and wider native qualification |
+| Providers | Callbacks, independent tasks, loaded modules, deferred answers | Extended registration and activation, resources and bulk references |
+| Lifecycle | Provider sessions, loan accounting, quarantine, task-exit tracking and expunge guards | Further abnormal-exit and SMP qualification; no guarantee of complete recovery |
+| Discovery | DNS-SD publication, browsing and change monitoring; optional builds without DNS-SD | Multiple interfaces |
+| Security | Per-tool exposure, strict input checks, optional TLS, verified client and static Bearer authentication on hosted AROS | OAuth evaluation, multiple tokens, TLS on m68k, effect-based policy |
+| Transports | HTTP; experimental bounded legacy SSE resumption and stdio framing/DOS pipe fixtures | Remaining stage D work: managed stdio, Exec and native WS/WSS bindings and qualification |
+| Native components | Provisional `mcp.library`, `mcptls.library` and supporting programs | Stable public SDK and ABI, system provider |
 
-Evidence, limits and open work are in [AI_context](AI_context/current_state.md).
+The async and managed client work has hosted x86_64 and emulated m68k evidence within the recorded scope. Stage D expansion is paused; experimental transport fixtures are not a claim of complete transport support. See [client execution and transports](docs/client-execution-and-transports.md) and [current state](AI_context/current_state.md).
 
-## Authentication
+## Interoperability and validation
+
+Reference integrations exercise the architecture rather than define its scope:
+
+- Claude Code, the Python and TypeScript MCP SDKs, and the OpenCode engine have exercised the AROS server.
+- [OpenCode4Aros](examples/opencode4aros/README.md) demonstrates both directions, direct HTTP access and the port-specific WebSocket bridge, dynamic discovery and management of multiple servers. Both pilot phases are complete within their documented scope.
+- [ARDA](AI_context/research/2026-12-05-arda.md) demonstrates native diagnostics, explicit exposure and network discovery.
+- CAMD and ARexx provider trials exercise different native execution and lifecycle requirements.
+- [AROS Agents](https://github.com/JJDSNT/aros-agents) D4 demonstrates composition with the native client and deferred inbound operations within its accepted hosted x86_64 loopback scope ([consumer evidence](docs/consumer-integration-review.md)).
+
+Host tests, native fixtures, lifecycle models and interoperability checks provide evidence for specific contracts. Official conformance tooling has been run for both protocol revisions; remaining failures are tracked, and full conformance is not claimed.
+
+## Security and operational boundaries
+
+The supplied server programs default to loopback and require TLS or an explicit laboratory override for off-loopback plaintext. This application-level policy is not a claim that every library consumer enforces the same rule. TLS and authentication are separate from discovery and exposure. Native shared address space prevents these controls from being a general-purpose sandbox.
+
+### Authentication
 
 An endpoint can require a static Bearer token, over TLS ([ADR 015](docs/adr-015.md)):
 
@@ -111,7 +106,7 @@ mcpserver EXPOSE list_volumes LISTEN 0.0.0.0 HOST 192.168.1.20 TLSCERT ec.crt TL
 - A request without it gets `401` with `WWW-Authenticate: Bearer` before any tool, route or method
   is considered.
 - A token over plaintext is refused at start; `PLAINAUTH` allows it for a lab.
-- **Plaintext HTTP stays on loopback.** Off loopback a server needs TLS, or `LABPLAIN`, an
+- **The supplied server programs keep plaintext HTTP on loopback by default.** Off loopback a server needs TLS, or `LABPLAIN`, an
   explicit lab option distinct from `LISTEN`; without either it does not start (ISSUE-0010).
 - `ardamcp` (ARDA's diagnostics) takes the same options from the same module (`src/app/mcp_secopt`):
   with TLS, a token and `PUBLISH`, it is discovered as https and can be added from the app's
@@ -133,7 +128,7 @@ for the engine's session token, stored with owner-only protection and used from 
 
 Full OAuth is not implemented.
 
-## Known limitations
+### Known limitations
 
 - **Authentication is one static token per endpoint,** rotated by hand (restart with a new file);
   no OAuth, no client certificates. Without `TOKENFILE`, protection is placement (loopback, or off
@@ -159,19 +154,28 @@ Full OAuth is not implemented.
   - the patched app builds for x86_64 only;
   - hosted benches backdate certificates (hosted AROS keeps local time).
 
-## Documentation
 
-- [Decisions](docs/decisions.md) and [ADR 011](docs/adr-011.md): provider, endpoint, transport
-- [OpenCode interoperability](docs/opencode-interoperability.md) and its [reference implementation](examples/opencode4aros/README.md)
-- [Provider model](docs/provider-model.md), [exercises](docs/provider-exercises.md), [lifecycle principles](docs/operation-lifecycle.md)
-- [Architecture](docs/architecture.md), [native library](docs/mcp-library.md), [system integration](docs/system-mcp.md)
-- [Discovery](docs/discovery.md), [security](docs/security.md), [portability](docs/portability.md)
-- [Use cases](docs/use-cases.md), [validation](docs/validation.md), [research](docs/research.md), [roadmap](docs/roadmap.md)
+## AROS Sapience
+
+AROS MCP is part of the [AROS Sapience](https://github.com/JJDSNT/aros-sapience) ecosystem. Its responsibility is capability interoperability, not inference, model management, workflow composition or agent cognition. It remains independently usable without those components.
+
+## Building and testing
 
 `make test` builds and runs the host tests; [test benches](docs/test-benches.md) lists the others
 (hosted AROS and emulated m68k). `tools/build-aros.sh OUT` cross-builds the programs, once per SDK:
 an AROS binary runs only on a system built from a matching SDK, and each `$VER` is stamped with
 the target, task layout and library-base convention it was built for. Options: `AROS_RTLIB`
 (instead of `-lgcc`), `AROS_NODNSSD=1` (no DNS-SD headers), `AROS_CFLAGS`, `AROS_BUILD_ID`.
+
+## Documentation
+
+- [Architecture](docs/architecture.md), [native library](docs/mcp-library.md), [system integration](docs/system-mcp.md)
+- [Decisions](docs/decisions.md), [provider model](docs/provider-model.md), [provider exercises](docs/provider-exercises.md), [operation lifecycle](docs/operation-lifecycle.md)
+- [Client execution and transports](docs/client-execution-and-transports.md), [discovery](docs/discovery.md), [security](docs/security.md)
+- [OpenCode interoperability](docs/opencode-interoperability.md), [reference implementation](examples/opencode4aros/README.md), [use cases](docs/use-cases.md)
+- [Portability](docs/portability.md), [validation](docs/validation.md), [test benches](docs/test-benches.md)
+- [Research](docs/research.md), [roadmap](docs/roadmap.md), [current development state](AI_context/current_state.md)
+
+## License
 
 [MIT license](LICENSE).
