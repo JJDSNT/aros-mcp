@@ -20,6 +20,8 @@ Progress, not a long timeout, decides when to give up (docs/test-benches.md, "m6
 - --timeout S stays as the hard cap of the whole run.
 A stalled run stops Amiberry at once, prints STALLED with the last progress, and exits 5."""
 import os, sys, shutil, subprocess, time, signal
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import guest_overlay
 
 # AROS_HOST_TAP=1: no private namespace; the persistent tap of tools/host-tap.sh in the host's own
 # namespace, where Avahi and agents see it. Amiberry finds it in the host's /sys.
@@ -66,8 +68,8 @@ else:
 if not HOSTTAP: subprocess.run(["mount", "-t", "sysfs", "sysfs", "/sys"], check=True)
 shutil.rmtree(work, ignore_errors=True)
 os.makedirs(work)
-sysd = os.path.abspath(work) + "/AROS"
-subprocess.run(["cp", "-a", "--reflink=auto", os.environ["AROS_IMAGE"], sysd], check=True)
+# The guest is an overlay of the image (guest_overlay.py), never a copy.
+sysd, gmode = guest_overlay.compose(os.environ["AROS_IMAGE"], os.path.abspath(work))
 out = sysd + "/out"; os.makedirs(out)
 for f in os.listdir(bins):
     if os.path.isfile(os.path.join(bins, f)): shutil.copy2(os.path.join(bins, f), sysd + "/C/" + f)
@@ -167,13 +169,16 @@ if b"BPF filter" in log or (host and b"via TAP backend" not in log):
     print("BENCH INVALID: Amiberry did not open aros0 through its TAP backend (pcap fallback); "
           "the host could not reach AROS")
     sys.exit(3)
+# What the system wrote stays for a look: WORKDIR/upper over the image named in
+# WORKDIR/layers.txt (or WORKDIR/AROS itself after a copy fallback).
+guest_overlay.release(os.path.abspath(work), sysd, gmode, keep=bool(halted or stalled))
 if halted:
-    print("AROS CRASHED:", halted)          # the system is kept in WORKDIR/AROS for a look
+    print("AROS CRASHED:", halted)
     sys.exit(4)
 if stalled:
-    print("STALLED:", stalled)             # the system is kept in WORKDIR/AROS for a look
+    print("STALLED:", stalled)
     sys.exit(5)
-shutil.rmtree(sysd); shutil.rmtree(home, ignore_errors=True)
+shutil.rmtree(home, ignore_errors=True)
 print("AROS script", "finished" if done else "DID NOT FINISH", f"after {time.time() - t0:.0f} s; host rc {hostrc}")
 if host and hostrc == 3:
     print("BENCH INVALID: the host command reported no contact with AROS (host.log)")

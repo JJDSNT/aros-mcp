@@ -1,6 +1,14 @@
 # Current state — aros-mcp
 
-Updated: 2026-12-08
+Updated: 2026-12-15
+
+Test benches, 2026-12-15: `run_hosted.py` and `run_amiga.py` compose the guest as an overlay of
+the image (`tests/aros/guest_overlay.py`) instead of copying it per run (`~/aros-sdk` POLICY section 6).
+Hosted was verified on the `2026-12-12-37ec9a91d0-image` pair: `clock.script` (server closes after
+the 10 s read limit, host rc 0) and `start.script` (10 points, 0 failures). The image was unchanged
+(mtime, ctime, size of every entry) and no mount was left behind. m68k has not been run since the
+change (no qualified m68k pair or image is registered). `AROS_HOST_TAP=1` still copies, as an
+explicit fallback.
 
 ## Now (2026-12-08)
 

@@ -45,9 +45,15 @@ Not tested here: a native SMP machine, or an SDK with `tc_SpinLock`.
 
 ## Hosted x86_64 (`tests/aros/run_hosted.py`)
 
-- A throwaway copy of the image, booted in a private user and network namespace
-  (`unshare -Urn`, no privileges, no change to the host's network), with a tap `aros0`,
-  host 192.168.166.1, AROS 192.168.166.2. AROS's `tap.device` opens the tap itself.
+- The image, booted as an overlay guest (`tests/aros/guest_overlay.py`) in a private user,
+  network and mount namespace (`unshare -Urnm`, no privileges, no change to the host's
+  network), with a tap `aros0`, host 192.168.166.1, AROS 192.168.166.2. AROS's `tap.device`
+  opens the tap itself.
+- The image is a read-only lower layer and is never copied or written (`~/aros-sdk` POLICY
+  section 6). What the run writes (programs in C:, the interfaces line, SYS:out) stays in
+  WORKDIR/upper, and WORKDIR/layers.txt names the image. Without a mount namespace
+  (`AROS_HOST_TAP=1`) the runner falls back to a full copy and says so. `run_amiga.py` uses the
+  same overlay (not yet run on m68k after the change, 2026-12-15).
 - Images built from the then current master; programs built with that image's own SDK and
   compiler (an old kernel crashes programs built with a newer SDK).
 

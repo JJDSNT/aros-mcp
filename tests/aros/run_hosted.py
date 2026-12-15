@@ -1,7 +1,9 @@
 #!/usr/bin/env python3
-"""Boots a throwaway copy of a hosted AROS image in a private network
-namespace (no privileges, no change to the host's network) with a tap link,
-runs an AmigaDOS script and a host command beside it.
+"""Boots a hosted AROS image in a private network and mount namespace (no
+privileges, no change to the host's network) with a tap link, runs an
+AmigaDOS script and a host command beside it. The guest is an overlay of the
+image (guest_overlay.py): the image is never copied or written; what the run
+writes stays in WORKDIR/upper.
 
 usage: run_hosted.py WORKDIR SCRIPT BIN_DIR [--timeout S] [--trigger FILE -- HOST COMMAND...]
 The image comes from $AROS_IMAGE (.../linux-x86_64/AROS). AROS is 192.168.166.2,
@@ -10,11 +12,13 @@ command starts when SYS:out/FILE appears; it may create $AROS_OUT/<name>.
 AROS_HOST_TAP=1: no private namespace; the persistent tap of tools/host-tap.sh in the host's own
 namespace, so that the host's services (Avahi) see AROS (ISSUE-0013 acceptance), as run_amiga.py."""
 import os, sys, shutil, subprocess, time, signal
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import guest_overlay
 
 hosttap = os.environ.get("AROS_HOST_TAP") == "1"
 if not hosttap and os.environ.get("AROS_NS") != "1":
     os.environ["AROS_NS"] = "1"
-    os.execvp("unshare", ["unshare", "-Urn", sys.executable] + sys.argv)
+    os.execvp("unshare", ["unshare", "-Urnm", sys.executable] + sys.argv)
 
 argv, host = sys.argv[1:], []
 if "--" in argv:
@@ -44,8 +48,7 @@ for c in () if hosttap else (["ip", "tuntap", "add", "dev", "aros0", "mode", "ta
 
 shutil.rmtree(work, ignore_errors=True)
 os.makedirs(work)
-sysd = os.path.abspath(work) + "/AROS"
-subprocess.run(["cp", "-a", "--reflink=auto", img, sysd], check=True)
+sysd, gmode = guest_overlay.compose(img, os.path.abspath(work))
 out = sysd + "/out"; os.makedirs(out)
 for f in os.listdir(bins):
     if os.path.isfile(os.path.join(bins, f)): shutil.copy2(os.path.join(bins, f), sysd + "/C/" + f)
@@ -87,7 +90,7 @@ try: os.killpg(p.pid, signal.SIGTERM); time.sleep(.5); os.killpg(p.pid, signal.S
 except ProcessLookupError: pass
 if hp and hp.poll() is None: hp.kill()
 shutil.copytree(out, work + "/out")
-shutil.rmtree(sysd)
+guest_overlay.release(os.path.abspath(work), sysd, gmode)
 print("AROS script", "finished" if done else "DID NOT FINISH", f"after {time.time() - t0:.0f} s; host rc {hostrc}")
 if host and hostrc == 3:
     print("BENCH INVALID: the host command reported no contact with AROS (host.log)")
