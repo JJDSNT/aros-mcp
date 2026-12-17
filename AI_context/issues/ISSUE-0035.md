@@ -66,7 +66,13 @@ advertise a new protocol extension by default. No Express scope change.
 # References
 
 Reviewed 2026-12-17; pin specific versions before implementation.
+The maintainer explicitly identified Cloudflare's `@cloudflare/codemode` source
+package as the architectural reference. Observed package.json version 0.5.10
+(MIT) on main; its MCP connector, tool providers, search/describe, execution
+and approval contracts are relevant. Evaluate these independently of its
+Cloudflare-specific Dynamic Worker executor; no direct port is committed.
 
+- [Cloudflare @cloudflare/codemode source package](https://github.com/cloudflare/agents/tree/main/packages/codemode)
 - [Cloudflare Code Mode MCP server guide (experimental)](https://developers.cloudflare.com/agents/model-context-protocol/guides/build-codemode-mcp-server/)
 - [MCP community discussion: Code execution with MCP](https://github.com/modelcontextprotocol/modelcontextprotocol/discussions/1780)
 - [Existing OpenCode pilot evidence](../research/2026-12-06-opencode-attach-step2.md)
