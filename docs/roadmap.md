@@ -57,3 +57,17 @@ ISSUE-0016 remains tracked for potential public contract implications.
 The [stage C evidence](../AI_context/research/2026-12-08-managed-client-c.md)
 adds optional managed HTTP peers and a shared worker pool. Its scope and
 resource measurements remain the baseline for D.
+
+## Optional Skills distribution and Code Mode (research backlog)
+
+Recorded 2026-12-17. These are independent evaluations, not new M0–M5 gates
+or additions to Express. Resume only with explicit prioritization; existing
+transport and ABI plans remain unchanged (ADR 007, 008, 011).
+
+| Topic | Boundary and references | Tracking |
+|---|---|---|
+| MCP Skills Extension | Optional client/server protocol binding for Agent Skills, SEP-2640 (Beta specification); activation and execution remain with the agent host | [ISSUE-0034](../AI_context/issues/ISSUE-0034.md) |
+| Code Mode | Optional tool discovery/composition pattern; OpenCode already demonstrates client-side interoperability. Evaluate host-side and gateway patterns, isolation and measured cost before selecting a runtime | [ISSUE-0035](../AI_context/issues/ISSUE-0035.md) |
+
+Keep mcp.library independently usable without agents.library or a code
+runtime. Any aros-agents integration must remain optional and coordinated.

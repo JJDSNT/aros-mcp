@@ -1,6 +1,12 @@
 # Current state — aros-mcp
 
-Updated: 2026-12-15
+Updated: 2026-12-17
+
+Research backlog, 2026-12-17: [ISSUE-0034](issues/ISSUE-0034.md) records optional
+MCP Skills distribution (SEP-2640, Beta specification); [ISSUE-0035](issues/ISSUE-0035.md)
+records Code Mode integration patterns and the existing OpenCode pilot evidence.
+Neither is active implementation or an Express requirement; retained priorities,
+transport and ABI gates are unchanged. See [roadmap](../docs/roadmap.md#optional-skills-distribution-and-code-mode-research-backlog).
 
 Test benches, 2026-12-15: `run_hosted.py` and `run_amiga.py` compose the guest as an overlay of
 the image (`tests/aros/guest_overlay.py`) instead of copying it per run (`~/aros-sdk` POLICY section 6).
